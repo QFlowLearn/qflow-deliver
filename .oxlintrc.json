@@ -17,6 +17,8 @@
   ],
   "rules": {
     "landmines-testing/no-test-doubles": "error",
+    "landmines-testing/strict-msw": "error",
+    "landmines-testing/no-unsignaled-poll": "error",
     "typescript/await-thenable": "error",
     "typescript/no-floating-promises": [
       "error",
