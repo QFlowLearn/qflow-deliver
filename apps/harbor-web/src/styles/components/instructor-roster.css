@@ -8,7 +8,6 @@
 .roster-list-card,
 .detail-card,
 .results-summary,
-.reporting-panel,
 .roster-import-panel,
 .score-amendments-panel {
   border: 1px solid var(--harbor-line);
@@ -21,7 +20,6 @@
 .roster-list-card,
 .detail-card,
 .results-summary,
-.reporting-panel,
 .roster-import-panel,
 .score-amendments-panel {
   padding: 1rem 1.125rem;
@@ -52,13 +50,18 @@
   flex-wrap: wrap;
 }
 
+.results-summary > .text-action {
+  margin-inline-start: auto;
+  min-height: 2rem;
+}
+
 .results-summary {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
 
-.reporting-panel,
 .roster-import-panel,
 .score-amendments-panel {
   display: grid;
@@ -876,4 +879,44 @@ details[open] > .advanced-summary::after {
   .field-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.roster-page .detail-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  align-items: start;
+}
+
+.roster-page .detail-section h3 {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+.roster-page .detail-section :is(.card-actions, .transfer-actions) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.transfer-actions p {
+  flex: 1 1 16rem;
+}
+
+.roster-page .detail-section .field-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+.roster-page .detail-section .field--span-two {
+  grid-column: 1 / -1;
+}
+
+.roster-page .workstation-transfer .field-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.roster-page .detail-section .toggle {
+  padding-inline: 0;
+  background: transparent;
 }

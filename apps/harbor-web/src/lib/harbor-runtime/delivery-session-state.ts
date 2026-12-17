@@ -174,10 +174,8 @@ export function createDeliverySessionState(input: { getLocationHref(this: void):
       return "Processing";
     }
 
-    if (
-      latestSubmittedAttempt.value.resultStatus === "pending" ||
-      latestSubmittedAttempt.value.finalization?.status === "pending"
-    ) {
+    if (latestSubmittedAttempt.value.finalization?.status === "pending") return "Processing";
+    if (latestSubmittedAttempt.value.resultStatus === "pending") {
       return "Awaiting review";
     }
 
@@ -207,10 +205,9 @@ export function createDeliverySessionState(input: { getLocationHref(this: void):
       return "Your submission was received.";
     }
 
-    if (
-      latestSubmittedAttempt.value.resultStatus === "pending" ||
-      latestSubmittedAttempt.value.finalization?.status === "pending"
-    ) {
+    if (latestSubmittedAttempt.value.finalization?.status === "pending")
+      return "Your submission was received. Your score is being calculated.";
+    if (latestSubmittedAttempt.value.resultStatus === "pending") {
       return "Your submission was received. Some responses require instructor review before a final score is available.";
     }
 

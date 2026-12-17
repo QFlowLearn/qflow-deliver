@@ -18,10 +18,14 @@ import {
 } from "./history-fixture";
 beforeEach(resetBindings);
 
-async function feedbackPackage(policy: "true" | "false" | "unset"): Promise<Uint8Array> {
+async function feedbackPackage(
+  policy: "true" | "false" | "unset",
+  controls = "",
+): Promise<Uint8Array> {
   const zip = new JSZip();
   zip.file("imsmanifest.xml", assessmentTestManifestXml);
-  const control = policy === "unset" ? "" : `<qti-item-session-control show-feedback="${policy}"/>`;
+  const control =
+    policy === "unset" ? "" : `<qti-item-session-control show-feedback="${policy}" ${controls}/>`;
   zip.file(
     "assessment.xml",
     assessmentTestXml.replace(
@@ -48,7 +52,7 @@ it.each(["A", "B"])(
     const published = await publishFixture({
       tenantId: "tenant_feedback",
       assessmentSlug: "feedback",
-      packageBytes: await feedbackPackage("true"),
+      packageBytes: await feedbackPackage("true", answer === "A" ? 'show-solution="true"' : ""),
     });
     const accessCode = await issueAccessCode(published.assessmentVersionId);
     const attempt = await launchAccessCodeAttempt({
@@ -57,6 +61,10 @@ it.each(["A", "B"])(
       actorDisplayName: "Feedback learner",
     });
     const endpoint = `/api/attempts/${attempt.attemptId}/feedback`;
+    await expect((await getJson(endpoint + "?review=1")).json()).resolves.toEqual({
+      status: "withheld",
+      items: [],
+    });
     const manifestRow = await getTestEnv()
       .HARBOR_DB.prepare("SELECT manifest_object_key FROM attempt_entries WHERE id = ?")
       .bind(attempt.attemptId)
@@ -119,6 +127,20 @@ it.each(["A", "B"])(
     });
     expect(await (await getJson(endpoint)).json()).toEqual({ status: "pending", items: [] });
     await finalizeQueuedSubmit(submitted.queuedEnvelope!);
+    const reviewed = await getJson(endpoint + "?review=1");
+    expect(await reviewed.json()).toMatchObject({
+      review: expect.arrayContaining([
+        expect.objectContaining({
+          itemId: "item-1",
+          answers: [
+            expect.objectContaining({
+              selected: answer === "A" ? "Alpha" : "Beta",
+              solution: answer === "A" ? "Alpha" : null,
+            }),
+          ],
+        }),
+      ]),
+    });
     const released = await getJson(endpoint),
       payload = await released.text();
     expect(released.headers.get("cache-control")).toBe("private, no-store");
@@ -164,7 +186,7 @@ it("never releases explanations or feedback files for a suppressed assessment, i
   const published = await publishFixture({
     tenantId: "tenant_feedback_never",
     assessmentSlug: "feedback-never",
-    packageBytes: await feedbackPackage("false"),
+    packageBytes: await feedbackPackage("false", 'allow-review="false" show-solution="true"'),
   });
   const accessCode = await issueAccessCode(published.assessmentVersionId);
   const attempt = await launchAccessCodeAttempt({
@@ -181,6 +203,8 @@ it("never releases explanations or feedback files for a suppressed assessment, i
     captureQueue: true,
   });
   await finalizeQueuedSubmit(submitted.queuedEnvelope!);
+  const review = await getJson(`/api/attempts/${attempt.attemptId}/feedback?review=1`);
+  expect(await review.text()).not.toContain("Alpha");
   const manifestRow = await getTestEnv()
     .HARBOR_DB.prepare("SELECT manifest_object_key FROM attempt_entries WHERE id = ?")
     .bind(attempt.attemptId)

@@ -6,6 +6,15 @@ import {
 /** Released authored explanations remain distinct from learner-specific grading comments. */
 export interface AnswerFeedbackResponse {
   readonly status: "withheld" | "pending" | "released";
+  readonly review?: readonly {
+    readonly itemId: string;
+    readonly prompt: string;
+    readonly answers: readonly {
+      readonly prompt: string;
+      readonly selected: string;
+      readonly solution: string | null;
+    }[];
+  }[];
   readonly items: readonly {
     readonly itemId: string;
     readonly content: readonly SafeProjectedContentNode[];
@@ -46,7 +55,31 @@ export function parseAnswerFeedbackResponse(
     if (!content.ok || !filesBelongToAttempt(content.value, attemptId)) return invalid;
     items.push({ itemId: item.itemId, content: content.value });
   }
-  return { ok: true, value: { status: value.status, items } };
+  if (!("review" in value)) return { ok: true, value: { status: value.status, items } };
+  if (!Array.isArray(value.review) || value.status !== "released") return invalid;
+  const review: NonNullable<AnswerFeedbackResponse["review"]>[number][] = [];
+  for (const question of value.review) {
+    if (
+      !question ||
+      typeof question.itemId !== "string" ||
+      typeof question.prompt !== "string" ||
+      !Array.isArray(question.answers)
+    )
+      return invalid;
+    const answers = [];
+    for (const answer of question.answers) {
+      if (
+        !answer ||
+        typeof answer.prompt !== "string" ||
+        typeof answer.selected !== "string" ||
+        !(answer.solution === null || typeof answer.solution === "string")
+      )
+        return invalid;
+      answers.push({ prompt: answer.prompt, selected: answer.selected, solution: answer.solution });
+    }
+    review.push({ itemId: question.itemId, prompt: question.prompt, answers });
+  }
+  return { ok: true, value: { status: value.status, items, review } };
 }
 
 /** The shared sanitizer allows external media; released files must use the attempt asset endpoint. */

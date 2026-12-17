@@ -265,7 +265,8 @@ test("shows policy refresh, operator messaging, and overlay-derived renderer set
   await expect(page.getByTestId("renderer-accommodation-status")).toContainText("review locked");
 
   await page.getByTestId("nav-link-session").click();
-  await page.getByTestId("save-response-button").click();
+  await page.getByRole("radio", { name: "B. 4" }).check();
+  await expect(page.getByTestId("response-save-status")).toContainText("Server confirmed");
 
   await page.getByTestId("nav-link-details").click();
   await expect(page.getByTestId("policy-overlay-status")).toContainText("Overlay revision 4");

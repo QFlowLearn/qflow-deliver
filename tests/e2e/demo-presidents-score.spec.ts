@@ -4,6 +4,10 @@ import path from "node:path";
 import JSZip from "jszip";
 import { expect, test } from "@playwright/test";
 
+// Allow time for asynchronous scoring and the next results refresh.
+test.setTimeout(55_000);
+const scoreTimeout = 45_000;
+
 const workerOrigin = "http://127.0.0.1:8787";
 const fixtureRoot = path.resolve(process.cwd(), "tests/fixtures/qti/presidents-sampler-demo");
 
@@ -80,9 +84,10 @@ test("Presidents sampler demo finalizes to the full assessment score total", asy
   await page.getByRole("button", { name: "View results" }).click();
 
   await expect(page).toHaveURL(/\/history(\?|$)/);
+  await expect(page.getByTestId("harbor-shell")).toHaveAttribute("data-workspace", "student");
   await expect(page.getByTestId("history-attempt-list")).toBeVisible();
   await expect(page.getByTestId("latest-submitted-score")).toHaveText("0 / 12", {
-    timeout: 15_000,
+    timeout: scoreTimeout,
   });
 });
 
@@ -129,8 +134,9 @@ test("Presidents sampler demo scores known-correct responses across the full ass
   await page.getByRole("button", { name: "View results" }).click();
 
   await expect(page).toHaveURL(/\/history(\?|$)/);
+  await expect(page.getByTestId("harbor-shell")).toHaveAttribute("data-workspace", "student");
   await expect(page.getByTestId("history-attempt-list")).toBeVisible();
   await expect(page.getByTestId("latest-submitted-score")).toHaveText("12 / 12", {
-    timeout: 15_000,
+    timeout: scoreTimeout,
   });
 });

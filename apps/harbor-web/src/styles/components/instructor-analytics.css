@@ -111,20 +111,6 @@
   justify-content: flex-end;
 }
 
-.range-chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
-  border: 1px solid var(--qflow-primary-fixed-dim);
-  border-radius: var(--harbor-radius-sm);
-  padding: 0.625rem 0.875rem;
-  background: var(--qflow-primary-fixed);
-  color: var(--qflow-on-primary-fixed-variant);
-  font-family: var(--harbor-label-font);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
 .analytics-empty {
   display: grid;
   gap: var(--harbor-space-xs);
@@ -151,49 +137,29 @@
 .metric-card {
   display: grid;
   gap: 0.625rem;
-  min-height: 12rem;
-  padding: var(--harbor-space-lg);
+  padding: 1rem;
 }
 
-.metric-card__top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--harbor-space-sm);
-}
-
-.metric-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.875rem;
-  height: 2.875rem;
-  border-radius: var(--harbor-radius-md);
-  background: var(--qflow-primary-fixed);
-  color: var(--qflow-on-primary-fixed-variant);
-  font-family: var(--harbor-label-font);
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-.metric-card[data-tone="secondary"] .metric-mark,
-.metric-card[data-tone="primary"] .metric-mark {
+.metric-card[data-tone="secondary"] .metric-signal,
+.metric-card[data-tone="primary"] .metric-signal {
   background: var(--qflow-secondary-fixed);
   color: var(--qflow-on-secondary-fixed-variant);
 }
 
-.metric-card[data-tone="warning"] .metric-mark {
+.metric-card[data-tone="warning"] .metric-signal {
   background: var(--harbor-warning-bg);
   color: var(--harbor-warning-ink);
 }
 
-.metric-card[data-tone="success"] .metric-mark {
+.metric-card[data-tone="success"] .metric-signal {
   background: var(--harbor-success-bg);
   color: var(--harbor-success-ink);
 }
 
 .metric-signal {
+  justify-self: start;
+  padding: 0.125rem 0.375rem;
+  border-radius: var(--harbor-radius-sm);
   color: var(--harbor-copy);
   font-family: var(--harbor-label-font);
   font-size: 0.75rem;
@@ -224,8 +190,9 @@
   padding: var(--harbor-space-lg);
 }
 
-.analytics-panel--wide {
-  min-height: 22rem;
+.analytics-page .analytics-panel {
+  display: block;
+  padding: 1rem;
 }
 
 .panel-heading {

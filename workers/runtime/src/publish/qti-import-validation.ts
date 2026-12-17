@@ -418,9 +418,12 @@ function buildTimingValidationFindings(
     const control = ref.itemSessionControl;
     return (
       control &&
-      typeof control.showFeedback === "boolean" &&
+      [control.showFeedback, control.allowReview, control.showSolution].some(
+        (value) => typeof value === "boolean",
+      ) &&
       Object.entries(control.rawAttributes).every(
-        ([key, value]) => key === "show-feedback" || value === null,
+        ([key, value]) =>
+          ["show-feedback", "show-solution", "allow-review"].includes(key) || value === null,
       )
     );
   });
@@ -430,7 +433,7 @@ function buildTimingValidationFindings(
       scope: "delivery-policy",
       code: "qti.feedback.release-enforced",
       message:
-        "Harbor withholds authored answer feedback until authoritative whole-assessment submission; show-feedback=false suppresses it entirely.",
+        "Harbor applies question review, feedback and solution permissions after submission and scoring.",
       targetId: null,
       metadata: { itemRefIds: feedbackControls.map((ref) => ref.identifier) },
     });

@@ -8,7 +8,8 @@
 .manual-review-header,
 .manual-scoring-panel-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 1rem;
 }
@@ -20,9 +21,10 @@
   align-items: start;
 }
 
+.manual-scoring-hero,
 .manual-scoring-queue,
 .manual-scoring-review {
-  border: 1px solid var(--harbor-border);
+  border: 1px solid var(--harbor-line);
   border-radius: 0.5rem;
   background: var(--harbor-surface);
   padding: 1rem;
@@ -37,7 +39,7 @@
 .manual-scoring-table th,
 .manual-scoring-table td {
   padding: 0.75rem;
-  border-block-end: 1px solid var(--harbor-border);
+  border-block-end: 1px solid var(--harbor-line);
   text-align: left;
   vertical-align: top;
 }
@@ -49,7 +51,7 @@
 .table-subtext {
   display: block;
   margin-block-start: 0.25rem;
-  color: var(--harbor-muted);
+  color: var(--harbor-copy);
   font-size: 0.75rem;
   line-height: 1.35;
 }
@@ -72,7 +74,7 @@
   width: 100%;
   min-height: 3.5rem;
   padding: 0.75rem;
-  border: 1px solid var(--harbor-border);
+  border: 1px solid var(--harbor-line);
   border-radius: 0.375rem;
   background: var(--harbor-surface);
   color: inherit;
@@ -85,7 +87,7 @@
 }
 
 .manual-item-list small {
-  color: var(--harbor-muted);
+  color: var(--harbor-copy);
 }
 
 .manual-item-preview,
@@ -96,7 +98,7 @@
 }
 
 .manual-item-preview {
-  border: 1px solid var(--harbor-border);
+  border: 1px solid var(--harbor-line);
   border-radius: 0.5rem;
   padding: 1rem;
 }
@@ -111,7 +113,7 @@
   gap: 0.625rem;
   margin: 0;
   padding: 1rem;
-  border: 1px solid var(--harbor-border);
+  border: 1px solid var(--harbor-line);
   border-radius: 0.5rem;
 }
 
@@ -121,7 +123,7 @@
 
 .field-hint {
   margin: -0.25rem 0 0;
-  color: var(--harbor-muted);
+  color: var(--harbor-copy);
   font-size: 0.8125rem;
   line-height: 1.35;
 }
@@ -130,7 +132,7 @@
 .manual-score-form textarea {
   width: 100%;
   min-height: 2.75rem;
-  border: 1px solid var(--harbor-border-strong);
+  border: 1px solid var(--harbor-input-line);
   border-radius: 0.375rem;
   padding: 0.625rem 0.75rem;
   font: inherit;
@@ -144,7 +146,7 @@
 .manual-feedback-note {
   display: block;
   margin-block-start: 0.375rem;
-  color: var(--harbor-muted);
+  color: var(--harbor-copy);
   font-size: 0.8125rem;
   line-height: 1.4;
 }
@@ -154,4 +156,29 @@
   .manual-review-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.manual-scoring-hero h1,
+.manual-scoring-page h2 {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.2;
+  font-size: 1.125rem;
+}
+
+.manual-scoring-hero h1 {
+  font-size: var(--harbor-title-xl);
+}
+
+.manual-scoring-hero .detail-summary {
+  margin-inline-start: auto;
+}
+
+.manual-scoring-page .table-scroll {
+  overflow-x: auto;
+}
+
+.manual-scoring-queue,
+.manual-scoring-review {
+  min-width: 0;
 }

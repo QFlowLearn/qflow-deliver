@@ -13,10 +13,14 @@ it("scores 15 answers, promotes then demotes, resumes, and never delivers altern
     expect(manifestResponse.status).toBe(200);
     const manifest = await manifestResponse.json<{
       itemOrder: string[];
-      testSequence: { answered: number; target: number };
+      testSequence: { answered: number; target: number; highestCommittedSequence: number };
     }>();
     expect(manifest.itemOrder).toEqual([current.itemId]);
-    expect(manifest.testSequence).toEqual({ answered: index, target: 15 });
+    expect(manifest.testSequence).toEqual({
+      answered: index,
+      target: 15,
+      highestCommittedSequence: index,
+    });
     const event = answer(boot.attemptId, current, index + 1, index < 5 ? "A" : "B");
     const response = await request(`/api/attempts/${boot.attemptId}/events`, event);
     expect(response.status, await response.clone().text()).toBe(200);

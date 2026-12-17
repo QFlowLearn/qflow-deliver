@@ -64,7 +64,8 @@ test("confirms cheap durable submit and surfaces authoritative submitted state",
 
   await expect(page.getByTestId("delivery-state")).toHaveText("submitted");
   await expect(page.getByTestId("submit-status")).toContainText("durably submitted");
-  await expect(page.getByTestId("save-response-button")).toBeDisabled();
+  await expect(page.getByRole("heading", { name: "Assessment submitted" })).toBeVisible();
+  await expect(page.locator("harbor-qti-renderer-host")).toHaveCount(0);
 });
 
 test("restores submitted state after refresh without reopening mutable editing", async ({
@@ -88,5 +89,6 @@ test("restores submitted state after refresh without reopening mutable editing",
   await expect(page.getByTestId("attempt-id")).toHaveText(attemptId ?? "");
   await expect(page.getByTestId("delivery-state")).toHaveText("submitted");
   await expect(page.getByTestId("submit-status")).toContainText("durably submitted");
-  await expect(page.getByTestId("save-response-button")).toBeDisabled();
+  await expect(page.getByRole("heading", { name: "Assessment submitted" })).toBeVisible();
+  await expect(page.locator("harbor-qti-renderer-host")).toHaveCount(0);
 });

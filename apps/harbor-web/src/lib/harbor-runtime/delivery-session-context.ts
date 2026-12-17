@@ -35,7 +35,7 @@ export interface DeliverySessionActions {
   handleCommitResponse(
     this: void,
     response: AttemptEventCommitResponse,
-    options?: { readonly signal?: AbortSignal },
+    options?: { readonly signal?: AbortSignal; readonly refreshAdaptiveTurn?: boolean },
   ): Promise<void>;
   ensureRuntimeContentLoaded(
     this: void,

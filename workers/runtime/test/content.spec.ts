@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import { beforeEach, describe, expect, it } from "vitest";
 import { env, exports as workerExports } from "cloudflare:workers";
 import { applyD1Migrations } from "cloudflare:test";
+import adaptiveFeedbackItemXml from "../../../tests/fixtures/qti/adaptive-feedback.xml?raw";
 import manifestXml from "../../../tests/fixtures/qti/basic-assessment/imsmanifest.xml?raw";
 import itemXml from "../../../tests/fixtures/qti/basic-assessment/items/item-1.xml?raw";
 import stimulusSvg from "../../../tests/fixtures/qti/basic-assessment/assets/stimulus.svg?raw";
@@ -39,48 +40,6 @@ const scoredFeedbackItemXml = `<?xml version="1.0" encoding="UTF-8"?>
   </qti-item-body>
   <qti-modal-feedback outcome-identifier="FEEDBACK" identifier="SOLUTION" show-hide="show">Solution details.</qti-modal-feedback>
   <qti-response-processing template="https://purl.imsglobal.org/spec/qti/v3p0/rptemplates/match_correct"/>
-</qti-assessment-item>`;
-
-const adaptiveFeedbackItemXml = `<?xml version="1.0" encoding="UTF-8"?>
-<qti-assessment-item xmlns="http://www.imsglobal.org/xsd/imsqtiasi_v3p0" identifier="item-1" title="Adaptive Warmup" adaptive="true" time-dependent="false">
-  <qti-response-declaration identifier="RESPONSE" cardinality="single" base-type="identifier">
-    <qti-correct-response><qti-value>B</qti-value></qti-correct-response>
-  </qti-response-declaration>
-  <qti-outcome-declaration identifier="SCORE" cardinality="single" base-type="float">
-    <qti-default-value><qti-value>0</qti-value></qti-default-value>
-  </qti-outcome-declaration>
-  <qti-outcome-declaration identifier="MAXSCORE" cardinality="single" base-type="float">
-    <qti-default-value><qti-value>1</qti-value></qti-default-value>
-  </qti-outcome-declaration>
-  <qti-outcome-declaration identifier="FEEDBACK" cardinality="single" base-type="identifier"/>
-  <qti-item-body>
-    <qti-choice-interaction response-identifier="RESPONSE" max-choices="1">
-      <qti-simple-choice identifier="A">3</qti-simple-choice>
-      <qti-simple-choice identifier="B">4</qti-simple-choice>
-    </qti-choice-interaction>
-    <qti-feedback-block outcome-identifier="FEEDBACK" identifier="TRY_AGAIN" show-hide="show">Try again with the next hint.</qti-feedback-block>
-  </qti-item-body>
-  <qti-response-processing>
-    <qti-response-condition>
-      <qti-response-if>
-        <qti-match>
-          <qti-variable identifier="RESPONSE"/>
-          <qti-correct identifier="RESPONSE"/>
-        </qti-match>
-        <qti-set-outcome-value identifier="SCORE">
-          <qti-base-value base-type="float">1</qti-base-value>
-        </qti-set-outcome-value>
-        <qti-set-outcome-value identifier="completionStatus">
-          <qti-base-value base-type="identifier">completed</qti-base-value>
-        </qti-set-outcome-value>
-      </qti-response-if>
-      <qti-response-else>
-        <qti-set-outcome-value identifier="FEEDBACK">
-          <qti-base-value base-type="identifier">TRY_AGAIN</qti-base-value>
-        </qti-set-outcome-value>
-      </qti-response-else>
-    </qti-response-condition>
-  </qti-response-processing>
 </qti-assessment-item>`;
 
 const stimulusManifestXml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -525,7 +484,8 @@ describe("immutable content delivery routes", () => {
       `/api/content/items/item-1?attemptId=${bootstrap.attemptId}`,
     );
     expect(firstView.status).toBe(200);
-    const firstPayload = await firstView.json<{ item: { xml: string } }>();
+    const firstPayload = await firstView.json<{ item: { xml: string; adaptive: boolean } }>();
+    expect(firstPayload.item.adaptive).toBe(true);
     expect(firstPayload.item.xml).not.toContain("qti-correct-response");
     expect(firstPayload.item.xml).not.toContain("qti-response-processing");
     expect(firstPayload.item.xml).not.toContain("Try again with the next hint.");
@@ -603,6 +563,7 @@ describe("immutable content delivery routes", () => {
     expect(secondView.status).toBe(200);
     const secondPayload = await secondView.json<{ item: { xml: string } }>();
     expect(secondPayload.item.xml).toContain("Try again with the next hint.");
+    expect(secondPayload.item.xml).not.toContain("That is correct.");
     expect(secondPayload.item.xml).not.toContain("qti-correct-response");
     expect(secondPayload.item.xml).not.toContain("qti-response-processing");
 

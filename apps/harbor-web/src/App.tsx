@@ -8,6 +8,7 @@ import {
 } from "@/lib/preact-reactivity";
 
 import HarborDetailsPage from "@/components/HarborDetailsPage";
+import StudentResults from "@/components/session/StudentResults";
 import HarborHistoryPage from "@/components/HarborHistoryPage";
 import HarborHomePage from "@/components/HarborHomePage";
 import HarborInstructorAnalyticsPage from "@/components/HarborInstructorAnalyticsPage";
@@ -197,9 +198,18 @@ export default function App() {
 
     const isOperatorWorkspace = computed(() => {
       if (operatorWorkspacePages.has(currentPage.value)) return true;
-      return currentPage.value === "history" && selectedInstructorAssignmentId.value.length > 0;
+      return (
+        currentPage.value === "history" &&
+        selectedInstructorAssignmentId.value.length > 0 &&
+        (!bootstrappedSession.value ||
+          runtime.historyFocusAttemptId.value !== bootstrappedSession.value.payload.attemptId)
+      );
     });
-    const isSessionPage = computed(() => currentPage.value === "session");
+    const isSessionPage = computed(
+      () =>
+        currentPage.value === "session" ||
+        (currentPage.value === "history" && !isOperatorWorkspace.value),
+    );
     const railBrandContext = computed(() =>
       isOperatorWorkspace.value ? "Delivery workspace" : "Delivery",
     );
@@ -330,6 +340,7 @@ export default function App() {
       class={`app-shell${state.isSessionPage.value ? " app-shell--session" : ""}`}
       data-testid="harbor-shell"
       data-page={state.currentPage.value}
+      data-workspace={state.isOperatorWorkspace.value ? "instructor" : "student"}
       data-launch-mode={entryMode.value}
     >
       {!state.isSessionPage.value && (
@@ -373,22 +384,25 @@ export default function App() {
                 </nav>
               </section>
             ) : (
-              <section class="rail-group rail-group--secondary">
-                <p class="rail-kicker">Instructor</p>
-                <nav class="rail-nav" aria-label="Instructor workspace entry">
-                  <a
-                    href={buildPageHref("assessments")}
-                    data-testid="nav-link-assessments"
-                    class="rail-link rail-link--secondary"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      state.navigateTo("assessments");
-                    }}
-                  >
-                    <strong>Open Workspace</strong>
-                  </a>
-                </nav>
-              </section>
+              !bootstrappedSession.value &&
+              state.currentPage.value === "home" && (
+                <section class="rail-group rail-group--secondary">
+                  <p class="rail-kicker">Instructor</p>
+                  <nav class="rail-nav" aria-label="Instructor workspace entry">
+                    <a
+                      href={buildPageHref("assessments")}
+                      data-testid="nav-link-assessments"
+                      class="rail-link rail-link--secondary"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        state.navigateTo("assessments");
+                      }}
+                    >
+                      <strong>Instructor workspace</strong>
+                    </a>
+                  </nav>
+                </section>
+              )
             )}
           </div>
 
@@ -433,7 +447,11 @@ export default function App() {
         )}
 
         <section class={`page-frame${state.isSessionPage.value ? " page-frame--session" : ""}`}>
-          {renderPage(state.currentPage.value, state.navigateTo)}
+          {state.currentPage.value === "history" && !state.isOperatorWorkspace.value ? (
+            <StudentResults navigateTo={state.navigateTo} />
+          ) : (
+            renderPage(state.currentPage.value, state.navigateTo)
+          )}
         </section>
       </section>
     </main>

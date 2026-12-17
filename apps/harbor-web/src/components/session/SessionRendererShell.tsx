@@ -82,6 +82,7 @@ export interface RendererFrameProps {
 }
 
 export interface SessionRendererShellProps {
+  completed?: boolean;
   assessmentInstructions: Signal<readonly AssessmentInstructionBlock[]>;
   toolsVisible: Signal<boolean>;
   textToSpeech: TextToSpeechControlsProps;
@@ -126,7 +127,7 @@ export function SessionRendererShell(props: SessionRendererShellProps) {
       )}
 
       <AssessmentInstructions blocks={props.assessmentInstructions.value} position="before" />
-      <RendererFrame {...props.frame} />
+      <RendererFrame {...props.frame} completed={props.completed} />
       <AssessmentInstructions blocks={props.assessmentInstructions.value} position="after" />
       <GlossaryDialog {...props.catalogDialogs.glossary} />
       <KeywordTranslationDialog {...props.catalogDialogs.keywordTranslation} />
@@ -418,10 +419,12 @@ function MediaSupportPanel(props: MediaSupportPanelProps) {
   );
 }
 
-function RendererFrame(props: RendererFrameProps) {
+function RendererFrame(props: RendererFrameProps & { completed?: boolean }) {
   return (
     <div class={`renderer-tool-frame${props.maskActive.value ? " masked" : ""}`}>
-      <div class="renderer-host-mount" ref={props.bindRendererMount} />
+      <fieldset class="renderer-response-fields" disabled={props.completed}>
+        <div class="renderer-host-mount" ref={props.bindRendererMount} />
+      </fieldset>
       {props.lineReaderActive.value && (
         <div
           class="line-reader"

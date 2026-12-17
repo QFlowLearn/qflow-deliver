@@ -341,16 +341,13 @@ export default function HarborInstructorAnalyticsPage(props: {
     <section class="analytics-page" data-testid="analytics-page">
       <section class="analytics-hero">
         <div class="analytics-hero__copy">
-          <p class="page-kicker">Performance Analytics</p>
-          <h1 data-testid="analytics-page-title">Delivery and outcome signals</h1>
-          <p>
-            Assessment operations, learner performance, and recovery risk for{" "}
-            {selectedInstructorAssignmentTitle.value || "the selected assessment"}.
-          </p>
+          <h1 data-testid="analytics-page-title">Analytics</h1>
+          {selectedInstructorAssignmentTitle.value && (
+            <p>{selectedInstructorAssignmentTitle.value}</p>
+          )}
         </div>
 
         <div class="analytics-actions">
-          <span class="range-chip">Current Assignment</span>
           <button
             class="secondary-action"
             type="button"
@@ -367,7 +364,7 @@ export default function HarborInstructorAnalyticsPage(props: {
             data-testid="analytics-export-roster"
             onClick={() => void exportReport("roster")}
           >
-            {state.exportBusy.value === "roster" ? "Exporting" : "Export Learners CSV"}
+            {state.exportBusy.value === "roster" ? "Exporting" : "Export learner CSV"}
           </button>
         </div>
       </section>
@@ -394,40 +391,38 @@ export default function HarborInstructorAnalyticsPage(props: {
           <section class="metric-grid" aria-label="Analytics summary">
             {state.executiveMetrics.value.map((metric) => (
               <article key={metric.label} class="metric-card" data-tone={metric.tone}>
-                <div class="metric-card__top">
-                  <span class="metric-mark" aria-hidden="true">
-                    {metric.label.slice(0, 2)}
-                  </span>
-                  <span class="metric-signal">{metric.signal}</span>
-                </div>
                 <p class="metric-label">{metric.label}</p>
                 <strong>{metric.value}</strong>
+                <span class="metric-signal">{metric.signal}</span>
                 <span>{metric.detail}</span>
               </article>
             ))}
           </section>
 
           <section class="analytics-layout">
-            <article class="analytics-panel analytics-panel--wide">
+            <article class="analytics-panel">
               <div class="panel-heading">
                 <div>
                   <h2>Score distribution</h2>
-                  <p>Distribution of finalized learner percentages.</p>
                 </div>
                 <span>{formatNumber(state.scoredCount.value)} scored</span>
               </div>
 
-              <div class="score-chart" role="img" aria-label="Score distribution by percent band">
-                {state.scoreDistributionBins.value.map((bin) => (
-                  <div key={bin.label} class="score-bin">
-                    <div class="score-bin__track">
-                      <span style={{ height: bin.height }} />
+              {state.scoredCount.value === 0 ? (
+                <p class="empty-copy">No finalized scores yet.</p>
+              ) : (
+                <div class="score-chart" role="img" aria-label="Score distribution by percent band">
+                  {state.scoreDistributionBins.value.map((bin) => (
+                    <div key={bin.label} class="score-bin">
+                      <div class="score-bin__track">
+                        <span style={{ height: bin.height }} />
+                      </div>
+                      <strong>{bin.count}</strong>
+                      <small>{bin.label}</small>
                     </div>
-                    <strong>{bin.count}</strong>
-                    <small>{bin.label}</small>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </article>
 
             <article class="analytics-panel">
@@ -457,7 +452,7 @@ export default function HarborInstructorAnalyticsPage(props: {
               </div>
             </article>
 
-            <article class="analytics-panel analytics-panel--wide">
+            <article class="analytics-panel">
               <div class="panel-heading">
                 <div>
                   <h2>Delivery health</h2>

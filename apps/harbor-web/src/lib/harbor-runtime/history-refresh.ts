@@ -1,7 +1,7 @@
 import { reportUiError } from "../ui-errors";
 import type { DeliverySessionState } from "./delivery-session-state";
 
-const HISTORY_REFRESH_INTERVAL_MS = 30_000;
+const HISTORY_REFRESH_INTERVAL_MS = 3_000;
 
 /** Schedules background refreshes only while the requested attempt is processing. */
 export function createHistoryRefreshScheduler(

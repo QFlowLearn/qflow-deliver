@@ -161,7 +161,24 @@ export function createDeliverySessionBootstrapActions(ctx: DeliverySessionContex
     options.signal?.throwIfAborted();
     if (state.bootstrappedSession.value?.payload.attemptId !== attemptId) return;
 
-    state.runtimeManifest.value = shellContent.manifest;
+    const { manifest } = shellContent;
+    const client = state.attemptClient.value;
+    const session = state.bootstrappedSession.value;
+    // A cached staged attempt may predate the last submitted block. Use the
+    // same server position for the next event and the question being shown.
+    if (manifest.testSequence && client && session) {
+      const { highestCommittedSequence } = manifest.testSequence;
+      const itemId = manifest.currentItemId;
+      await client.applyAuthoritativeSession({
+        ...actions.toAuthoritativeSessionState(session),
+        currentItemRef: { itemId, itemHref: manifest.items[itemId].itemHref },
+        sequence: {
+          lastAcceptedSequence: highestCommittedSequence || null,
+          nextSequence: highestCommittedSequence + 1,
+        },
+      });
+    }
+    state.runtimeManifest.value = manifest;
     // Recovery may start from an older bootstrap. Restore only the question
     // that the server actually returned, never the cached bootstrap's question.
     const restoredCurrentItemState =

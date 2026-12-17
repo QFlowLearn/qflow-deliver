@@ -1,4 +1,6 @@
 import { reportUiError } from "@/lib/ui-errors";
+import { useRef } from "preact/hooks";
+import { formatTimerDuration } from "./session/session-page-helpers";
 import { assessmentManagementContext } from "@/lib/assessment-management-context";
 import { computed, onMounted, reactive, ref, useSetup, watch } from "@/lib/preact-reactivity";
 import type { HarborPage } from "@/App";
@@ -33,6 +35,20 @@ type AssignmentFormState = {
 export default function HarborInstructorAssessmentsPage(_props: {
   navigateTo: (page: HarborPage) => void;
 }) {
+  const editorHeading = useRef<HTMLHeadingElement>(null);
+
+  const editorTrigger = useRef<HTMLButtonElement | null>(null);
+
+  function focusEditor(trigger: HTMLButtonElement) {
+    editorTrigger.current = trigger;
+    requestAnimationFrame(() => {
+      editorHeading.current?.focus({ preventScroll: true });
+      editorHeading.current?.scrollIntoView({
+        block: window.matchMedia("(max-width: 1180px)").matches ? "start" : "nearest",
+      });
+    });
+  }
+
   const {
     activateInstructorAssignment,
     closeInstructorAssignment,
@@ -276,7 +292,10 @@ export default function HarborInstructorAssessmentsPage(_props: {
             type="button"
             data-testid="assessment-new-button"
             disabled={Boolean(state.requestedVersionId && !state.requestedVersion.value)}
-            onClick={state.startNewAssignment}
+            onClick={(event) => {
+              state.startNewAssignment();
+              focusEditor(event.currentTarget);
+            }}
           >
             Create assignment
           </button>
@@ -335,7 +354,7 @@ export default function HarborInstructorAssessmentsPage(_props: {
       <section class="workspace-grid">
         <article class="assessments-list-card">
           <header class="card-header">
-            <h2>Delivery assignments</h2>
+            <h2>Assignments</h2>
           </header>
 
           {instructorAssignmentsError.value ? (
@@ -379,16 +398,16 @@ export default function HarborInstructorAssessmentsPage(_props: {
                     }
                     data-testid={`assessment-card-${assignment.assignmentId}`}
                     type="button"
-                    onClick={() => state.openAssignment(assignment.assignmentId)}
+                    onClick={(event) => {
+                      state.openAssignment(assignment.assignmentId);
+                      focusEditor(event.currentTarget);
+                    }}
                   >
                     <div class="item-topline">
                       <strong>{assignment.title}</strong>
                       <span class="status-pill">{assignment.status}</span>
                     </div>
-                    <p>
-                      {formatWindow(assignment.availableFrom)} to{" "}
-                      {formatWindow(assignment.availableUntil)}
-                    </p>
+                    <p>{formatWindow(assignment.availableFrom, assignment.availableUntil)}</p>
                     <div class="item-meta">
                       <span>{formatLearnerCount(assignment.learnerTargetCount)}</span>
                       <span>{formatSectionCount(assignment.sectionTargetCount)}</span>
@@ -418,7 +437,7 @@ export default function HarborInstructorAssessmentsPage(_props: {
           <article class="editor-card">
             <header class="card-header">
               <div class="editor-title">
-                <h2>
+                <h2 ref={editorHeading} tabIndex={-1}>
                   {state.draftMode.value === "edit"
                     ? (state.selectedSummary.value?.title ?? "Assignment settings")
                     : "Create assignment"}
@@ -440,37 +459,37 @@ export default function HarborInstructorAssessmentsPage(_props: {
                 >
                   {state.draftMode.value === "edit" ? "Save changes" : "Create assignment"}
                 </button>
-                {state.draftMode.value === "edit" && (
-                  <>
+                {state.draftMode.value === "edit" &&
+                  state.selectedSummary.value &&
+                  (state.selectedSummary.value.status === "active" ? (
                     <button
                       class="secondary-action"
                       type="button"
-                      disabled={
-                        !selectedInstructorAssignmentId.value || instructorWorkspaceBusy.value
-                      }
+                      disabled={instructorWorkspaceBusy.value}
+                      data-testid="assessment-close-button"
+                      onClick={() => void closeInstructorAssignment()}
+                    >
+                      Close assignment
+                    </button>
+                  ) : (
+                    <button
+                      class="secondary-action"
+                      type="button"
+                      disabled={instructorWorkspaceBusy.value}
                       data-testid="assessment-activate-button"
                       onClick={() => void activateInstructorAssignment()}
                     >
                       Activate
                     </button>
-                    <button
-                      class="secondary-action"
-                      type="button"
-                      disabled={
-                        !selectedInstructorAssignmentId.value || instructorWorkspaceBusy.value
-                      }
-                      data-testid="assessment-close-button"
-                      onClick={() => void closeInstructorAssignment()}
-                    >
-                      Close
-                    </button>
-                  </>
-                )}
+                  ))}
                 <button
-                  class="secondary-action"
+                  class="text-action"
                   type="button"
                   disabled={instructorWorkspaceBusy.value}
-                  onClick={state.closeEditor}
+                  onClick={() => {
+                    state.closeEditor();
+                    editorTrigger.current?.focus();
+                  }}
                 >
                   Done
                 </button>
@@ -487,11 +506,6 @@ export default function HarborInstructorAssessmentsPage(_props: {
               <section class="editor-section">
                 <div class="section-heading">
                   <h3>Basics</h3>
-                  {state.draftMode.value === "create" && (
-                    <span class="section-note">
-                      QFlowLearn Delivery keeps package IDs and versions behind the scenes.
-                    </span>
-                  )}
                 </div>
 
                 <div class="field-row">
@@ -568,7 +582,9 @@ export default function HarborInstructorAssessmentsPage(_props: {
                     <span>
                       {state.form.maxAttempts || "1"} attempt
                       {state.form.maxAttempts === "1" ? "" : "s"} ·{" "}
-                      {state.form.timeLimitSeconds || "no"} second limit
+                      {state.form.timeLimitSeconds
+                        ? formatTimerDuration(Number(state.form.timeLimitSeconds))
+                        : "No time limit"}
                     </span>
                   </span>
                 </summary>
@@ -984,8 +1000,12 @@ function toIsoStringOrNull(value: string): string | null {
   return value.trim() ? new Date(value).toISOString() : null;
 }
 
-function formatWindow(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : "Open";
+function formatWindow(from: string | null, until: string | null): string {
+  if (from && until)
+    return `${new Date(from).toLocaleString()} – ${new Date(until).toLocaleString()}`;
+  if (from) return `From ${new Date(from).toLocaleString()}`;
+  if (until) return `Until ${new Date(until).toLocaleString()}`;
+  return "No date restrictions";
 }
 
 function formatLearnerCount(value: number): string {

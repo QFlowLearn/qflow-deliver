@@ -280,6 +280,7 @@ export class AttemptDurableObject {
           state.testSequence
             ? {
                 currentItemRef: state.currentItemRef,
+                highestCommittedSequence: state.highestCommittedSequence,
                 answered: state.testSequence.snapshot.submissions.length,
                 target: state.testSequence.descriptor.answerCount,
                 status: state.attemptStatus,

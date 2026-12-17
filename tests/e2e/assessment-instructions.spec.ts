@@ -70,7 +70,7 @@ for (const width of [1280, 390]) {
     const attemptId = await page.getByTestId("attempt-id").textContent();
     if (!attemptId) throw new Error("Instruction fixture has no attempt identity");
     await page.getByRole("radio", { name: /Paris/ }).check();
-    await page.getByTestId("save-response-button").click();
+    await expect(page.getByTestId("response-save-status")).toContainText("Server confirmed");
     const next = page.getByTestId("next-item-button");
     await expect(next).toBeEnabled();
     await next.focus();

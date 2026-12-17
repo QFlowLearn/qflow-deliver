@@ -6,6 +6,7 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
   const runtime = useHarborRuntime();
   const {
     currentClientSessionId,
+    deliveryState,
     errorMessage,
     accessCodeForm,
     bootstrappedSession,
@@ -55,6 +56,7 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
         if (right.attemptStatus === "in-progress" && left.attemptStatus !== "in-progress") {
           return 1;
         }
+        if (left.canLaunch !== right.canLaunch) return left.canLaunch ? -1 : 1;
         return left.title.localeCompare(right.title);
       }),
     );
@@ -98,27 +100,34 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
       <section class="home-hero">
         <div class="hero-copy">
           <h1>{state.featuredPanelTitle.value}</h1>
-          {institutionalSession.value && signedInLearnerEmail.value && (
-            <p class="page-lede">{signedInLearnerEmail.value}</p>
-          )}
           {institutionalSession.value && (
-            <strong class="signed-in-learner" data-testid="signed-in-learner">
-              {signedInLearnerLabel.value}
-            </strong>
+            <div class="learner-identity">
+              <strong data-testid="signed-in-learner">{signedInLearnerLabel.value}</strong>
+              {signedInLearnerEmail.value && <span>{signedInLearnerEmail.value}</span>}
+            </div>
           )}
         </div>
 
         <div class="hero-actions">
-          {bootstrappedSession.value && (
-            <button
-              class="primary-action"
-              type="button"
-              data-testid="resume-session-button"
-              onClick={() => props.navigateTo("session")}
-            >
-              Resume session
-            </button>
-          )}
+          {bootstrappedSession.value &&
+            (deliveryState.value === "submitted" ||
+              !institutionalSession.value ||
+              !studentAssignments.value.some(
+                (assignment) =>
+                  assignment.canLaunch &&
+                  assignment.attemptStatus === "in-progress" &&
+                  assignment.assessmentVersionId ===
+                    bootstrappedSession.value?.payload.assessmentVersionId,
+              )) && (
+              <button
+                class="primary-action"
+                type="button"
+                data-testid="resume-session-button"
+                onClick={() => props.navigateTo("session")}
+              >
+                {deliveryState.value === "submitted" ? "View submission" : "Resume session"}
+              </button>
+            )}
           {state.demoConfig.value && (
             <button
               class={bootstrappedSession.value ? "secondary-action" : "primary-action"}
@@ -140,7 +149,7 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
             </button>
           ) : !institutionalSession.value ? (
             <button
-              class="secondary-action"
+              class="primary-action"
               type="button"
               data-testid="password-login-button"
               onClick={() => props.navigateTo("login")}
@@ -161,101 +170,90 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
         </div>
       </section>
 
-      <section class="assessment-board">
-        <div class="board-header">
-          <h2>
-            {institutionalSession.value
-              ? "Assessments"
-              : state.demoConfig.value
-                ? "Institutional sign-in"
-                : "Assessments"}
-          </h2>
-        </div>
-
-        {errorMessage.value.includes("another workstation") && (
-          <section class="assessment-empty assessment-empty--error" role="alert">
-            <p>{errorMessage.value}</p>
-            <dl>
-              <dt>Replacement workstation code</dt>
-              <dd data-testid="replacement-workstation-code" class="mono">
-                {currentClientSessionId.value}
-              </dd>
-            </dl>
-          </section>
-        )}
-        {!institutionalSession.value ? (
-          <section class="assessment-empty">
-            <strong>
-              {state.demoConfig.value
-                ? "The demo is ready above. Sign in to view institutional assessments."
-                : "Sign in to view assessments."}
-            </strong>
-          </section>
-        ) : studentAssignmentsLoading.value ? (
-          <section class="assessment-empty">
-            <strong>Loading</strong>
-          </section>
-        ) : studentAssignmentsError.value ? (
-          <section class="assessment-empty assessment-empty--error" role="alert">
-            <strong>Unavailable</strong>
-            <p>{studentAssignmentsError.value}</p>
-          </section>
-        ) : state.prioritizedAssignments.value.length === 0 ? (
-          <section class="assessment-empty">
-            <strong>No assessments</strong>
-          </section>
-        ) : (
-          <section class="assessment-grid" data-testid="student-assessment-list">
-            {state.prioritizedAssignments.value.map((assignment) => {
-              const safeExamBrowserLaunch =
-                studentSafeExamBrowserLaunches.value[assignment.assignmentId];
-              return (
-                <article
-                  key={assignment.assignmentId}
-                  class="assessment-card"
-                  data-status={assignment.attemptStatus}
-                >
-                  <div class="assessment-topline">
-                    <h3>{assignment.title}</h3>
-                    <span class="assessment-status">
-                      {formatAttemptStatus(assignment.attemptStatus)}
-                    </span>
-                  </div>
-                  <p class="meta-line">
-                    {formatWindow(assignment.availableFrom)} -{" "}
-                    {formatWindow(assignment.availableUntil)}
-                    <span class="meta-sep" />
-                    {assignment.remainingAttempts} attempt
-                    {assignment.remainingAttempts === 1 ? "" : "s"} remaining
-                  </p>
-                  {assignment.safeExamBrowser?.required && (
-                    <p class="meta-line meta-line--secure">Safe Exam Browser required</p>
-                  )}
-
-                  <button
-                    class="primary-action"
-                    type="button"
-                    disabled={!assignment.canLaunch}
-                    data-testid={`student-assessment-action-${assignment.assignmentId}`}
-                    onClick={() => void handleAssignmentAction(assignment)}
-                  >
-                    {buildActionLabel(assignment)}
-                  </button>
-                  {safeExamBrowserLaunch && (
-                    <a
-                      class="secondary-action seb-download-link"
-                      href={safeExamBrowserLaunch.configDownloadUrl}
-                      download={safeExamBrowserLaunch.configFileName}
+      {(institutionalSession.value || errorMessage.value.includes("another workstation")) && (
+        <section class="assessment-board" aria-label="Assessments">
+          {errorMessage.value.includes("another workstation") && (
+            <section class="assessment-empty assessment-empty--error" role="alert">
+              <p>{errorMessage.value}</p>
+              <dl>
+                <dt>Replacement workstation code</dt>
+                <dd data-testid="replacement-workstation-code" class="mono">
+                  {currentClientSessionId.value}
+                </dd>
+              </dl>
+            </section>
+          )}
+          {institutionalSession.value &&
+            (studentAssignmentsLoading.value ? (
+              <section class="assessment-empty">
+                <strong>Loading</strong>
+              </section>
+            ) : studentAssignmentsError.value ? (
+              <section class="assessment-empty assessment-empty--error" role="alert">
+                <strong>Unavailable</strong>
+                <p>{studentAssignmentsError.value}</p>
+              </section>
+            ) : state.prioritizedAssignments.value.length === 0 ? (
+              <section class="assessment-empty">
+                <strong>No assessments</strong>
+              </section>
+            ) : (
+              <section class="assessment-grid" data-testid="student-assessment-list">
+                {state.prioritizedAssignments.value.map((assignment) => {
+                  const safeExamBrowserLaunch =
+                    studentSafeExamBrowserLaunches.value[assignment.assignmentId];
+                  return (
+                    <article
+                      key={assignment.assignmentId}
+                      class="assessment-card"
+                      data-status={assignment.attemptStatus}
                     >
-                      Download .seb
-                    </a>
-                  )}
-                </article>
-              );
-            })}
-          </section>
-        )}
-      </section>
+                      <div class="assignment-info">
+                        <div class="assessment-topline">
+                          <h3>{assignment.title}</h3>
+                          <span class="assessment-status">
+                            {formatAttemptStatus(assignment.attemptStatus)}
+                          </span>
+                        </div>
+                        <p class="meta-line">
+                          {formatWindow(assignment.availableFrom, assignment.availableUntil)}
+                          {assignment.remainingAttempts} attempt
+                          {assignment.remainingAttempts === 1 ? "" : "s"}{" "}
+                          {assignment.attemptStatus === "in-progress"
+                            ? "after this one"
+                            : "remaining"}
+                        </p>
+                        {assignment.safeExamBrowser?.required && (
+                          <p class="meta-line meta-line--secure">Safe Exam Browser required</p>
+                        )}
+                      </div>
+                      <div class="assignment-actions">
+                        <button
+                          class={assignment.canLaunch ? "primary-action" : "secondary-action"}
+                          type="button"
+                          disabled={!assignment.canLaunch}
+                          data-testid={`student-assessment-action-${assignment.assignmentId}`}
+                          onClick={() => void handleAssignmentAction(assignment)}
+                        >
+                          {buildActionLabel(assignment)}
+                        </button>
+                        {safeExamBrowserLaunch && (
+                          <a
+                            class="secondary-action seb-download-link"
+                            href={safeExamBrowserLaunch.configDownloadUrl}
+                            download={safeExamBrowserLaunch.configFileName}
+                          >
+                            Download .seb
+                          </a>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </section>
+            ))}
+        </section>
+      )}
     </section>
   );
 
@@ -329,8 +327,13 @@ function formatAttemptStatus(
   }
 }
 
-function formatWindow(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : "Open";
+function formatWindow(from: string | null, until: string | null): string {
+  const date = (value: string) =>
+    new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  if (from && new Date(from).getTime() > Date.now()) return `Opens ${date(from)} · `;
+  if (until)
+    return `${new Date(until).getTime() < Date.now() ? "Closed" : "Closes"} ${date(until)} · `;
+  return "";
 }
 
 function readParam(url: URL, key: string, fallback = ""): string {

@@ -137,8 +137,7 @@ export function createInstructorAssignmentActions(input: {
       state.instructorAssignmentReport.value = report;
       state.scoreAmendments.value = amendments?.amendments ?? [];
       state.manualScoringQueue.value = manualQueue?.rows ?? [];
-      state.instructorWorkspaceStatus.value =
-        "Instructor workspace is reading QFlowLearn Delivery's authoritative assessment, roster, result, and reporting ledgers.";
+      state.instructorWorkspaceStatus.value = "Up to date";
 
       if (
         state.selectedInstructorAttemptId.value &&

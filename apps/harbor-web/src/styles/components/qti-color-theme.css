@@ -121,6 +121,8 @@
 }
 
 .session-page[class*="qti3-player-color-"] :is(button, .primary-action, .secondary-action) {
+  /* Swapping foreground and background through a midpoint loses contrast. */
+  transition-property: box-shadow, transform;
   border-color: var(--qti-theme-foreground);
   background: var(--qti-theme-background);
   color: var(--qti-theme-foreground);

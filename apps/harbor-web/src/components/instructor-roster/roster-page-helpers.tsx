@@ -8,6 +8,7 @@ type ProfileMediaSupport = Extract<
 
 export function OverrideInput(props: {
   label: string;
+  placeholder?: string;
   value: string;
   onInput: (value: string) => void;
 }) {
@@ -16,6 +17,7 @@ export function OverrideInput(props: {
       <span>{props.label}</span>
       <input
         value={props.value}
+        placeholder={props.placeholder}
         inputMode="numeric"
         onInput={(event) => props.onInput(event.currentTarget.value)}
       />

@@ -75,9 +75,11 @@ export default function HarborHistoryPage(props: { navigateTo: (page: HarborPage
       <section class="history-context">
         <div class="context-main">
           <h2>{assessmentHistory.value?.assessment.title ?? "Waiting for history"}</h2>
-          <p class="context-copy">
-            {assessmentHistory.value?.assessment.assignmentTitle ?? "Assessment history"}
-          </p>
+          {assessmentHistory.value?.assessment.assignmentTitle &&
+            assessmentHistory.value.assessment.assignmentTitle !==
+              assessmentHistory.value.assessment.title && (
+              <p class="context-copy">{assessmentHistory.value.assessment.assignmentTitle}</p>
+            )}
         </div>
         <p class="meta-line">
           {assessmentHistory.value?.actor.displayName ??
@@ -113,18 +115,20 @@ export default function HarborHistoryPage(props: { navigateTo: (page: HarborPage
             >
               <header class="history-card-header">
                 <div>
-                  {attempt.attemptId === latestSubmittedAttempt.value?.attemptId && (
-                    <span class="attempt-pill">Latest</span>
-                  )}
+                  {(assessmentHistory.value?.attempts.length ?? 0) > 1 &&
+                    attempt.attemptId === latestSubmittedAttempt.value?.attemptId && (
+                      <span class="attempt-pill">Latest</span>
+                    )}
                   <h2>{formatAttemptHeadline(attempt)}</h2>
                   <p class="attempt-summary">{formatAttemptSummary(attempt)}</p>
                 </div>
-                <div class="history-meta">
-                  <span class="attempt-date">{formatTimestamp(attempt.submittedAt)}</span>
-                  <span class="attempt-pill attempt-pill--status">
-                    {formatResultStatus(attempt)}
-                  </span>
-                </div>
+                {formatAttemptHeadline(attempt) !== formatResultStatus(attempt) && (
+                  <div class="history-meta">
+                    <span class="attempt-pill attempt-pill--status">
+                      {formatResultStatus(attempt)}
+                    </span>
+                  </div>
+                )}
               </header>
 
               <p class="meta-line">{formatAttemptMeta(attempt)}</p>
@@ -226,7 +230,8 @@ function formatTimestamp(value: string): string {
 }
 
 function formatAttemptHeadline(input: AttemptLike): string {
-  if (input.resultStatus === "pending" || input.finalization?.status === "pending") {
+  if (input.finalization?.status === "pending") return "Processing";
+  if (input.resultStatus === "pending") {
     return "Awaiting review";
   }
   if (input.resultStatus === "failed" || input.finalization?.status === "failed") {
@@ -240,7 +245,8 @@ function formatAttemptHeadline(input: AttemptLike): string {
 }
 
 function formatResultStatus(input: AttemptLike): string {
-  if (input.resultStatus === "pending" || input.finalization?.status === "pending") {
+  if (input.finalization?.status === "pending") return "Processing";
+  if (input.resultStatus === "pending") {
     return "Awaiting review";
   }
   if (input.resultStatus === "failed" || input.finalization?.status === "failed") {
@@ -266,7 +272,7 @@ function formatAttemptMeta(input: { submittedAt: string; answeredItemCount: numb
 
 function formatItemResponse(item: { answered: boolean; responseSummary?: string | null }): string {
   if (item.responseSummary && item.responseSummary.trim().length > 0) {
-    return `Response: ${item.responseSummary}`;
+    return item.responseSummary;
   }
   return item.answered ? "Response recorded" : "No response";
 }

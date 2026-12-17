@@ -56,10 +56,10 @@ describe("history polling", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("waits 30 seconds before refreshing unfinished processing", async () => {
+  it("waits three seconds before refreshing unfinished processing", async () => {
     const harness = createHarness("pending");
     harness.recovery.scheduleHistoryRefreshIfPending("attempt-1");
-    await vi.advanceTimersByTimeAsync(29_999);
+    await vi.advanceTimersByTimeAsync(2_999);
     expect(harness.refreshedAttempts).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(harness.refreshedAttempts).toEqual(["attempt-1"]);

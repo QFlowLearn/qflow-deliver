@@ -1,24 +1,8 @@
-import { readFileSync } from "node:fs";
-import path from "node:path";
-
-import JSZip from "jszip";
 import { expect, test } from "@playwright/test";
 
+import { createReconnectPackage } from "./reconnect-fixture";
+
 const workerOrigin = "http://127.0.0.1:8787";
-const fixtureRoot = path.resolve(process.cwd(), "tests/fixtures/qti/basic-assessment");
-
-async function createFixturePackage(): Promise<Buffer> {
-  const zip = new JSZip();
-  zip.file("imsmanifest.xml", readFileSync(path.join(fixtureRoot, "imsmanifest.xml"), "utf8"));
-  zip.file("items/item-1.xml", readFileSync(path.join(fixtureRoot, "items/item-1.xml"), "utf8"));
-  zip.file(
-    "assets/stimulus.svg",
-    readFileSync(path.join(fixtureRoot, "assets/stimulus.svg"), "utf8"),
-  );
-
-  return zip.generateAsync({ type: "nodebuffer" });
-}
-
 async function publishFixture(
   request: Parameters<typeof test>[0]["request"],
   seed: string,
@@ -31,7 +15,7 @@ async function publishFixture(
       "x-harbor-package-name": "basic-assessment.zip",
       "x-harbor-tenant-id": `tenant_${seed}`,
     },
-    data: await createFixturePackage(),
+    data: await createReconnectPackage(),
   });
 
   expect(response.status()).toBe(201);
@@ -86,13 +70,11 @@ test("replays unacknowledged work after connectivity returns without dropping du
     await route.abort();
   });
 
-  await page.getByTestId("save-response-button").click();
+  await page.getByRole("radio", { name: "B. 4" }).check();
 
   await expect(page.getByTestId("pending-event-count")).toHaveText("1");
   await expect(page.getByTestId("highest-committed-sequence")).toHaveText("1");
-  await expect(page.getByTestId("replay-status")).toContainText(
-    "saved update(s) will sync when the connection is available",
-  );
+  await expect(page.getByTestId("student-sync-status")).toHaveText("Sync pending");
 
   await page.unroute("**/api/attempts/**");
   await page.evaluate(() => {
@@ -131,7 +113,7 @@ test("keeps queued work across a hard refresh on the same tab and resumes the sa
     await route.abort();
   });
 
-  await page.getByTestId("save-response-button").click();
+  await page.getByRole("radio", { name: "B. 4" }).check();
   await expect(page.getByTestId("pending-event-count")).toHaveText("1");
 
   await page.reload();
@@ -171,7 +153,7 @@ test("reconciles duplicate or stale tabs back to authoritative attempt state", a
   await expect(page.getByTestId("attempt-id")).toHaveCount(1);
   const attemptId = await page.getByTestId("attempt-id").textContent();
 
-  await page.getByTestId("save-response-button").click();
+  await page.getByRole("radio", { name: "B. 4" }).check();
   await expect(page.getByTestId("highest-committed-sequence")).toHaveText("2");
 
   const duplicateTab = await context.newPage();
@@ -198,13 +180,14 @@ test("reconciles duplicate or stale tabs back to authoritative attempt state", a
   await expect(duplicateTab.getByTestId("attempt-id")).toHaveText(attemptId ?? "");
   await expect(duplicateTab.getByTestId("highest-committed-sequence")).toHaveText("2");
 
-  await duplicateTab.getByTestId("save-response-button").click();
+  await expect(duplicateTab.getByRole("radio", { name: "B. 4" })).toBeChecked();
+  await duplicateTab.getByRole("radio", { name: "A. 3" }).check();
   await expect(duplicateTab.getByTestId("highest-committed-sequence")).toHaveText("3");
 
-  await page.getByTestId("save-response-button").click();
+  await page.getByRole("radio", { name: "C. 5" }).check();
   await expect(page.getByTestId("replay-status")).toContainText("no longer current");
   await expect(page.getByTestId("highest-committed-sequence")).toHaveText("3");
-  await expect(page.getByTestId("save-response-button")).toBeDisabled();
+  await expect(page.locator("[inert] harbor-qti-renderer-host")).toHaveCount(1);
 
   await duplicateTab.close();
 });
@@ -213,6 +196,6 @@ async function openSession(page: import("@playwright/test").Page, url: string): 
   // Wait for completed question recovery. A reopened session can reuse its
   // durable presentation receipt without sending another presentation event.
   await page.goto(url);
-  await expect(page.getByTestId("save-response-button")).toBeEnabled();
+  await expect(page.getByRole("radio", { name: "B. 4" })).toBeEnabled();
   await expect(page.getByTestId("highest-committed-sequence")).not.toHaveText("0");
 }

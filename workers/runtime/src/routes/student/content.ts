@@ -222,7 +222,13 @@ export async function readDeliveryManifest(input: {
         progress?.currentItemRef.itemId ?? fixedOrder?.currentItemRef.itemId ?? flatCurrentItemId,
       itemOrder,
       ...(progress
-        ? { testSequence: { answered: progress.answered, target: progress.target } }
+        ? {
+            testSequence: {
+              answered: progress.answered,
+              target: progress.target,
+              highestCommittedSequence: progress.highestCommittedSequence,
+            },
+          }
         : {}),
       items: Object.fromEntries(
         itemOrder
@@ -313,16 +319,18 @@ export async function readDeliveryItem(input: {
     };
   });
 
-  const xml = item.adaptive
+  const view = item.adaptive
     ? await materializeAdaptiveItemXml({
         attemptId,
         itemId: input.itemId,
         coordinator: input.env.ATTEMPT_COORDINATOR,
       })
-    : await readStaticDeliveryItemXml({
-        bucket: input.env.CONTENT_BUCKET,
-        objectKey: item.deliveryObjectKey,
-      });
+    : {
+        xml: await readStaticDeliveryItemXml({
+          bucket: input.env.CONTENT_BUCKET,
+          objectKey: item.deliveryObjectKey,
+        }),
+      };
 
   return Response.json(
     {
@@ -333,10 +341,11 @@ export async function readDeliveryItem(input: {
         identifier: item.identifier,
         title: item.title,
         href: item.href,
+        adaptive: item.adaptive === true,
         timeDependent: item.timeDependent === true,
         timeLimits: item.timeLimits ?? null,
         itemSessionControl: item.itemSessionControl ?? null,
-        xml,
+        ...view,
         assets,
       },
     },
@@ -366,7 +375,7 @@ async function materializeAdaptiveItemXml(input: {
   attemptId: string;
   itemId: string;
   coordinator: DurableObjectNamespace;
-}): Promise<string> {
+}): Promise<{ xml: string; adaptiveCompleted: boolean }> {
   const stub = input.coordinator.get(input.coordinator.idFromName(input.attemptId));
   const response = await stub.fetch(
     `https://harbor-attempt.local/adaptive-item-view?itemId=${encodeURIComponent(input.itemId)}`,
@@ -378,7 +387,7 @@ async function materializeAdaptiveItemXml(input: {
   );
   const payload = await response
     .clone()
-    .json<{ candidateSafeXml?: unknown; error?: string }>()
+    .json<{ candidateSafeXml?: unknown; completionStatus?: unknown; error?: string }>()
     .catch(() => null);
   if (!response.ok) {
     throw new LaunchRequestError(
@@ -389,5 +398,8 @@ async function materializeAdaptiveItemXml(input: {
   if (typeof payload?.candidateSafeXml !== "string" || payload.candidateSafeXml.length === 0) {
     throw new LaunchRequestError(500, "Adaptive item view did not include candidate-safe XML");
   }
-  return payload.candidateSafeXml;
+  return {
+    xml: payload.candidateSafeXml,
+    adaptiveCompleted: payload.completionStatus === "completed",
+  };
 }

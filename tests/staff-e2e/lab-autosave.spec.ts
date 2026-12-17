@@ -7,6 +7,7 @@ test("autosaves real choice and essay edits without Save and restores them after
 }) => {
   const exam = await seedRecoveryExam(request);
   await signInAndOpen(page, exam);
+  await expect(page.getByRole("heading", { name: "Choose a color." })).toBeVisible();
   await page.getByRole("radio", { name: "B. Blue", exact: true }).check();
   await page.getByRole("button", { name: "Move Act up", exact: true }).click();
   await page.getByRole("textbox").fill("An answer that must survive a workstation failure.");

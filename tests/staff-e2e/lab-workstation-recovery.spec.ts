@@ -123,7 +123,7 @@ test("an assigned invigilator transfers accepted work to a clean browser and the
 
     await page.getByRole("textbox").fill("Stale A must not overwrite B.");
     await expect(page.getByTestId("replay-status")).toContainText("no longer current");
-    await expect(page.getByTestId("save-response-button")).toBeDisabled();
+    await expect(page.locator("[inert] harbor-qti-renderer-host")).toHaveCount(1);
     expect(
       (
         await page.request.post("/api/bootstrap", {
@@ -137,7 +137,7 @@ test("an assigned invigilator transfers accepted work to a clean browser and the
     await page.reload();
     await expect(page.getByTestId("replay-status")).toContainText("no longer current");
     // Cached recovery stops before loading content when this workstation no longer owns the attempt.
-    await expect(page.getByTestId("save-response-button")).toHaveCount(0);
+    await expect(page.getByTestId("next-item-button")).toHaveCount(0);
     await expect(page.getByTestId("submit-attempt-button")).toBeDisabled();
     await expect(page.getByRole("textbox")).toHaveCount(0);
     await expect(page.getByTestId("pending-event-count")).not.toHaveText("0");

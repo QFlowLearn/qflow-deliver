@@ -197,7 +197,7 @@ details[open] > .advanced-summary::after {
 .assessment-list {
   display: grid;
   gap: 0.5rem;
-  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
   margin-top: 0.75rem;
 }
 
@@ -545,4 +545,40 @@ details[open] > .advanced-summary::after {
   .field--span-two {
     grid-column: span 1;
   }
+}
+
+.assessments-page .context-panel {
+  padding-block: 0.5rem;
+  box-shadow: none;
+}
+
+.assessments-page .context-panel .advanced-summary-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.assessments-page .editor-card > .card-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.editor-title h2 {
+  scroll-margin-block: 2rem;
+}
+
+.editor-card .card-actions .text-action {
+  margin-inline-start: auto;
+  min-height: 2.25rem;
+  padding-inline: 0.5rem;
+}
+
+.assessment-list-item[data-active="true"] {
+  background: var(--harbor-surface-soft);
+  border-color: var(--qflow-secondary);
+}
+
+.assessments-page .workspace-grid:not(:has(.editor-card)) {
+  grid-template-columns: minmax(0, 1fr);
 }
