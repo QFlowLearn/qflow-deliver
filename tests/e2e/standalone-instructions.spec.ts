@@ -85,6 +85,7 @@ for (const width of [1280, 390]) {
     expect(JSON.stringify(manifest)).not.toContain("Private scorer key.");
     await page.getByRole("radio", { name: /Paris/ }).check();
     const next = page.getByTestId("next-item-button");
+    await expect(next).toBeEnabled();
     await next.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("current-item-position")).toHaveText("Question 2 of 2");
@@ -122,11 +123,13 @@ for (const width of [1280, 390]) {
     await expect(before.getByText(/Read <script> literally/)).toBeVisible();
     await expect(after.getByText("Submit when you are ready.", { exact: true })).toBeVisible();
     const previous = page.getByTestId("previous-item-button");
+    await expect(previous).toBeEnabled();
     await previous.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("current-item-position")).toHaveText("Question 1 of 2");
     await expect(before.getByText("Read before starting.", { exact: true })).toBeVisible();
     await expect(after).toHaveCount(0);
+    await expect(next).toBeEnabled();
     await next.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("current-item-position")).toHaveText("Question 2 of 2");

@@ -12,6 +12,6 @@
     "@harbor/content-model": "workspace:*",
     "@longsightgroup/qti3-core": "0.13.4",
     "@longsightgroup/qti3-player-preact": "0.13.4",
-    "preact": "10.29.2"
+    "preact": "10.29.8"
   }
 }

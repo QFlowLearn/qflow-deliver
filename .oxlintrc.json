@@ -12,7 +12,7 @@
   "jsPlugins": [
     {
       "name": "landmines-testing",
-      "specifier": "@interfere/landmines/testing"
+      "specifier": "@interfere/landmines"
     }
   ],
   "rules": {

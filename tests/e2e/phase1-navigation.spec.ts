@@ -217,6 +217,7 @@ test("question navigator uses roving focus and explains linear access locks", as
 
   await expect(page.getByTestId("current-item-position")).toHaveText("Question 1 of 2");
   await expect(page.getByRole("toolbar", { name: "Question navigator" })).toBeVisible();
+  await expect(page.getByTestId("next-item-button")).toBeEnabled();
 
   const steps = page.getByTestId("item-progress-step");
   await expect(steps).toHaveCount(2);

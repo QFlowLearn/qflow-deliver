@@ -1,3 +1,4 @@
+import { EmailMessage } from "cloudflare:email";
 import { applyD1Migrations } from "cloudflare:test";
 import { env, exports as workerExports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -17,15 +18,22 @@ function getTestEnv(): TestEnv {
 
 const nativeEmail = env.EMAIL;
 
-function observeResetEmails(): EmailMessage[] {
+type SentEmail = { from: string; to: string; text: string };
+
+function observeResetEmails(): SentEmail[] {
   const binding = nativeEmail;
   if (!binding) throw new Error("A local email binding is required");
-  const messages: EmailMessage[] = [];
+  const messages: SentEmail[] = [];
   getTestEnv().EMAIL = {
     async send(message: EmailMessage | EmailMessageBuilder) {
       if ("subject" in message) return binding.send(message);
-      const result = await binding.send(message);
-      messages.push(message);
+      const { from, to, raw } = message;
+      const [delivery, observation] = raw.tee();
+      const [result, text] = await Promise.all([
+        binding.send(new EmailMessage(from, to, delivery)),
+        new Response(observation).text(),
+      ]);
+      messages.push({ from, to, text });
       return result;
     },
   };
@@ -168,12 +176,8 @@ describe("password auth", () => {
       from: "no-reply@deliver.example.test",
       to: "morgan@example.edu",
     });
-    expect(readEmailMessageText(messages[0])).toContain(
-      "https://deliver.example.test/reset-password",
-    );
-    expect(readEmailMessageText(messages[0])).toContain(
-      "Subject: Reset your QFlowLearn Delivery password",
-    );
+    expect(messages[0].text).toContain("https://deliver.example.test/reset-password");
+    expect(messages[0].text).toContain("Subject: Reset your QFlowLearn Delivery password");
 
     const unknownResponse = await postJson("/api/auth/password/forgot", {
       usernameOrEmail: "missing@example.edu",
@@ -240,20 +244,10 @@ describe("password auth", () => {
   });
 });
 
-function extractResetToken(message: unknown): string {
-  const resetUrl = readEmailMessageText(message).match(
-    /https:\/\/deliver\.example\.test\/reset-password\?\S+/,
-  )?.[0];
+function extractResetToken(message: SentEmail): string {
+  const resetUrl = message.text.match(/https:\/\/deliver\.example\.test\/reset-password\?\S+/)?.[0];
   expect(resetUrl).toBeTruthy();
   const token = new URL(resetUrl ?? "").searchParams.get("token");
   expect(token).toBeTruthy();
   return token ?? "";
-}
-
-function readEmailMessageText(message: unknown): string {
-  const text = Object.values(message as Record<string, unknown>).find(
-    (value) => typeof value === "string" && value.includes("/reset-password"),
-  );
-  expect(text).toBeTruthy();
-  return String(text);
 }
