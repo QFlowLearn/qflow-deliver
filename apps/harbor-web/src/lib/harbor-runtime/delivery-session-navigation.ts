@@ -99,7 +99,7 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
       state.responseSaveStatus.value = `Server confirmed at ${new Date(timestamp).toLocaleTimeString()}`;
   }
 
-  async function queueDraftResponse(): Promise<void> {
+  async function submitAdaptiveAnswer(): Promise<void> {
     if (state.attemptEditingLocked.value || state.deliveryBusy.value) return;
     if (!state.attemptClient.value || !state.currentItemId.value) {
       return;
@@ -124,13 +124,20 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
           },
         });
 
-        await handleCommitResponse(response);
+        await handleCommitResponse(response, { refreshAdaptiveTurn: true });
         recordResponseReceipt(response, revision);
         await actions.syncRecoveryState();
       },
       onSuccess: () => finishDeliveryMutationSuccess(getMutationContext(), getMutationSetters()),
       errorReplayStatus: (error) => deliveryMutationErrorReplayStatus(getMutationContext(), error),
     });
+  }
+
+  // Leaving a completed question must preserve its answer without scoring another turn.
+  function navigationSaveIntent() {
+    return state.currentItemPayload.value?.item.adaptiveCompleted
+      ? { intent: "checkpoint" as const }
+      : {};
   }
 
   async function navigateItem(direction: "previous" | "next"): Promise<void> {
@@ -275,6 +282,7 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
           type: "response.changed",
           payload: {
             clientEditRevision: responseRevision,
+            ...navigationSaveIntent(),
             responseKey: activeItemId,
             responseState: {
               capturedAt: new Date().toISOString(),
@@ -339,6 +347,7 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
           {
             type: "response.changed",
             payload: {
+              ...navigationSaveIntent(),
               responseKey: activeItemId,
               responseState: {
                 capturedAt,
@@ -600,7 +609,7 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
 
   async function handleCommitResponse(
     response: AttemptEventCommitResponse,
-    options: { readonly signal?: AbortSignal } = {},
+    options: { readonly signal?: AbortSignal; readonly refreshAdaptiveTurn?: boolean } = {},
   ): Promise<void> {
     options.signal?.throwIfAborted();
     if (
@@ -614,7 +623,13 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
     }
     options.signal?.throwIfAborted();
     state.authoritativeCurrentItemRef.value = response.currentItemRef;
-    await syncDisplayedCurrentItem(response.currentItemRef.itemId, options);
+    await syncDisplayedCurrentItem(response.currentItemRef.itemId, {
+      ...options,
+      refreshAdaptiveTurn:
+        options.refreshAdaptiveTurn === true &&
+        response.attemptStatus !== "submitted" &&
+        (response.outcome === "accepted" || response.outcome === "duplicate"),
+    });
     options.signal?.throwIfAborted();
     await actions.applyPolicyProjection(
       {
@@ -640,7 +655,7 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
 
   async function syncDisplayedCurrentItem(
     itemId: string,
-    options: { readonly signal?: AbortSignal } = {},
+    options: { readonly signal?: AbortSignal; readonly refreshAdaptiveTurn?: boolean } = {},
   ): Promise<void> {
     options.signal?.throwIfAborted();
     if (!state.bootstrappedSession.value || !state.runtimeManifest.value) {
@@ -654,14 +669,11 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
       };
     }
 
-    if (state.currentItemPayload.value?.item.id === itemId) {
-      return;
-    }
+    const current = state.currentItemPayload.value?.item;
+    const sameItem = current?.id === itemId;
+    if (sameItem && !(current.adaptive && options.refreshAdaptiveTurn)) return;
 
-    state.itemReady.value = false;
-    const restoredItemState = state.capturedItemStates.value[itemId] ?? null;
-    state.itemLifecycleState.value = restoredItemState;
-    state.rendererRestoreState.value = restoredItemState;
+    if (!sameItem) state.itemReady.value = false;
     const item = await loadRuntimeItem(
       {
         attemptId: state.bootstrappedSession.value.payload.attemptId,
@@ -670,8 +682,16 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
       options,
     );
     options.signal?.throwIfAborted();
+    if (sameItem && current.xml === item.item.xml) {
+      state.currentItemPayload.value = item;
+      return;
+    }
+    state.itemReady.value = false;
+    const restoredItemState = state.capturedItemStates.value[itemId] ?? null;
+    state.itemLifecycleState.value = restoredItemState;
+    state.rendererRestoreState.value = restoredItemState;
     state.currentItemPayload.value = item;
-    if (!options.signal) recordCurrentItemPresented("navigation").catch(reportUiError);
+    if (!sameItem && !options.signal) recordCurrentItemPresented("navigation").catch(reportUiError);
   }
 
   async function recordCurrentItemPresented(
@@ -754,7 +774,7 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
   return {
     markResponseDirty,
     autosaveResponse,
-    queueDraftResponse,
+    submitAdaptiveAnswer,
     navigateItem,
     navigateToItem,
     submitAttempt,

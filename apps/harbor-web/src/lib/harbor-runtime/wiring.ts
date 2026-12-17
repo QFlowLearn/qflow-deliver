@@ -82,7 +82,7 @@ const deliveryFacadeKeys = [
   "policyOverlayStatusLabel",
   "policyRefreshStatus",
   "policyState",
-  "queueDraftResponse",
+  "submitAdaptiveAnswer",
   "refreshAssessmentHistory",
   "refreshAttemptPolicy",
   "remainingTimeLabel",
@@ -364,6 +364,7 @@ export function createHarborRuntimeWiring(): HarborRuntimeWiring {
     ].filter((support) => pnpPolicy.value.catalogSupports.includes(support));
     const configuration: RendererConfiguration = {
       guid: deliverySession.currentItemPayload.value.item.id,
+      adaptive: deliverySession.currentItemPayload.value.item.adaptive === true,
       itemHref: deliverySession.currentItemPayload.value.item.href,
       assets: deliverySession.currentItemPayload.value.item.assets,
       ...(catalogRequestSupports.length > 0

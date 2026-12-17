@@ -199,7 +199,7 @@ export default function HarborPasswordAuthPage(props: {
 
   return (
     <section class="password-auth-page">
-      <AuthHeader title="Sign in" body="Use the account created by your workspace administrator." />
+      <AuthHeader title="Sign in" />
       <form class="password-auth-form" method="post" onSubmit={(event) => void submitLogin(event)}>
         <TextField
           id="username"
@@ -263,11 +263,11 @@ export default function HarborPasswordAuthPage(props: {
   );
 }
 
-function AuthHeader(props: { title: string; body: string }) {
+function AuthHeader(props: { title: string; body?: string }) {
   return (
     <header class="password-auth-header">
       <h1>{props.title}</h1>
-      <p class="page-lede">{props.body}</p>
+      {props.body && <p class="page-lede">{props.body}</p>}
     </header>
   );
 }
@@ -345,7 +345,7 @@ function TenantField(props: { value: string; onInput: (value: string) => void })
         name="tenantId"
         type="text"
         autocomplete="off"
-        placeholder="tenant_local_demo"
+        placeholder="Organization ID (optional)"
         value={props.value}
         onInput={(event) => props.onInput(event.currentTarget.value)}
       />

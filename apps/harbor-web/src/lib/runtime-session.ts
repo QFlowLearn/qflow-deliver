@@ -95,7 +95,7 @@ export interface RuntimeBootstrapSession {
 
 export interface RuntimeManifestSummary {
   assessmentInstructions: readonly AssessmentInstructionBlock[];
-  testSequence?: { answered: number; target: number };
+  testSequence?: { answered: number; target: number; highestCommittedSequence: number };
   attemptId: string;
   assessmentVersionId: string;
   title: string;
@@ -128,6 +128,8 @@ export interface RuntimeItemPayload {
     identifier: string;
     title: string;
     href: string;
+    adaptive?: boolean;
+    adaptiveCompleted?: boolean;
     timeDependent?: boolean;
     timeLimits?: QtiTimeLimitsSnapshot | null;
     itemSessionControl?: QtiItemSessionControlSnapshot | null;
@@ -1436,7 +1438,7 @@ export async function loadAnswerFeedback(
   options: { readonly signal?: AbortSignal } = {},
 ): Promise<AnswerFeedbackResponse> {
   const value: unknown = await getJson(
-    `/api/attempts/${encodeURIComponent(attemptId)}/feedback`,
+    `/api/attempts/${encodeURIComponent(attemptId)}/feedback?review=1`,
     options,
   );
   const parsed = parseAnswerFeedbackResponse(value, attemptId);

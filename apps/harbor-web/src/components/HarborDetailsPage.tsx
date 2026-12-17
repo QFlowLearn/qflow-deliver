@@ -1,3 +1,5 @@
+import { formatTimer, formatTimerDuration } from "./session/session-page-helpers";
+import { resolveRendererPnp, resolveRendererSessionControl } from "@/lib/runtime-session";
 import type { HarborPage } from "@/App";
 import { useHarborRuntime } from "@/lib/harbor-runtime";
 
@@ -12,7 +14,8 @@ export default function HarborDetailsPage(props: { navigateTo: (page: HarborPage
     policyOverlayStatusLabel,
     policyRefreshStatus,
     refreshAttemptPolicy,
-    remainingTimeLabel,
+    policyState,
+    sessionTitle,
     rendererAccommodationStatusLabel,
   } = useHarborRuntime();
 
@@ -28,23 +31,29 @@ export default function HarborDetailsPage(props: { navigateTo: (page: HarborPage
   }
 
   const session = bootstrappedSession.value;
+  const policy = session.payload.deliveryPolicy;
+  const controls = resolveRendererSessionControl(policyState.value);
+  const supports = resolveRendererPnp(policyState.value);
+  const timing = deliveryTiming.value;
+  const extraTime = policyState.value.timing.additionalTimeSeconds;
+  const linear = policy.navigationMode === "linear";
   return (
     <section class="details-page">
       <section class="details-intro">
-        <h1>Timing & rules</h1>
+        <div>
+          <h1>Timing &amp; rules</h1>
+          <p class="card-copy">{sessionTitle.value}</p>
+        </div>
+        <button class="primary-action" type="button" onClick={() => props.navigateTo("session")}>
+          Back to assessment
+        </button>
       </section>
-
       <section class="details-grid">
-        <article class="detail-card detail-card--highlight span-two">
+        <article class="detail-card">
           <div class="card-header">
-            <div>
-              <h2>Current rules</h2>
-              <p class="card-copy" data-testid="policy-overlay-status">
-                {policyOverlayStatusLabel.value}
-              </p>
-            </div>
+            <h2>Time remaining</h2>
             <button
-              class="primary-action"
+              class="secondary-action"
               type="button"
               disabled={deliveryBusy.value}
               data-testid="refresh-policy-button"
@@ -53,46 +62,79 @@ export default function HarborDetailsPage(props: { navigateTo: (page: HarborPage
               Refresh
             </button>
           </div>
-          <div class="detail-summary">
-            <span class="summary-pill">
-              {formatNavigationMode(session.payload.deliveryPolicy.navigationMode)}
-            </span>
-            <span class="summary-pill">
-              {formatAttemptCount(session.payload.deliveryPolicy.maxAttempts)}
-            </span>
-            <span class="summary-pill">
-              {formatTimeLimit(session.payload.deliveryPolicy.timeLimitSeconds)}
-            </span>
-          </div>
-          <p class="card-copy" data-testid="renderer-accommodation-status">
-            {rendererAccommodationStatusLabel.value}
-          </p>
-          <p class="detail-note-inline">{policyRefreshStatus.value}</p>
+          <strong class="remaining-time" data-testid="remaining-time-seconds">
+            {timing.remainingTimeSeconds === null
+              ? "No time limit"
+              : formatTimer(timing.remainingTimeSeconds)}
+          </strong>
+          {policy.timeLimitSeconds !== null && (
+            <p class="detail-copy">Time limit: {formatTimerDuration(policy.timeLimitSeconds)}</p>
+          )}
+          {extraTime > 0 && <p class="detail-copy">Extra time: {formatTimerDuration(extraTime)}</p>}
+          {timing.softCloseAt && (
+            <p class="detail-copy">
+              Time ends{" "}
+              <time data-testid="soft-close-at" dateTime={timing.softCloseAt}>
+                {new Date(timing.softCloseAt).toLocaleString()}
+              </time>
+            </p>
+          )}
+          {timing.acceptUntil && timing.acceptUntil !== timing.softCloseAt && (
+            <p class="detail-copy">
+              Submit by{" "}
+              <time data-testid="accept-until" dateTime={timing.acceptUntil}>
+                {new Date(timing.acceptUntil).toLocaleString()}
+              </time>
+            </p>
+          )}
         </article>
-
         <article class="detail-card">
-          <h2>Time</h2>
-          <p class="detail-copy">
-            <span data-testid="remaining-time-seconds">{remainingTimeLabel.value}</span> remaining
-          </p>
-          <div class="detail-note">
-            <span class="detail-note-label">Soft close</span>
-            <span data-testid="soft-close-at">{deliveryTiming.value.softCloseAt ?? "none"}</span>
-          </div>
-          <div class="detail-note">
-            <span class="detail-note-label">Accept until</span>
-            <span data-testid="accept-until">{deliveryTiming.value.acceptUntil ?? "none"}</span>
-          </div>
+          <h2>Assessment rules</h2>
+          <dl class="rule-list">
+            <div>
+              <dt>Attempts allowed</dt>
+              <dd>{policy.maxAttempts}</dd>
+            </div>
+            <div>
+              <dt>Question order</dt>
+              <dd>{linear ? "In sequence" : "Any order"}</dd>
+            </div>
+            <div>
+              <dt>Review earlier answers</dt>
+              <dd>{!linear && controls.allow_review ? "Allowed" : "Unavailable"}</dd>
+            </div>
+            {!controls.allow_skipping && (
+              <div>
+                <dt>Skip questions</dt>
+                <dd>Unavailable</dd>
+              </div>
+            )}
+            {supports.layoutSingleColumn && (
+              <div>
+                <dt>Layout</dt>
+                <dd>Single column</dd>
+              </div>
+            )}
+            {supports.glossaryOnScreen && (
+              <div>
+                <dt>Glossary</dt>
+                <dd>Available</dd>
+              </div>
+            )}
+          </dl>
         </article>
-
-        <article class="detail-card">
-          <h2>Session</h2>
-          <p class="detail-copy">{launchActorLabel.value}</p>
-          <p class="detail-note-inline">
-            {itemReady.value ? "Question ready" : "Preparing question"}
-          </p>
+        <article class="detail-card session-information">
+          <h2>{launchActorLabel.value}</h2>
+          <p class="detail-copy">{itemReady.value ? "Question ready" : "Preparing question"}</p>
           <details class="technical-disclosure">
             <summary>Technical details</summary>
+            <p class="card-copy" data-testid="policy-overlay-status">
+              {policyOverlayStatusLabel.value}
+            </p>
+            <p class="card-copy" data-testid="renderer-accommodation-status">
+              {rendererAccommodationStatusLabel.value}
+            </p>
+            <p class="detail-note-inline">{policyRefreshStatus.value}</p>
             <div class="detail-note">
               <span class="detail-note-label">Client session</span>
               <span data-testid="client-session-id" class="mono">
@@ -108,21 +150,4 @@ export default function HarborDetailsPage(props: { navigateTo: (page: HarborPage
       </section>
     </section>
   );
-}
-
-function formatAttemptCount(value: number): string {
-  return value === 1 ? "1 attempt" : `${value} attempts`;
-}
-
-function formatNavigationMode(value: "linear" | "free"): string {
-  return value === "linear" ? "Linear navigation" : "Free navigation";
-}
-
-function formatTimeLimit(value: number | null): string {
-  if (value === null) return "No time limit";
-  if (value % 60 === 0) {
-    const minutes = value / 60;
-    return `${minutes} minute${minutes === 1 ? "" : "s"}`;
-  }
-  return `${value} seconds`;
 }

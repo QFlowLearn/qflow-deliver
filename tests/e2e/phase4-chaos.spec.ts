@@ -1,9 +1,8 @@
-import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import path from "node:path";
 
-import JSZip from "jszip";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
+
+import { createReconnectPackage } from "./reconnect-fixture";
 
 const workerOrigin =
   process.env.PLAYWRIGHT_API_BASE_URL ??
@@ -12,21 +11,7 @@ const workerOrigin =
   process.env.STAGING_UI_URL ??
   "http://127.0.0.1:8787";
 
-const fixtureRoot = path.resolve(process.cwd(), "tests/fixtures/qti/basic-assessment");
-
 test.describe.configure({ mode: "serial" });
-
-async function createFixturePackage(): Promise<Buffer> {
-  const zip = new JSZip();
-  zip.file("imsmanifest.xml", readFileSync(path.join(fixtureRoot, "imsmanifest.xml"), "utf8"));
-  zip.file("items/item-1.xml", readFileSync(path.join(fixtureRoot, "items/item-1.xml"), "utf8"));
-  zip.file(
-    "assets/stimulus.svg",
-    readFileSync(path.join(fixtureRoot, "assets/stimulus.svg"), "utf8"),
-  );
-
-  return zip.generateAsync({ type: "nodebuffer" });
-}
 
 async function publishFixture(
   request: Parameters<typeof test>[0]["request"],
@@ -40,7 +25,7 @@ async function publishFixture(
       "x-harbor-package-name": "basic-assessment.zip",
       "x-harbor-tenant-id": `tenant_${seed}`,
     },
-    data: await createFixturePackage(),
+    data: await createReconnectPackage(),
   });
 
   expect(response.status()).toBe(201);
@@ -79,7 +64,7 @@ async function launchPreviewAttempt(input: {
 
   await expect(input.page.getByTestId("attempt-id")).toHaveCount(1);
   await expect(input.page.getByTestId("pending-event-count")).toHaveText("0");
-  await expect(input.page.getByTestId("save-response-button")).toBeVisible();
+  await expect(input.page.getByRole("radio", { name: "B. 4" })).toBeVisible();
 }
 
 interface ProofPacketOutboxEntry {
@@ -277,13 +262,11 @@ test("replays offline work after reconnect on the deployed shell boundary", asyn
   });
 
   await page.context().setOffline(true);
-  await page.getByTestId("save-response-button").click();
+  await page.getByRole("radio", { name: "B. 4" }).check();
 
   await expect(page.getByTestId("pending-event-count")).toHaveText("1");
   await expect(page.getByTestId("highest-committed-sequence")).toHaveText("1");
-  await expect(page.getByTestId("replay-status")).toContainText(
-    "saved update(s) will sync when the connection is available",
-  );
+  await expect(page.getByTestId("student-sync-status")).toHaveText("Sync pending");
 
   await page.context().setOffline(false);
   await page.evaluate(() => {
@@ -318,7 +301,7 @@ test("projects duplicate-tab authority changes back onto stale tabs", async ({
   await expect(page.getByTestId("attempt-id")).toHaveCount(1);
   const attemptId = await page.getByTestId("attempt-id").textContent();
 
-  await page.getByTestId("save-response-button").click();
+  await page.getByRole("radio", { name: "B. 4" }).check();
   await expect(page.getByTestId("highest-committed-sequence")).toHaveText("2");
 
   const duplicateTab = await context.newPage();
@@ -345,13 +328,13 @@ test("projects duplicate-tab authority changes back onto stale tabs", async ({
   await expect(duplicateTab.getByTestId("attempt-id")).toHaveText(attemptId ?? "");
   await expect(duplicateTab.getByTestId("highest-committed-sequence")).toHaveText("2");
 
-  await duplicateTab.getByTestId("save-response-button").click();
+  await duplicateTab.getByRole("radio", { name: "A. 3" }).check();
   await expect(duplicateTab.getByTestId("highest-committed-sequence")).toHaveText("3");
 
-  await page.getByTestId("save-response-button").click();
+  await page.getByRole("radio", { name: "C. 5" }).check();
   await expect(page.getByTestId("replay-status")).toContainText("no longer current");
   await expect(page.getByTestId("highest-committed-sequence")).toHaveText("3");
-  await expect(page.getByTestId("save-response-button")).toBeDisabled();
+  await expect(page.locator("[inert] harbor-qti-renderer-host")).toHaveCount(1);
 
   await duplicateTab.close();
 });
@@ -394,14 +377,16 @@ test("recovers a degraded submit request and keeps submitted state durable after
     timeout: 15_000,
   });
   await expect(page.getByTestId("submit-status")).toContainText("durably submitted");
-  await expect(page.getByTestId("save-response-button")).toBeDisabled();
+  await expect(page.getByRole("heading", { name: "Assessment submitted" })).toBeVisible();
+  await expect(page.locator("harbor-qti-renderer-host")).toHaveCount(0);
 
   await page.reload();
 
   await expect(page.getByTestId("delivery-state")).toHaveText("submitted");
   await expect(page.getByTestId("submit-status")).toContainText("durably submitted");
   await expect(page.getByTestId("pending-event-count")).toHaveText("0");
-  await expect(page.getByTestId("save-response-button")).toBeDisabled();
+  await expect(page.getByRole("heading", { name: "Assessment submitted" })).toBeVisible();
+  await expect(page.locator("harbor-qti-renderer-host")).toHaveCount(0);
 });
 
 test("queues final response and submit intent when response save fails during submit", async ({
@@ -640,12 +625,12 @@ test("retries queued submit after transient worker errors", async ({ page, reque
 async function openSession(page: Page, url: string): Promise<void> {
   // Reopened sessions can reuse a durable presentation receipt without a new send.
   await page.goto(url);
-  await expect(page.getByTestId("save-response-button")).toBeEnabled();
+  await expect(page.getByRole("radio", { name: "B. 4" })).toBeEnabled();
   await expect(page.getByTestId("highest-committed-sequence")).not.toHaveText("0");
 }
 
 async function expectPendingFinish(page: Page): Promise<void> {
   await expect(page.getByTestId("submission-state")).toHaveText("pending");
   await expect(page.getByTestId("submit-attempt-button")).toBeDisabled();
-  await expect(page.getByTestId("save-response-button")).toBeDisabled();
+  await expect(page.locator("[inert] harbor-qti-renderer-host")).toHaveCount(1);
 }

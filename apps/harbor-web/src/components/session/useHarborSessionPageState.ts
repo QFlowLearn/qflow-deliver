@@ -22,6 +22,7 @@ import { useSessionTextToSpeech } from "./useSessionTextToSpeech";
 import { useSessionTimerAnnouncements } from "./useSessionTimerAnnouncements";
 import { readNavigatorLanguages, uniqueStringList } from "./session-page-helpers";
 import { resolveSessionCatalogSupportResolution } from "./session-catalog-entries";
+import { previewNeedsRestart } from "@/lib/preview-restore";
 
 export function useHarborSessionPageState(runtime: HarborRuntimeController) {
   const {
@@ -59,6 +60,13 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
   } = runtime;
 
   return useSetup(() => {
+    const previewRestartRequired = computed(() =>
+      previewNeedsRestart({
+        mode: bootstrappedSession.value?.mode,
+        xml: currentItemPayload.value?.item.xml ?? "",
+        state: rendererConfiguration.value?.state,
+      }),
+    );
     const lineReaderActive = ref(false);
     const maskActive = ref(false);
     const notepadText = ref("");
@@ -372,13 +380,14 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
               ? ("warning" as const)
               : ("success" as const),
           title:
-            latestSubmittedAttempt.value?.resultStatus === "pending" ||
             latestSubmittedAttempt.value?.finalization?.status === "pending"
-              ? "Awaiting review"
-              : latestSubmittedAttempt.value?.resultStatus === "failed" ||
-                  latestSubmittedAttempt.value?.finalization?.status === "failed"
-                ? "Results delayed"
-                : "Submitted",
+              ? "Submitted"
+              : latestSubmittedAttempt.value?.resultStatus === "pending"
+                ? "Awaiting review"
+                : latestSubmittedAttempt.value?.resultStatus === "failed" ||
+                    latestSubmittedAttempt.value?.finalization?.status === "failed"
+                  ? "Results delayed"
+                  : "Submitted",
           body: latestSubmittedOutcomeMessage.value,
         };
       }
@@ -526,6 +535,7 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
         if (!isRendererHostHandle(element)) return;
         if (typeof itemXml !== "string") return;
         if (!itemXml || !rendererConfiguration.value) return;
+        if (previewRestartRequired.value) return;
         if (element !== lastRendererElement) {
           lastRendererElement = element;
           lastRendererLoadSignature = "";
@@ -810,6 +820,7 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
     }
 
     return {
+      previewRestartRequired,
       currentItemOrdinal,
       currentItemPointLabel,
       currentItemTimeDependent,

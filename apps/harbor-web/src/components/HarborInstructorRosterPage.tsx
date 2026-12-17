@@ -531,7 +531,8 @@ export default function HarborInstructorRosterPage(props: {
 
       <section class="results-summary" data-testid="instructor-results-summary">
         <span class="summary-pill">
-          <strong>{state.resultSummary.value.targetedLearnerCount}</strong> learners
+          <strong>{state.resultSummary.value.targetedLearnerCount}</strong>{" "}
+          {state.resultSummary.value.targetedLearnerCount === 1 ? "learner" : "learners"}
         </span>
         <span class="summary-pill">
           <strong>{state.resultSummary.value.notStartedCount}</strong> not started
@@ -551,20 +552,19 @@ export default function HarborInstructorRosterPage(props: {
         <span class="summary-pill">
           <strong>{state.resultSummary.value.failedCount}</strong> failed
         </span>
+        {state.reportingSummary.value && (
+          <>
+            {state.reportingSummary.value.averagePercent != null && (
+              <span class="summary-pill">
+                Average {formatPercent(state.reportingSummary.value.averagePercent)}
+              </span>
+            )}
+            <button class="text-action" type="button" onClick={() => props.navigateTo("analytics")}>
+              View analytics
+            </button>
+          </>
+        )}
       </section>
-
-      <details class="reporting-panel" data-testid="assessment-reporting-panel">
-        <summary class="advanced-summary">
-          <span class="advanced-summary-copy">
-            <strong>Class analytics</strong>
-            <span>Completion, score distribution, item performance, and standards mastery.</span>
-          </span>
-          <span class="summary-pill">
-            <strong>{formatPercent(state.reportingSummary.value?.averagePercent ?? null)}</strong>{" "}
-            avg
-          </span>
-        </summary>
-      </details>
 
       <section class="workspace-grid">
         <article class="roster-list-card">
@@ -612,13 +612,17 @@ export default function HarborInstructorRosterPage(props: {
                   </div>
                   <p class="row-subline">{row.learner.email || row.learner.id}</p>
                   <p class="row-meta">
-                    <span>
-                      {formatScore(
-                        row.latestScore?.totalScore ?? null,
-                        row.latestScore?.maxScore ?? null,
-                      )}
-                    </span>
-                    <span>{formatResultStatus(row.latestResultStatus)}</span>
+                    {row.latestScore && (
+                      <span>
+                        {formatScore(
+                          row.latestScore?.totalScore ?? null,
+                          row.latestScore?.maxScore ?? null,
+                        )}
+                      </span>
+                    )}
+                    {row.latestResultStatus && (
+                      <span>{formatResultStatus(row.latestResultStatus)}</span>
+                    )}
                     <span>
                       {row.attemptCount} attempt{row.attemptCount === 1 ? "" : "s"}
                     </span>
@@ -656,15 +660,19 @@ export default function HarborInstructorRosterPage(props: {
               <span class="summary-pill">
                 {state.selectedLearnerRow.value.latestAttempt.status}
               </span>
-              <span class="summary-pill">
-                {formatScore(
-                  state.selectedLearnerRow.value.latestScore?.totalScore ?? null,
-                  state.selectedLearnerRow.value.latestScore?.maxScore ?? null,
-                )}
-              </span>
-              <span class="summary-pill">
-                {formatResultStatus(state.selectedLearnerRow.value.latestResultStatus)}
-              </span>
+              {state.selectedLearnerRow.value.latestScore && (
+                <span class="summary-pill">
+                  {formatScore(
+                    state.selectedLearnerRow.value.latestScore?.totalScore ?? null,
+                    state.selectedLearnerRow.value.latestScore?.maxScore ?? null,
+                  )}
+                </span>
+              )}
+              {state.selectedLearnerRow.value.latestResultStatus && (
+                <span class="summary-pill">
+                  {formatResultStatus(state.selectedLearnerRow.value.latestResultStatus)}
+                </span>
+              )}
               <span class="summary-pill">
                 {state.selectedLearnerRow.value.remainingAttempts} remaining
               </span>
@@ -676,8 +684,14 @@ export default function HarborInstructorRosterPage(props: {
                 <StagedAssessmentSummary summary={instructorLearnerReport.value.stagedAssessment} />
               )}
             <p class="detail-copy">
-              Started {formatTimestamp(state.selectedLearnerRow.value.latestAttempt.launchedAt)} ·
-              Submitted {formatTimestamp(state.selectedLearnerRow.value.latestAttempt.submittedAt)}
+              Started {formatTimestamp(state.selectedLearnerRow.value.latestAttempt.launchedAt)}
+              {state.selectedLearnerRow.value.latestAttempt.submittedAt && (
+                <>
+                  {" "}
+                  · Submitted{" "}
+                  {formatTimestamp(state.selectedLearnerRow.value.latestAttempt.submittedAt)}
+                </>
+              )}
             </p>
 
             {state.selectedAttemptId.value && (
@@ -689,19 +703,24 @@ export default function HarborInstructorRosterPage(props: {
               </p>
             )}
             {state.selectedAttemptId.value &&
+              state.selectedLearnerRow.value.latestAttempt.status !== "submitted" &&
               instructorAssignmentCapabilities.value?.canOperateExam && (
                 <form
-                  class="detail-section"
+                  class="detail-section workstation-transfer"
                   onSubmit={(event) => {
                     event.preventDefault();
                     transferToReplacementWorkstation().catch(reportUiError);
                   }}
                 >
+                  <h3>Move attempt to another workstation</h3>
                   <div class="field-grid">
                     <label class="field">
                       <span>Replacement workstation code</span>
                       <input
                         required
+                        placeholder="Paste the new device code"
+                        autoComplete="off"
+                        spellcheck={false}
                         value={state.replacementWorkstationCode.value}
                         onInput={(event) => {
                           state.replacementWorkstationCode.value = event.currentTarget.value;
@@ -712,6 +731,7 @@ export default function HarborInstructorRosterPage(props: {
                       <span>Transfer reason</span>
                       <input
                         required
+                        placeholder="e.g. Power failure"
                         value={state.transferReason.value}
                         onInput={(event) => {
                           state.transferReason.value = event.currentTarget.value;
@@ -719,17 +739,23 @@ export default function HarborInstructorRosterPage(props: {
                       />
                     </label>
                   </div>
-                  <button
-                    class="secondary-action"
-                    type="submit"
-                    disabled={
-                      instructorWorkspaceBusy.value ||
-                      !state.replacementWorkstationCode.value.trim() ||
-                      !state.transferReason.value.trim()
-                    }
-                  >
-                    Transfer workstation
-                  </button>
+                  <div class="transfer-actions">
+                    <p class="detail-copy">
+                      The learner must open this assessment on the new device to get a code.
+                      Transferring ends access on the previous device.
+                    </p>
+                    <button
+                      class="secondary-action"
+                      type="submit"
+                      disabled={
+                        instructorWorkspaceBusy.value ||
+                        !state.replacementWorkstationCode.value.trim() ||
+                        !state.transferReason.value.trim()
+                      }
+                    >
+                      Transfer workstation
+                    </button>
+                  </div>
                 </form>
               )}
 
@@ -737,7 +763,6 @@ export default function HarborInstructorRosterPage(props: {
               <summary class="advanced-summary">
                 <span class="advanced-summary-copy">
                   <strong>Advanced learner controls</strong>
-                  <span>Overrides, accommodations, active-attempt actions, and evidence.</span>
                 </span>
               </summary>
 
@@ -745,15 +770,6 @@ export default function HarborInstructorRosterPage(props: {
                 <article class="detail-section">
                   <div class="section-header">
                     <h3>Next attempt overrides</h3>
-                    <button
-                      class="primary-action"
-                      type="button"
-                      data-testid="save-learner-override-button"
-                      disabled={instructorWorkspaceBusy.value}
-                      onClick={() => void state.saveOverride()}
-                    >
-                      Save Override
-                    </button>
                   </div>
 
                   <div class="field-grid">
@@ -780,6 +796,7 @@ export default function HarborInstructorRosterPage(props: {
                     />
                     <OverrideInput
                       label="Time limit"
+                      placeholder="Seconds"
                       value={state.overrideForm.timeLimitSeconds}
                       onInput={(value) => {
                         state.updateOverrideField("timeLimitSeconds", value);
@@ -787,6 +804,7 @@ export default function HarborInstructorRosterPage(props: {
                     />
                     <OverrideInput
                       label="Grace period"
+                      placeholder="Seconds"
                       value={state.overrideForm.gracePeriodSeconds}
                       onInput={(value) => {
                         state.updateOverrideField("gracePeriodSeconds", value);
@@ -805,6 +823,17 @@ export default function HarborInstructorRosterPage(props: {
                     <span>Single-column layout</span>
                   </label>
 
+                  <div class="card-actions">
+                    <button
+                      class="primary-action"
+                      type="button"
+                      data-testid="save-learner-override-button"
+                      disabled={instructorWorkspaceBusy.value}
+                      onClick={() => void state.saveOverride()}
+                    >
+                      Save override
+                    </button>
+                  </div>
                   <div class="accommodation-profile-box">
                     <div class="section-header">
                       <h3>Accommodation profile</h3>
@@ -1001,7 +1030,8 @@ export default function HarborInstructorRosterPage(props: {
                         <span>Incident reason</span>
                         <textarea
                           required
-                          rows={3}
+                          rows={2}
+                          placeholder="e.g. Connection lost during the exam"
                           value={state.incidentReason.value}
                           onInput={(event) => {
                             state.incidentReason.value = event.currentTarget.value;
@@ -1015,6 +1045,7 @@ export default function HarborInstructorRosterPage(props: {
                           type="number"
                           min="1"
                           step="1"
+                          placeholder="15"
                           value={state.incidentMinutes.value}
                           onInput={(event) => {
                             state.incidentMinutes.value = event.currentTarget.value;

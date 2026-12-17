@@ -25,7 +25,7 @@ export async function expectRecovered(page: Page) {
     page.getByRole("textbox", { name: "Explain your reasoning.", exact: true }),
   ).toHaveValue(pendingEssay);
   await expect(page.getByTestId("response-save-status")).toContainText("Server confirmed");
-  await expect(page.getByTestId("save-response-button")).toBeEnabled();
+  await expect(page.getByTestId("submit-attempt-button")).toBeEnabled();
   await expect(page.getByTestId("submission-state")).toHaveText("none");
   await expect(page.getByRole("alert").filter({ hasText: "Failed to fetch" })).toHaveCount(0);
 }

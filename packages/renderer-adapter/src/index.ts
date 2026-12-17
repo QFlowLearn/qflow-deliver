@@ -81,6 +81,7 @@ type QtiScoreAttemptOptions = NonNullable<
 >;
 
 export interface RendererConfiguration {
+  adaptive?: boolean;
   guid: string;
   itemHref: string;
   assets: readonly RendererPackageAsset[];
@@ -172,7 +173,7 @@ export class QtiRendererHost extends HTMLElement implements RendererHostHandle {
       assets: configuration.assets,
     });
     this.renderPlayer(
-      xml,
+      configuration.adaptive ? renderReleasedAdaptiveFeedback(xml) : xml,
       buildLoadOptions(configuration, assetResolvers),
       configuration.keywordEmphasisEnabled === true,
       configuration.catalogRequestPolicy,
@@ -279,6 +280,7 @@ export class QtiRendererHost extends HTMLElement implements RendererHostHandle {
         },
         onReady: () => {
           normalizeRenderedMediaObjects(this.canvasElement);
+          hideGeneratedChoiceHeadings(this.canvasElement, xml);
           this.dispatchEvent(new CustomEvent("item-ready"));
         },
         onSuspend: (detail) => {
@@ -409,6 +411,57 @@ function shouldValidateScoreAttempt(
 
 function normalizeText(value: string): string {
   return value.replace(/\s+/g, " ").trim();
+}
+
+// The server already evaluated show/hide and removed unreleased feedback. The
+// redacted player has no scoring outcomes with which to evaluate it again.
+function renderReleasedAdaptiveFeedback(xml: string): string {
+  if (!xml.includes("qti-feedback-")) return xml;
+  const source = new DOMParser().parseFromString(xml, "application/xml");
+  const body = source.getElementsByTagNameNS("*", "qti-item-body")[0];
+  if (!body) return xml;
+  for (const [name, tag] of [
+    ["qti-feedback-block", "div"],
+    ["qti-feedback-inline", "span"],
+  ] as const) {
+    for (const feedback of Array.from(body.getElementsByTagNameNS(body.namespaceURI, name))) {
+      const content = source.createElementNS(body.namespaceURI, tag);
+      for (const attr of Array.from(feedback.attributes)) {
+        if (!["identifier", "outcome-identifier", "show-hide"].includes(attr.name))
+          content.setAttributeNS(attr.namespaceURI, attr.name, attr.value);
+      }
+      content.classList.add("harbor-adaptive-feedback");
+      const identifier = feedback.getAttribute("identifier")?.toUpperCase();
+      if (feedback.getAttribute("show-hide") !== "hide" && identifier === "CORRECT") {
+        content.classList.add("harbor-adaptive-feedback--correct");
+      }
+      content.setAttribute("role", "status");
+      while (feedback.firstChild) content.appendChild(feedback.firstChild);
+      feedback.replaceWith(content);
+    }
+  }
+  return new XMLSerializer().serializeToString(source);
+}
+
+// The player uses the same heading for authored prompts and its fallback label.
+function hideGeneratedChoiceHeadings(root: HTMLElement, xml: string): void {
+  const headings = Array.from(
+    root.querySelectorAll<HTMLElement>(".qti3-choice[data-response-identifier] > h3"),
+  ).filter((heading) => heading.textContent?.trim() === "Choice");
+  if (!headings.length) return;
+
+  const source = new DOMParser().parseFromString(xml, "application/xml");
+  const interactions = Array.from(source.getElementsByTagNameNS("*", "qti-choice-interaction"));
+  for (const heading of headings) {
+    const interaction = interactions.find(
+      (element) =>
+        element.getAttribute("response-identifier") ===
+        heading.parentElement?.dataset.responseIdentifier,
+    );
+    if (interaction && !interaction.getElementsByTagNameNS("*", "qti-prompt").length) {
+      heading.hidden = true;
+    }
+  }
 }
 
 export function normalizeRenderedMediaObjects(root: {

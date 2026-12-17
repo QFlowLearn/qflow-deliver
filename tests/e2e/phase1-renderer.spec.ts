@@ -8,17 +8,19 @@ import { expect, test } from "@playwright/test";
 const workerOrigin = "http://127.0.0.1:8787";
 const fixtureRoot = path.resolve(process.cwd(), "tests/fixtures/qti/basic-assessment");
 
-async function createFixturePackage(): Promise<Buffer> {
+async function createFixturePackage(adaptive = false): Promise<Buffer> {
   const zip = new JSZip();
   zip.file("imsmanifest.xml", readFileSync(path.join(fixtureRoot, "imsmanifest.xml"), "utf8"));
   zip.file(
     "items/item-1.xml",
-    readFileSync(path.join(fixtureRoot, "items/item-1.xml"), "utf8").replace(
-      "  <qti-item-body>",
-      `  <qti-response-declaration identifier="RESPONSE" cardinality="single" base-type="identifier"/>
+    adaptive
+      ? readFileSync(path.join(fixtureRoot, "../adaptive-feedback.xml"), "utf8")
+      : readFileSync(path.join(fixtureRoot, "items/item-1.xml"), "utf8").replace(
+          "  <qti-item-body>",
+          `  <qti-response-declaration identifier="RESPONSE" cardinality="single" base-type="identifier"/>
   <qti-stylesheet href="styles/item.css" type="text/css"/>
   <qti-item-body>`,
-    ),
+        ),
   );
   zip.file(
     "assets/stimulus.svg",
@@ -35,6 +37,7 @@ async function createFixturePackage(): Promise<Buffer> {
 async function publishFixture(
   request: APIRequestContext,
   seed: string,
+  adaptive = false,
 ): Promise<{ assessmentVersionId: string }> {
   const response = await request.post(`${workerOrigin}/internal/publish?assessmentSlug=${seed}`, {
     headers: {
@@ -42,7 +45,7 @@ async function publishFixture(
       "x-harbor-package-name": "basic-assessment.zip",
       "x-harbor-tenant-id": `tenant_${seed}`,
     },
-    data: await createFixturePackage(),
+    data: await createFixturePackage(adaptive),
   });
   expect(response.status()).toBe(201);
 
@@ -126,8 +129,10 @@ test("persists one resumable renderer checkpoint and restores it after reload", 
     itemStateWriteCountKey,
   );
 
+  await expect(page.getByRole("button", { name: "Save answer" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Choice", exact: true })).toHaveCount(0);
   await answer.click();
-  await page.getByTestId("save-response-button").click();
+  await expect(page.getByTestId("response-save-status")).toContainText("Server confirmed");
   await expect(page.getByTestId("replay-status")).toContainText(
     "Durable receipts now cover sequence",
   );
@@ -163,4 +168,65 @@ test("reports a rejected UI task through the browser error channel", async ({ pa
     });
   });
   expect((await reported).message).toBe("Unexpected UI task failure");
+});
+
+test("releases adaptive feedback only on submission and restores it on reload", async ({
+  page,
+  request,
+}) => {
+  const published = await publishFixture(request, "adaptive-feedback-" + Date.now(), true);
+  await page.goto(`/?mode=preview&assessmentVersionId=${published.assessmentVersionId}`);
+  const hint = page.getByText("Try again with the next hint.");
+  const answer = page.getByRole("radio", { name: "A. 3" });
+  const submit = page.getByRole("button", { name: "Submit answer" });
+  await expect(page.getByRole("toolbar", { name: "Question navigator" })).toHaveCount(0);
+  await expect(page.getByTestId("previous-item-button")).toHaveCount(0);
+  await expect(page.getByTestId("next-item-button")).toHaveCount(0);
+  await answer.check();
+  await expect(page.getByTestId("response-save-status")).toContainText("Server confirmed");
+  await expect(hint).toHaveCount(0);
+  await submit.click();
+  await expect(hint).toBeVisible();
+  await expect(answer).toBeChecked();
+  await page.reload();
+  await expect(hint).toBeVisible();
+  await expect(answer).toBeChecked();
+
+  const correct = page.getByText("That is correct.");
+  await expect(correct).toHaveCount(0);
+  await page.getByRole("radio", { name: "B. 4" }).check();
+  await submit.click();
+  await expect(correct).toBeVisible();
+  await expect(correct).toHaveClass(/harbor-adaptive-feedback--correct/);
+  await expect(answer).toBeDisabled();
+  await expect(submit).toHaveCount(0);
+  await expect(hint).toHaveCount(0);
+  await page.getByRole("button", { name: "Finish assessment" }).click();
+  await expect(page.getByTestId("submission-state")).toHaveText("confirmed");
+  await expect(page.getByTestId("submitted-score-label")).toHaveText("1 / 1", { timeout: 20000 });
+  await page.getByRole("button", { name: "View results" }).click();
+  await expect(page.getByTestId("latest-submitted-score")).toHaveText("1 / 1");
+  const review = page.getByRole("region", { name: "Answer feedback" });
+  await expect(review.getByText("What is 2 + 2?")).toBeVisible();
+  await expect(review.locator("dd")).toHaveText("4");
+  await expect(review.getByText("Correct answer")).toHaveCount(0);
+  await expect(page.getByTestId("nav-link-assessments")).toHaveCount(0);
+});
+
+test("shows adaptive feedback when an offline answer is accepted on reconnect", async ({
+  page,
+  request,
+}) => {
+  const published = await publishFixture(request, "adaptive-reconnect-" + Date.now(), true);
+  await page.goto(`/?mode=preview&assessmentVersionId=${published.assessmentVersionId}`);
+  const hint = page.getByText("Try again with the next hint.");
+  await page.getByRole("radio", { name: "A. 3" }).check();
+  await expect(page.getByTestId("response-save-status")).toContainText("Server confirmed");
+  await page.context().setOffline(true);
+  await page.getByRole("button", { name: "Submit answer" }).click();
+  await expect(page.getByTestId("pending-event-count")).toHaveText("1");
+  await expect(hint).toHaveCount(0);
+  await page.context().setOffline(false);
+  await expect(hint).toBeVisible();
+  await expect(page.getByTestId("pending-event-count")).toHaveText("0");
 });

@@ -79,9 +79,8 @@ for (const [width, answer] of [
     await expect
       .poll(async () => (await (await request.get(endpoint)).json()).status, { timeout: 15000 })
       .toBe("released");
-    await page.getByRole("button", { name: "View results", exact: true }).click();
     let failed = false;
-    await page.route("**/api/attempts/*/feedback", async (route) => {
+    await page.route("**/api/attempts/*/feedback?review=1", async (route) => {
       if (!failed) {
         failed = true;
         await route.fulfill({
@@ -91,11 +90,9 @@ for (const [width, answer] of [
         });
       } else await route.continue();
     });
-    const load = page.getByRole("button", { name: "View answer feedback", exact: true });
-    await load.click();
-    await expect(page.getByRole("alert")).toHaveText("Answer feedback is unavailable. Try again.");
-    await load.focus();
-    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "View results", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Answer feedback is unavailable.");
+    await page.getByRole("button", { name: "Try again" }).press("Enter");
     const feedback = page.getByRole("region", { name: "Answer feedback", exact: true });
     const selected =
       answer === "Alpha"
@@ -107,9 +104,7 @@ for (const [width, answer] of [
         : "Correct explanation <literal>.";
     await expect(feedback.getByText(selected, { exact: true })).toBeVisible();
     await expect(feedback.getByText(hidden, { exact: true })).toHaveCount(0);
-    await expect(
-      feedback.getByRole("heading", { name: "Feedback question", exact: true }),
-    ).toBeVisible();
+    await expect(feedback.getByRole("heading", { name: "Question 1", exact: true })).toBeVisible();
     if (answer === "Alpha") {
       const image = feedback.getByRole("img", { name: "A blue answer diagram", exact: true });
       await expect

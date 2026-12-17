@@ -112,6 +112,12 @@ test("institutional sign-in persists and targeted assessments can start then res
   await expect(page.getByTestId("attempt-id")).toHaveCount(1);
   await expect(page.getByTestId("delivery-state")).toHaveText("active");
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId("nav-link-details").click();
+  await expect(page.getByTestId("remaining-time-seconds")).toHaveText(/^\d+:\d{2}:\d{2}$/);
+  await expect(page.getByTestId("policy-overlay-status")).toBeHidden();
+  await page.getByRole("button", { name: "Back to assessment" }).click();
+  await expect(page.getByTestId("current-item-position")).toBeVisible();
   await page.getByTestId("session-home-button").click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId(`student-assessment-action-${assignmentId}`)).toHaveText(

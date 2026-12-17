@@ -49,7 +49,7 @@ test("submits a staged assessment, changes difficulty and resumes past a stale c
       await page.reload();
     }
   }
-  await expect(page.getByRole("button", { name: "Submit answer", exact: true })).toBeDisabled();
+  await expect(page.getByRole("heading", { name: "Assessment submitted" })).toBeVisible();
 });
 
 for (const scenario of ["strong", "struggling", "mixed"] as const) {
@@ -102,7 +102,7 @@ for (const scenario of ["strong", "struggling", "mixed"] as const) {
       if (index === 4) await page.reload();
     }
     expect(seen.size).toBe(100);
-    await expect(page.getByRole("button", { name: "Submit answer", exact: true })).toBeDisabled();
+    await expect(page.getByRole("heading", { name: "Assessment submitted" })).toBeVisible();
     await page.getByRole("button", { name: "View results", exact: true }).click();
     const summary = page.getByRole("region", { name: "Adaptive assessment results" });
     await expect(summary).toBeVisible({ timeout: 30000 });

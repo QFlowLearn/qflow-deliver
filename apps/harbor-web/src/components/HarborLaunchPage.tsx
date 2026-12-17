@@ -80,14 +80,6 @@ export default function HarborLaunchPage(_props: { navigateTo: (page: HarborPage
         <article class="launch-card">
           <header class="card-header">
             <h2>Import QTI ZIP</h2>
-            <button
-              class="primary-action"
-              type="button"
-              disabled={loading.value || state.importBusy.value || !state.importFile.value}
-              onClick={() => void importPackage()}
-            >
-              Import ZIP
-            </button>
           </header>
 
           <div class="field-row">
@@ -132,6 +124,14 @@ export default function HarborLaunchPage(_props: { navigateTo: (page: HarborPage
 
           <div class="import-actions">
             <button
+              class="primary-action"
+              type="button"
+              disabled={loading.value || state.importBusy.value || !state.importFile.value}
+              onClick={() => void importPackage()}
+            >
+              Import ZIP
+            </button>
+            <button
               class="secondary-action"
               type="button"
               disabled={
@@ -155,14 +155,6 @@ export default function HarborLaunchPage(_props: { navigateTo: (page: HarborPage
         <article class="launch-card">
           <header class="card-header">
             <h2>Start with access code</h2>
-            <button
-              class="primary-action"
-              type="button"
-              disabled={loading.value || !accessCodeForm.accessCode.trim()}
-              onClick={() => void launchAccessCode()}
-            >
-              Start session
-            </button>
           </header>
 
           <div class="field-row">
@@ -206,6 +198,16 @@ export default function HarborLaunchPage(_props: { navigateTo: (page: HarborPage
                 }}
               />
             </label>
+          </div>
+          <div class="import-actions">
+            <button
+              class="primary-action"
+              type="button"
+              disabled={loading.value || !accessCodeForm.accessCode.trim()}
+              onClick={() => void launchAccessCode()}
+            >
+              Start session
+            </button>
           </div>
         </article>
       </section>

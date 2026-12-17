@@ -43,11 +43,11 @@ export function createStudentLaunchRuntime(input: {
   );
   const signedInLearnerEmail = computed(() => institutionalSession.value?.learner.email ?? "");
 
-  async function launchPreview(): Promise<void> {
+  async function launchPreview(form: PreviewLaunchForm = previewForm): Promise<void> {
     await input.runLaunch(async () => {
       const clientSessionId = input.readOrCreateClientSessionId();
       input.setCurrentClientSessionId(clientSessionId);
-      await input.applyBootstrappedSession(await bootstrapPreview(previewForm, clientSessionId));
+      await input.applyBootstrappedSession(await bootstrapPreview(form, clientSessionId));
     });
   }
 

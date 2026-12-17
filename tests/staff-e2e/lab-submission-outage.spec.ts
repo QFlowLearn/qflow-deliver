@@ -18,7 +18,7 @@ async function finishTwoItemExam(page: Page) {
     page.getByRole("textbox", { name: "What would you do next?", exact: true }),
   ).toBeVisible();
   await expect(page.locator("[inert] harbor-qti-renderer-host")).toHaveCount(0);
-  await expect(page.getByTestId("save-response-button")).toBeEnabled();
+  await expect(page.getByTestId("submit-attempt-button")).toBeEnabled();
   await page
     .getByRole("textbox", { name: "What would you do next?", exact: true })
     .fill("Final answer to question two.");
@@ -41,7 +41,6 @@ async function expectPendingLock(page: Page) {
     page.getByRole("heading", { name: "Finish saved; confirmation pending" }),
   ).toBeVisible();
   await expect(page.getByTestId("submit-attempt-button")).toBeDisabled();
-  await expect(page.getByTestId("save-response-button")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Previous", exact: true })).toBeDisabled();
   // inert prevents keyboard/pointer editing throughout the renderer, including custom controls.
   await expect(page.locator("[inert] harbor-qti-renderer-host")).toHaveCount(1);
@@ -83,7 +82,7 @@ test("Finish freezes a real multi-item answer set before any acknowledgement and
   await expect(reopened.getByTestId("submission-state")).toHaveText("confirmed");
   await expect(reopened.getByTestId("pending-event-count")).toHaveText("0");
   await expect(reopened.getByTestId("submission-receipt")).not.toHaveText("");
-  await expect(reopened.getByTestId("submit-attempt-button")).toBeDisabled();
+  await expect(reopened.getByTestId("submit-attempt-button")).toHaveCount(0);
   await reopened.reload();
   await expect(reopened.getByTestId("submission-state")).toHaveText("confirmed");
   await expectOneFinalizedAnswerSet(reopened, attemptId);
@@ -340,6 +339,7 @@ test("overdue frozen work stays locked and preserved until an authenticated staf
     const evidence: unknown = await evidenceBefore.json();
     expect(evidence).toMatchObject({
       events: expect.arrayContaining([
+        expect.objectContaining({ eventType: "timing.auto-submit.requested", outcome: "accepted" }),
         expect.objectContaining({ eventType: "response.changed", outcome: "late_preserved" }),
       ]),
     });

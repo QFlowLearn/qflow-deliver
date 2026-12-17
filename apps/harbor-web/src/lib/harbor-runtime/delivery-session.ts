@@ -93,7 +93,7 @@ export function createDeliverySessionRuntime(input: DeliverySessionInput) {
     persistAuthoritativeSessionState: bootstrapActions.persistAuthoritativeSessionState,
     markResponseDirty: navigationActions.markResponseDirty,
     autosaveResponse: navigationActions.autosaveResponse,
-    queueDraftResponse: navigationActions.queueDraftResponse,
+    submitAdaptiveAnswer: navigationActions.submitAdaptiveAnswer,
     refreshAssessmentHistory: bootstrapActions.refreshAssessmentHistory,
     refreshAttemptPolicy: bootstrapActions.refreshAttemptPolicy,
     retryPendingWork: recoveryActions.retryPendingWork,

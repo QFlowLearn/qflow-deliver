@@ -10,7 +10,7 @@
   border: 1px solid rgba(24, 39, 75, 0.12);
   border-radius: 8px;
   background: #ffffff;
-  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--harbor-shadow);
 }
 
 .lms-hero {
@@ -18,7 +18,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
-  padding: 1.25rem;
+  padding: 1rem;
 }
 
 .lms-actions,

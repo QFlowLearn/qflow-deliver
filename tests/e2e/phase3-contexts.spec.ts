@@ -350,9 +350,10 @@ test("allows secure-browser-required delivery and completes a short submit flow"
       "secure browser verified",
     );
     await expect(page.locator("img[alt='Decorative Harbor stimulus']")).toBeVisible();
-    await expect(page.getByTestId("save-response-button")).toBeEnabled();
+    await expect(page.getByRole("radio", { name: "B. 4" })).toBeEnabled();
 
-    await page.getByTestId("save-response-button").click();
+    await page.getByRole("radio", { name: "B. 4" }).check();
+    await expect(page.getByTestId("response-save-status")).toContainText("Server confirmed");
     await page.getByTestId("submit-attempt-button").click();
 
     await expect(page.getByTestId("delivery-state")).toHaveText("submitted");

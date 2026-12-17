@@ -112,7 +112,7 @@ for (const { initialSend, trigger } of [
       await expect(
         page.getByRole("textbox", { name: "Explain your reasoning.", exact: true }),
       ).toHaveValue(pendingEssay);
-      await expect(page.getByTestId("save-response-button")).toBeEnabled();
+      await expect(page.getByTestId("submit-attempt-button")).toBeEnabled();
       expect(presentationSends).toBe(0);
       await testInfo.attach("cached-reload-replay.json", {
         contentType: "application/json",

@@ -210,7 +210,16 @@ export function createDeliverySessionRecoveryActions(ctx: DeliverySessionContext
       const responses = pending.length > 0 ? await request.client.replayPending() : [];
       if (signal.aborted || !ownsSession()) return;
       const lastResponse = responses.at(-1);
-      if (lastResponse) await actions.handleCommitResponse(lastResponse, { signal });
+      if (lastResponse)
+        await actions.handleCommitResponse(lastResponse, {
+          signal,
+          refreshAdaptiveTurn: pending.some(
+            ({ event }) =>
+              event.type === "response.changed" &&
+              event.itemRef.itemId === lastResponse.currentItemRef.itemId &&
+              !("intent" in event.payload && event.payload.intent === "checkpoint"),
+          ),
+        });
     } catch (error: unknown) {
       if (!signal.aborted && ownsSession()) {
         actions.maybeProjectDeliveryContextError(error);

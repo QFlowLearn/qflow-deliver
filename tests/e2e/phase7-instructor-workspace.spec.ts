@@ -65,7 +65,10 @@ test("instructor workspace handles assessment lifecycle, live intervention, and 
 
   await page.getByTestId("nav-link-assessments").click();
   await expect(page).toHaveURL(/\/assessments$/);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByTestId("assessment-new-button").click();
+  await expect(page.getByTestId("assessment-title-input")).toBeInViewport();
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await page.getByTestId("assessment-package-select").selectOption(published.assessmentVersionId);
   await page.getByTestId("assessment-title-input").fill(assignmentTitle);
@@ -89,23 +92,27 @@ test("instructor workspace handles assessment lifecycle, live intervention, and 
 
   await page.getByTestId("assessment-activate-button").click();
   await expect(page.getByTestId("selected-assessment-status")).toHaveText("active");
+  await expect(page.getByTestId("assessment-activate-button")).toHaveCount(0);
+  await expect(page.getByTestId("assessment-close-button")).toBeVisible();
 
-  await page.getByTestId("nav-link-home").click();
-  const learnerAction = page.getByTestId(`student-assessment-action-${assignmentId}`);
+  const student = await page.context().newPage();
+  await student.goto("/");
+  const learnerAction = student.getByTestId(`student-assessment-action-${assignmentId}`);
   await expect(learnerAction).toHaveText("Start Assessment");
   await learnerAction.click();
+  await expect(student).toHaveURL(/\/session$/);
+  await expect(student.getByTestId("delivery-state")).toHaveText("active");
 
-  await expect(page).toHaveURL(/\/session$/);
-  await expect(page.getByTestId("delivery-state")).toHaveText("active");
-
-  await page.getByTestId("session-home-button").click();
-  await page.getByTestId("nav-link-assessments").click();
   await page.getByTestId("nav-link-roster").click();
   await expect(page).toHaveURL(/\/roster$/);
 
   const learnerRow = page.getByTestId(`roster-row-${learnerId}`);
   await expect(learnerRow).toBeVisible();
   await learnerRow.click();
+  const transfer = page.getByRole("button", { name: "Transfer workstation" });
+  await expect(transfer).toBeVisible();
+  await expect(transfer).toBeDisabled();
+  await expect(learnerRow).not.toContainText("Submitted");
 
   await page.getByTestId("override-additional-time-input").fill("600");
   await page.getByTestId("save-learner-override-button").click();
@@ -117,14 +124,14 @@ test("instructor workspace handles assessment lifecycle, live intervention, and 
   await expect(page.getByTestId("attempt-timeline-list")).toBeVisible();
   await expect(page.getByTestId("timeline-entry-override").first()).toBeVisible();
 
-  await page.getByTestId("nav-link-session").click();
-  await expect(page).toHaveURL(/\/session$/);
-  await page.getByTestId("submit-attempt-button").click();
-  await expect(page.getByTestId("delivery-state")).toHaveText("submitted");
-
-  await page.getByTestId("session-home-button").click();
+  await student.getByTestId("submit-attempt-button").click();
+  await expect(student.getByTestId("delivery-state")).toHaveText("submitted");
+  await student.getByRole("button", { name: "View results" }).click();
+  await expect(student.getByTestId("nav-link-assessments")).toHaveCount(0);
   await page.getByTestId("nav-link-assessments").click();
   await page.getByTestId("nav-link-roster").click();
+  await expect(learnerRow).toContainText("submitted");
+  await expect(transfer).toHaveCount(0);
   await page.getByTestId("open-attempt-history-button").click();
 
   await expect(page).toHaveURL(/\/history$/);

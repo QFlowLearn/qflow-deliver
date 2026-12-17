@@ -10,6 +10,7 @@ const fixtureRoot = path.resolve(process.cwd(), "tests/fixtures/qti/basic-assess
 async function createFixturePackage(options?: {
   assessmentTest?: boolean;
   requiredFirstItem?: boolean;
+  adaptiveFirstItem?: boolean;
 }): Promise<Buffer> {
   const zip = new JSZip();
   zip.file(
@@ -54,7 +55,13 @@ async function createFixturePackage(options?: {
 </qti-assessment-test>`,
     );
   }
-  const itemOneXml = readFileSync(path.join(fixtureRoot, "items/item-1.xml"), "utf8");
+  const itemOneXml = readFileSync(
+    path.join(
+      fixtureRoot,
+      options?.adaptiveFirstItem ? "../adaptive-feedback.xml" : "items/item-1.xml",
+    ),
+    "utf8",
+  );
   zip.file(
     "items/item-1.xml",
     options?.requiredFirstItem
@@ -233,4 +240,28 @@ test("question navigator uses roving focus and explains linear access locks", as
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("item-navigation-feedback")).toContainText("Question locked");
   await expect(page.getByTestId("current-item-position")).toHaveText("Question 1 of 2");
+});
+
+test("a completed adaptive question advances without a second answer submission", async ({
+  page,
+  request,
+}) => {
+  const seed = `adaptive-navigation-${Date.now()}`;
+  const response = await request.post(`${workerOrigin}/internal/publish?assessmentSlug=${seed}`, {
+    headers: {
+      "content-type": "application/zip",
+      "x-harbor-package-name": "adaptive-multi.zip",
+      "x-harbor-tenant-id": `tenant_${seed}`,
+    },
+    data: await createFixturePackage({ adaptiveFirstItem: true }),
+  });
+  expect(response.status()).toBe(201);
+  const { assessmentVersionId } = await response.json();
+  await page.goto(`/?mode=preview&assessmentVersionId=${assessmentVersionId}`);
+  await page.getByRole("radio", { name: "B. 4" }).check();
+  await page.getByRole("button", { name: "Submit answer" }).click();
+  await expect(page.getByText("That is correct.")).toBeVisible();
+  await expect(page.getByTestId("submit-adaptive-answer-button")).toHaveCount(0);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByText("What is 5 - 2?")).toBeVisible();
 });

@@ -5,6 +5,7 @@ import { LaunchRequestError } from "../../launch/create-preview-attempt";
 /** Candidate-safe progress, read from the attempt authority rather than a D1 projection. */
 export interface TestSequenceView {
   readonly currentItemRef: CurrentItemRef;
+  readonly highestCommittedSequence: number;
   readonly answered: number;
   readonly target: number;
   readonly status: string;
@@ -26,6 +27,10 @@ export async function readTestSequenceView(
     typeof value !== "object" ||
     value === null ||
     !("currentItemRef" in value) ||
+    !("highestCommittedSequence" in value) ||
+    typeof value.highestCommittedSequence !== "number" ||
+    !Number.isSafeInteger(value.highestCommittedSequence) ||
+    value.highestCommittedSequence < 0 ||
     !("answered" in value) ||
     !("target" in value) ||
     !("status" in value) ||
@@ -46,6 +51,7 @@ export async function readTestSequenceView(
     throw new LaunchRequestError(409, "Current question is unavailable");
   return {
     currentItemRef: { itemId: ref.itemId, itemHref: ref.itemHref },
+    highestCommittedSequence: value.highestCommittedSequence,
     answered: value.answered,
     target: value.target,
     status: value.status,

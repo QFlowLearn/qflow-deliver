@@ -6,6 +6,7 @@ import {
   readQtiResponseSnapshots,
 } from "@harbor/attempt-protocol";
 import {
+  isQtiAttemptStateV1,
   materializeQtiItemSubmission,
   parseQtiXml,
   type QtiAssessmentItem,
@@ -67,11 +68,19 @@ export function materializeHarborQtiItemSubmission(input: {
     );
   }
 
+  // The coordinator already scored the terminal turn. Restore its state without
+  // applying the submitted responses again. Client snapshots cannot set serverState.
+  const saved = input.existing;
+  const completedTurn =
+    parsed.document.item.adaptive &&
+    saved?.serverState?.adaptiveTurn &&
+    isQtiAttemptStateV1(saved.stateJson) &&
+    saved.stateJson.outcomes.completionStatus === "completed";
   const materialized = materializeQtiItemSubmission({
     itemXml: input.itemXml,
     existingState: input.existing?.stateJson,
-    trustedResponses: input.existing?.responseVariables ?? [],
-    allowIncompleteResponses: input.allowIncompleteResponses,
+    trustedResponses: completedTurn ? [] : (saved?.responseVariables ?? []),
+    allowIncompleteResponses: completedTurn || input.allowIncompleteResponses,
     allowedUndeclaredResponseIdentifiers: [...SERVER_ITEM_RESPONSE_VARIABLES],
   });
   if (!materialized.ok || !materialized.state) {

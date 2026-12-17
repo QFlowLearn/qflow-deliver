@@ -165,16 +165,9 @@ for (const width of [1280, 390]) {
     await page.getByTestId("submit-attempt-button").click();
     await expect(page.getByTestId("delivery-state")).toHaveText("submitted");
     await page.getByRole("button", { name: "View results" }).click();
-    await expect
-      .poll(
-        async () => {
-          await page.getByRole("button", { name: "Refresh", exact: true }).click();
-          await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
-          return page.getByTestId("latest-submitted-score").textContent();
-        },
-        { timeout: 15000 },
-      )
-      .toBe("2 / 2");
+    await expect(page.getByTestId("latest-submitted-score")).toHaveText("2 / 2", {
+      timeout: 15000,
+    });
     expect(errors).toEqual([]);
   });
 }
