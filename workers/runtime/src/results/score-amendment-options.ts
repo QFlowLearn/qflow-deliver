@@ -89,12 +89,47 @@ export async function readScoreAmendmentOptions(
     declaration.identifier !== "RESPONSE" ||
     declaration.cardinality !== "single" ||
     declaration.baseType !== "identifier" ||
-    typeof declaration.correctResponse !== "string" ||
-    !item.responseProcessing?.template?.endsWith("/match_correct")
+    typeof declaration.correctResponse !== "string"
   )
     return unsupported(
       "Only single-choice questions with standard match-correct scoring are supported.",
     );
+  // Author emits an explicit match-correct branch when a question has a weight.
+  // Verify both branches and MAXSCORE before permitting any score change.
+  const processing = item.responseProcessing;
+  let maximum = 1;
+  if (!processing?.template?.endsWith("/match_correct")) {
+    const rules = processing?.rules;
+    const rule = rules?.[0];
+    if (processing?.template || rules?.length !== 1 || rule?.type !== "responseCondition")
+      return unsupported("Cannot verify binary choice scoring.");
+    const { ifExpression, thenRules, elseIfs, elseRules } = rule.condition;
+    const yes = thenRules[0],
+      no = elseRules?.[0];
+    const declared = Number(
+      item.outcomeDeclarations.find((o) => o.identifier === "MAXSCORE")?.defaultValue,
+    );
+    if (
+      ifExpression?.type !== "matchCorrect" ||
+      ifExpression.identifier !== "RESPONSE" ||
+      ifExpression.correctIdentifier !== "RESPONSE" ||
+      thenRules.length !== 1 ||
+      elseIfs.length ||
+      elseRules?.length !== 1 ||
+      yes?.type !== "setOutcomeValue" ||
+      yes.identifier !== "SCORE" ||
+      yes.expression.type !== "baseValue" ||
+      yes.expression.value !== declared ||
+      no?.type !== "setOutcomeValue" ||
+      no.identifier !== "SCORE" ||
+      no.expression.type !== "baseValue" ||
+      no.expression.value !== 0 ||
+      !Number.isFinite(declared) ||
+      declared <= 0
+    )
+      return unsupported("Cannot verify binary choice scoring.");
+    maximum = declared;
+  }
   const originalKey = declaration.correctResponse;
   const choices = interaction.choices.map((choice) => ({
     id: choice.identifier,
@@ -111,13 +146,13 @@ export async function readScoreAmendmentOptions(
     if (
       row.assessment_version_id !== first.version ||
       row.summary_source !== "authoritative-qti-snapshot" ||
-      row.possible !== 1
+      row.possible !== maximum
     )
       return unsupported(
-        "All attempts must have authoritative one-point scores from this exam version.",
+        "All attempts must have authoritative scores with the verified maximum from this exam version.",
       );
     const selected = selectedChoice(row);
-    if (row.original !== Number(selected === originalKey))
+    if (row.original !== (selected === originalKey ? maximum : 0))
       return unsupported("Original scores disagree with the delivered key.");
     if (selected === null) {
       omitted++;

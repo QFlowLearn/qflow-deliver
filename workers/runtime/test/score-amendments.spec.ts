@@ -1,3 +1,4 @@
+import weighted from "../../../tests/fixtures/qti/author-weighted-choice.xml?raw";
 import { network } from "./network";
 import { http } from "msw/http";
 import { qflowPublish } from "../src/routes/qflow/publish";
@@ -107,18 +108,6 @@ async function resetDb(): Promise<void> {
 async function createFixturePackage(itemCount: number, editions = false): Promise<Uint8Array> {
   const zip = new JSZip();
   let manifest = manifestXml;
-  if (editions)
-    manifest = manifest.replace(
-      '<file href="items/item-1.xml"/>',
-      '<metadata xmlns:csm="http://www.imsglobal.org/xsd/qti/qtiv3p0/imscsmd_v1p1">' +
-        ["2026", "2027"]
-          .map(
-            (v) =>
-              `<csm:curriculumStandardsMetadataSet resourceLabel="qflow:edition:${v}"><csm:curriculumStandardsMetadata providerId="medicine"><csm:setOfGUIDs><csm:labelledGUID><csm:label>Interpretation</csm:label><csm:GUID>DATA-04</csm:GUID></csm:labelledGUID></csm:setOfGUIDs></csm:curriculumStandardsMetadata></csm:curriculumStandardsMetadataSet>`,
-          )
-          .join("") +
-        '</metadata><file href="items/item-1.xml"/>',
-    );
   for (let n = 2; n <= itemCount; n++) {
     const id = "item-" + n;
     manifest = manifest
@@ -132,6 +121,42 @@ async function createFixturePackage(itemCount: number, editions = false): Promis
       );
     zip.file("items/" + id + ".xml", itemXml.replace('identifier="item-1"', `identifier="${id}"`));
   }
+  if (editions) {
+    zip.file("items/item-38.xml", weighted);
+    zip.file(
+      "items/item-39.xml",
+      weighted
+        .replace('identifier="item-38"', 'identifier="item-39"')
+        .replace(">0</qti-base-value>", ">0.5</qti-base-value>"),
+    );
+  }
+  if (editions)
+    for (const n of [1, 12, 38, 40, 72]) {
+      const file = '<file href="items/item-' + n + '.xml"/>';
+      let mappings = (n === 1 ? ["2026", "2027"] : ["2027"])
+        .map(
+          (v) =>
+            `<csm:curriculumStandardsMetadataSet resourceLabel="qflow:edition:${v}"><csm:curriculumStandardsMetadata providerId="medicine"><csm:setOfGUIDs><csm:labelledGUID><csm:label>Interpretation</csm:label><csm:GUID>DATA-04</csm:GUID></csm:labelledGUID></csm:setOfGUIDs></csm:curriculumStandardsMetadata></csm:curriculumStandardsMetadataSet>`,
+        )
+        .join("");
+      if (n === 1) {
+        const latest = mappings.slice(mappings.lastIndexOf("<csm:curriculumStandardsMetadataSet"));
+        mappings += latest
+          .replace('providerId="medicine"', 'providerId="dental"')
+          .replace(">Interpretation<", ">Imaging<")
+          .replace("<csm:GUID>", "<csm:caseItemURI>urn:dx</csm:caseItemURI><csm:GUID>");
+        mappings += latest
+          .replace("qflow:edition:2027", "legacy")
+          .replace("<csm:GUID>DATA-04</csm:GUID>", "");
+      }
+      manifest = manifest.replace(
+        file,
+        '<metadata xmlns:csm="http://www.imsglobal.org/xsd/qti/qtiv3p0/imscsmd_v1p1">' +
+          mappings +
+          "</metadata>" +
+          file,
+      );
+    }
   zip.file("imsmanifest.xml", manifest);
   zip.file(
     "items/item-1.xml",
@@ -1221,7 +1246,7 @@ describe("single-choice corrections against pinned responses", () => {
     expect(await db.prepare("SELECT COUNT(*) AS n FROM score_amendments").first("n")).toBe(0);
   });
 
-  it("refuses weighted and summary-only results even when the displayed choice looks correct", async () => {
+  it("refuses weights inconsistent with the delivered item and summary-only results even when the displayed choice looks correct", async () => {
     const { db, attempts, url } = await examWithResponses();
     const id = attempts[1].resultId;
     await db
@@ -2053,8 +2078,8 @@ it("shares only the authorized completed administration, suppresses small groups
       attemptId: a.attemptId,
       assessmentVersionId: published.assessmentVersionId,
       responseSummary: "Private response",
-      score: 1,
-      maxScore: 1,
+      score: 99 + 2 * (n % 2),
+      maxScore: 101,
     });
     await db
       .prepare("DELETE FROM attempt_result_items WHERE attempt_result_id=?")
@@ -2062,8 +2087,15 @@ it("shares only the authorized completed administration, suppresses small groups
       .run();
     await db
       .prepare(`INSERT INTO attempt_result_items(id,attempt_result_id,item_position,item_id,item_identifier,item_title,answered,response_summary_text,response_variables_json,score,max_score,outcome_variables_json,created_at)
- SELECT ?||j.key,?,j.key,j.value,j.value,'Secret stem',1,'Private response','[]',CASE WHEN j.key=37 THEN ? ELSE 1 END,1,'[]',? FROM json_each(?) j`)
-      .bind(resultId, resultId, n % 2, now, JSON.stringify(inventory.results.map((x) => x.id)))
+ SELECT ?||j.key,?,j.key,j.value,j.value,'Secret stem',1,'Private response',CASE WHEN j.key=37 THEN ? ELSE '[]' END,CASE WHEN j.key=37 THEN ?*2 ELSE 1 END,CASE WHEN j.key=37 THEN 2 ELSE 1 END,'[]',? FROM json_each(?) j`)
+      .bind(
+        resultId,
+        resultId,
+        JSON.stringify([{ identifier: "RESPONSE", value: n % 2 ? "A" : "B" }]),
+        n % 2,
+        now,
+        JSON.stringify(inventory.results.map((x) => x.id)),
+      )
       .run();
   }
   const key = (edition: string) => JSON.stringify(["medicine", "DATA-04", edition, null]);
@@ -2075,7 +2107,51 @@ it("shares only the authorized completed administration, suppresses small groups
     to: "2099-12-31",
   };
   const verified = await (await read(program)).json<{ items: { keys: string[] }[] }>();
-  expect(verified.items.flatMap((i) => i.keys).sort()).toEqual([key("2026"), key("2027")]);
+  expect(verified.items.flatMap((i) => i.keys).sort()).toEqual(
+    [
+      key("2026"),
+      ...Array<string>(5).fill(key("2027")),
+      JSON.stringify(["dental", "DATA-04", "2027", "urn:dx"]),
+    ].sort(),
+  );
+  const correctionPath = "/api/instructor/assignments/" + assignmentId + "/score-amendments";
+  const q38 = inventory.results[37];
+  expect(verified).toMatchObject({ evidence: { counts: { possible: 36, observations: 30 } } });
+  // The adjacent partial-credit item must remain ineligible for binary corrections.
+  const unsupported = await postJson(correctionPath, {
+    ...exclude,
+    itemId: inventory.results[38].id,
+  });
+  expect(unsupported.status).toBe(409);
+  expect(await unsupported.text()).toContain("Cannot verify binary choice scoring");
+  const amended = await postJson(correctionPath, { ...exclude, itemId: q38.id });
+  expect(amended.status, await amended.clone().text()).toBe(201);
+  const { amendment } = await amended.json<CreateScoreAmendmentResponse>();
+  const reduced = await (await read(program)).json();
+  expect(reduced).toMatchObject({
+    evidence: {
+      counts: { possible: 24, observations: 24, excluded: 6 },
+      items: expect.arrayContaining([
+        expect.objectContaining({
+          href: q38.href,
+          possible: 0,
+          excluded: 6,
+          revisions: [expect.objectContaining({ id: amendment.id })],
+        }),
+      ]),
+    },
+  });
+  expect(
+    (
+      await postJson(correctionPath + "/" + amendment.id + "/deactivate", {
+        actor,
+        reason: "Review completed",
+      })
+    ).status,
+  ).toBe(200);
+  expect(await (await read(program)).json()).toMatchObject({
+    evidence: { counts: { possible: 36, observations: 30, excluded: 0 } },
+  });
   expect(verified).toMatchObject({ evidence: { status: "Scored", counts: { learners: 6 } } });
   expect(JSON.stringify(verified)).not.toMatch(/Private|Secret stem|actorId|responseVariables/);
   expect(await (await read({ ...program, competency: key("2025") })).json()).toMatchObject({
