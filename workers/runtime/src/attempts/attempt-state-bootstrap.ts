@@ -35,6 +35,8 @@ export const STATE_KEY = "attempt-state";
 export interface StoredAttemptState {
   responseCheckpoint?: CandidateResponseCheckpoint;
   testSequence?: StoredTestSequence;
+  questionGroups?: DeliveryManifest["questionGroups"];
+  lockedStages?: string[];
   fixedTestOrder?: StoredFixedTestOrder;
   attemptId: string;
   assessmentVersionId: string;
@@ -76,6 +78,7 @@ interface AttemptEntrySeedRow {
 }
 
 interface ManifestState {
+  questionGroups?: DeliveryManifest["questionGroups"];
   testSequence?: DeliveryManifest["testSequence"];
   fixedTestOrder?: DeliveryManifest["fixedTestOrder"];
   itemOrder: string[];
@@ -180,6 +183,7 @@ export async function ensureAttemptState(input: {
         manifestState.fixedTestOrder,
         manifestState.allowedItemRefs,
         { kind: "new", seed: attempt.id },
+        manifestState.questionGroups,
       )
     : undefined;
   if (fixedTestOrder) {
@@ -196,6 +200,9 @@ export async function ensureAttemptState(input: {
     deliveryPolicy,
   );
   const nextState: StoredAttemptState = {
+    ...(manifestState.questionGroups
+      ? { questionGroups: manifestState.questionGroups, lockedStages: [] }
+      : {}),
     ...(manifestState.testSequence
       ? {
           testSequence: await initializeTestSequence(
@@ -339,6 +346,7 @@ async function loadManifestState(
   return {
     itemOrder,
     testSequence: parseTestSequenceDescriptor(manifest.testSequence),
+    questionGroups: manifest.questionGroups,
     fixedTestOrder: ordering.value,
     allowedItemRefs: itemRefs,
     manifestItems,

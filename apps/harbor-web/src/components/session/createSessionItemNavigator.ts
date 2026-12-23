@@ -40,10 +40,14 @@ export function createSessionItemNavigator(input: {
         : index + 1 < input.currentItemOrdinal.value
           ? "earlier"
           : "upcoming";
-      const unavailableReason = readItemNavigationUnavailableReason({
-        isCurrent,
-        index,
-      });
+      const stage = input.runtimeManifest.value?.items[itemId]?.stage;
+      const unavailableReason: ItemNavigationUnavailableReason =
+        stage?.hidden || stage?.locked
+          ? "group-locked"
+          : readItemNavigationUnavailableReason({
+              isCurrent,
+              index,
+            });
       const canNavigate = !isCurrent && unavailableReason === "";
       const title = input.runtimeManifest.value?.items[itemId]?.title ?? `Item ${index + 1}`;
 

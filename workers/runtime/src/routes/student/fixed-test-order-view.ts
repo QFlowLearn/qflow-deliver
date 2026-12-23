@@ -44,5 +44,19 @@ export async function readFixedTestOrderView(
     manifest.items[ref.itemId]?.href !== ref.itemHref
   )
     throw new LaunchRequestError(409, "Current question does not match the attempt order");
-  return { itemOrder, currentItemRef: { itemId: ref.itemId, itemHref: ref.itemHref } };
+  const lockedStages: string[] = [];
+  if (manifest.questionGroups) {
+    if (
+      !("lockedStages" in value) ||
+      !Array.isArray(value.lockedStages) ||
+      !value.lockedStages.every((x) => typeof x === "string" && itemOrder.includes(x))
+    )
+      throw new LaunchRequestError(409, "Question group progress unavailable");
+    lockedStages.push(...value.lockedStages);
+  }
+  return {
+    lockedStages,
+    itemOrder,
+    currentItemRef: { itemId: ref.itemId, itemHref: ref.itemHref },
+  };
 }

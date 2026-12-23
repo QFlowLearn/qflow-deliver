@@ -121,3 +121,15 @@ function readLegacyValidationSnapshots(value: unknown): AttemptValidationMessage
     })
     .filter((entry): entry is AttemptValidationMessageSnapshot => entry !== null);
 }
+
+/** QTI built-ins record elapsed time and visits even when the learner leaves a stage blank. */
+export function hasStageAnswer(responses: readonly AttemptVariableSnapshot[]) {
+  return responses.some(
+    (r) =>
+      r.identifier !== "duration" &&
+      r.identifier !== "numAttempts" &&
+      r.value != null &&
+      (typeof r.value !== "string" || !!r.value.trim()) &&
+      (!Array.isArray(r.value) || r.value.length > 0),
+  );
+}

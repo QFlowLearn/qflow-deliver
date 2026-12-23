@@ -1,3 +1,5 @@
+import { stageStatus } from "../../attempts/question-groups";
+import { readFixedTestOrderView } from "./fixed-test-order-view";
 import { parseSafeContentProjection } from "@longsightgroup/qti3-player";
 import { resolvePackageAssetReference } from "@harbor/content-model";
 import { readReleasedAnswerFeedback } from "./answer-feedback";
@@ -58,8 +60,17 @@ export async function readDeliveryAsset(input: {
     throw new LaunchRequestError(404, "Asset not found for pinned attempt");
   }
 
+  const groups = context.manifest.questionGroups;
+  const view = groups
+    ? await readFixedTestOrderView(input.env.ATTEMPT_COORDINATOR, attemptId, context.manifest)
+    : undefined;
   const candidateAssets = new Set(
-    Object.values(context.manifest.items).flatMap((item) => item.assetIds),
+    Object.values(context.manifest.items)
+      .filter((item) => {
+        const stage = stageStatus(groups ?? [], view?.lockedStages ?? [], item.id);
+        return !stage?.hidden && !stage?.locked;
+      })
+      .flatMap((item) => item.assetIds),
   );
   for (const block of context.manifest.assessmentInstructions) {
     const parsed = parseSafeContentProjection(block.content, (reference) => {
@@ -76,6 +87,11 @@ export async function readDeliveryAsset(input: {
     if (!parsed.ok) throw new LaunchRequestError(409, "Pinned instruction content is invalid");
   }
   if (!candidateAssets.has(input.assetId)) {
+    if (
+      groups &&
+      Object.values(context.manifest.items).some((i) => i.assetIds.includes(input.assetId))
+    )
+      throw new LaunchRequestError(403, "Exhibit unavailable");
     const released = await readReleasedAnswerFeedback(input.env, context, deliveryContext, {
       requestedAssetId: input.assetId,
     });

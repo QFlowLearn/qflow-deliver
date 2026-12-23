@@ -235,7 +235,17 @@ export interface ItemDescriptor {
   itemSessionControl?: QtiItemSessionControlSnapshot | null;
 }
 
+export interface QuestionGroup {
+  /** Public exhibit editions by member. Private material is never packaged. */
+  exhibits?: Record<string, { id: string; revision: number }[]>;
+  id: string;
+  revision: number;
+  instance: string;
+  mode: "shared" | "staged";
+  members: string[];
+}
 export interface DeliveryManifest {
+  questionGroups?: QuestionGroup[];
   schemaVersion: typeof DELIVERY_MANIFEST_SCHEMA_VERSION;
   tenantId: string;
   assessmentId: string;

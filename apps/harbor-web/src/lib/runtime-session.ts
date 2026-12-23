@@ -114,6 +114,14 @@ export interface RuntimeManifestSummary {
       id: string;
       identifier: string;
       title: string;
+      stage?: {
+        index: number;
+        size: number;
+        mode: "shared" | "staged";
+        locked: boolean;
+        hidden: boolean;
+        next?: string;
+      };
       itemHref: string;
       assetIds: string[];
       maxScore: number | null;

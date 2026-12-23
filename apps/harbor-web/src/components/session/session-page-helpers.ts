@@ -1,8 +1,10 @@
+import { groupText } from "@/lib/group-language";
 import type { RendererTextToSpeechTraversal } from "@harbor/renderer-adapter";
 
 export type ItemNavigationState = "current" | "earlier" | "upcoming";
 export type ItemNavigationUnavailableReason =
   | ""
+  | "group-locked"
   | "attempt-locked"
   | "delivery-busy"
   | "item-validation"
@@ -124,6 +126,13 @@ export function buildItemStepTitleLabel(input: {
 
 export function buildItemNavigatorFeedback(entry: ItemNavigationEntry): ItemNavigatorFeedback {
   switch (entry.unavailableReason) {
+    case "group-locked":
+      return {
+        itemId: entry.itemId,
+        title: groupText.locked,
+        body: groupText.order,
+        tone: "locked",
+      };
     case "attempt-locked":
       return {
         itemId: entry.itemId,
@@ -155,7 +164,7 @@ export function buildItemNavigatorFeedback(entry: ItemNavigationEntry): ItemNavi
     case "linear-upcoming":
       return {
         itemId: entry.itemId,
-        title: "Question locked",
+        title: groupText.locked,
         body: "Linear delivery is active. Use Next to move to the next question in order.",
         tone: "locked",
       };
@@ -248,6 +257,7 @@ function readItemNavigationStateLabel(state: ItemNavigationState): string {
 }
 
 function readItemNavigationUnavailableLabel(reason: ItemNavigationUnavailableReason): string {
+  if (reason === "group-locked") return groupText.locked;
   switch (reason) {
     case "attempt-locked":
       return "navigation locked";

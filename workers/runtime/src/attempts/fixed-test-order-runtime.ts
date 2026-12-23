@@ -1,3 +1,5 @@
+import { blockOrder } from "./question-groups";
+import type { QuestionGroup } from "@harbor/content-model";
 import path from "node:path";
 import {
   parseQtiFixedTestOrdering,
@@ -26,7 +28,12 @@ export class FixedTestOrderRuntime {
   constructor(private readonly bucket: R2Bucket) {}
 
   /** Validate bindings and generate once or restore the shared versioned permutation. */
-  async prepare(descriptorInput: unknown, refsInput: unknown, input: QtiFixedTestOrderInput) {
+  async prepare(
+    descriptorInput: unknown,
+    refsInput: unknown,
+    input: QtiFixedTestOrderInput,
+    groups?: QuestionGroup[],
+  ) {
     const parsed = parseFixedTestOrderDescriptor(descriptorInput);
     if (!parsed.ok || !parsed.value)
       throw new AttemptDurableObjectRequestError(
@@ -83,14 +90,35 @@ export class FixedTestOrderRuntime {
         409,
         "Saved or requested fixed ordering is invalid",
       );
-    const itemRefs = prepared.value.sections.flatMap((section) =>
+    const order = groups?.length
+      ? {
+          ...prepared.value,
+          sections: prepared.value.sections.map((s, i) => {
+            const section = definition.sections[i];
+            const byItem = new Map(
+              section.items.map((r) => [descriptor.itemIdsByRef[r.identifier], r.identifier]),
+            );
+            if (!groups.some((g) => byItem.has(g.members[0]))) return s;
+            const ids = blockOrder(
+              section.items.map((r) => ({
+                id: descriptor.itemIdsByRef[r.identifier],
+                fixed: r.fixed === true,
+              })),
+              s.itemRefs.map((ref) => descriptor.itemIdsByRef[ref]),
+              groups,
+            );
+            return { ...s, itemRefs: ids.map((id) => byItem.get(id)!) };
+          }),
+        }
+      : prepared.value;
+    const itemRefs = order.sections.flatMap((section) =>
       section.itemRefs.map((ref) => {
         const item = byId.get(descriptor.itemIdsByRef[ref] ?? "");
         if (!item) throw new Error("Validated fixed ordering lost an item binding.");
         return { itemId: item.itemId, itemHref: item.itemHref };
       }),
     );
-    return { descriptor, order: prepared.value, itemRefs };
+    return { descriptor, order, itemRefs };
   }
 
   /** Parse the saved container before validating its shared permutation against immutable XML. */

@@ -1,3 +1,4 @@
+import { groupText } from "../group-language";
 import { reportUiError } from "../ui-errors";
 import type {
   AttemptEventCommitResponse,
@@ -5,6 +6,7 @@ import type {
   AttemptSubmissionSummary,
 } from "@harbor/attempt-protocol";
 import {
+  hasStageAnswer,
   readQtiOutcomeSnapshots,
   readQtiResponseSnapshots,
   readQtiValidationSnapshots,
@@ -156,8 +158,12 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
       return;
     }
 
-    const targetIndex = direction === "previous" ? currentIndex - 1 : currentIndex + 1;
-    const targetItemId = state.runtimeManifest.value.itemOrder[targetIndex];
+    let targetIndex = direction === "previous" ? currentIndex - 1 : currentIndex + 1;
+    const inventory = state.runtimeManifest.value;
+    if (direction === "previous")
+      while (targetIndex >= 0 && inventory.items[inventory.itemOrder[targetIndex]]?.stage?.locked)
+        targetIndex--;
+    const targetItemId = inventory.itemOrder[targetIndex];
     if (!targetItemId) {
       return;
     }
@@ -246,6 +252,13 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
       return;
     }
 
+    const commitStage =
+      state.runtimeManifest.value.items[activeItemId]?.stage?.next === targetItem.id;
+    if (targetItem.stage?.locked || (targetItem.stage?.hidden && !commitStage)) {
+      state.errorMessage.value = groupText.locked;
+      return;
+    }
+    if (commitStage && !window.confirm(groupText.confirm)) return;
     if (activeItemId === targetItem.id) {
       return;
     }
@@ -278,6 +291,19 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
           return;
         }
 
+        const control = state.runtimeManifest.value!.items[activeItemId].itemSessionControl;
+        const required =
+          (state.policyState.value?.accommodations.sessionControl.allow_skipping ??
+            control?.allowSkipping) === false;
+        if (
+          commitStage &&
+          ((required && !hasStageAnswer(readQtiResponseSnapshots(itemState))) ||
+            ((required || control?.validateResponses) &&
+              readQtiValidationSnapshots(itemState).length))
+        ) {
+          state.errorMessage.value = groupText.required;
+          return;
+        }
         const saveResponse = await state.attemptClient.value!.queueAndSend({
           type: "response.changed",
           payload: {
@@ -293,10 +319,17 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
 
         await handleCommitResponse(saveResponse);
         recordResponseReceipt(saveResponse, responseRevision);
+        if (
+          commitStage &&
+          saveResponse.outcome !== "accepted" &&
+          saveResponse.outcome !== "duplicate"
+        )
+          return;
 
         const response = await state.attemptClient.value!.queueAndSend({
           type: "navigation.requested",
           payload: {
+            ...(commitStage ? { commitStage: true } : {}),
             targetItemRef: {
               itemId: targetItem.id,
               itemHref: targetItem.itemHref,
@@ -317,6 +350,10 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
       return;
     }
 
+    if (Object.values(state.runtimeManifest.value.items).some((i) => i.stage?.hidden)) {
+      state.errorMessage.value = groupText.finish;
+      return;
+    }
     state.finishCaptureInProgress.value = true;
     await runDeliveryBusyMutation(getMutationContext(), getMutationSetters(), {
       run: async () => {
@@ -613,7 +650,9 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
   ): Promise<void> {
     options.signal?.throwIfAborted();
     if (
-      state.runtimeManifest.value?.testSequence &&
+      state.runtimeManifest.value &&
+      (state.runtimeManifest.value.testSequence ||
+        state.runtimeManifest.value.items[response.currentItemRef.itemId]?.stage?.hidden) &&
       (state.runtimeManifest.value.currentItemId !== response.currentItemRef.itemId ||
         response.attemptStatus === "submitted")
     ) {

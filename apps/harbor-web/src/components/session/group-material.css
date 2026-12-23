@@ -1,0 +1,33 @@
+.group-progress {
+  margin-block: 0.75rem;
+  font-weight: 600;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.group-viewer {
+  margin-block: 0.5rem;
+  min-width: 0;
+}
+.group-viewer button {
+  white-space: normal;
+  height: auto;
+  min-height: 2.75rem;
+}
+.group-scale {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-block: 0.5rem;
+}
+.group-scale button {
+  width: 2.75rem;
+  font-size: 1.25rem;
+}
+.group-image {
+  overflow: auto;
+  max-height: 55vh;
+  margin-block: 0.5rem;
+}
+.group-image img {
+  display: block;
+}

@@ -12,6 +12,7 @@ import {
   projectGeneratedSafeExamBrowserRebind,
 } from "./generated-safe-exam-browser-rebind";
 import { recordSecureBrowserEvidence } from "../security/secure-browser-evidence";
+import { advanceGroup } from "./question-groups";
 import { FixedTestOrderRuntime } from "./fixed-test-order-runtime";
 import { TestSessionRuntime } from "./test-session-runtime";
 import { renderAttemptClientTiming } from "./attempt-client-timing";
@@ -266,8 +267,9 @@ export class AttemptDurableObject {
       if (request.method === "GET" && url.pathname === "/fixed-test-order") {
         const state = await this.ensureAttemptState(attemptId);
         return Response.json(
-          state.fixedTestOrder
+          state.fixedTestOrder || state.questionGroups
             ? {
+                ...(state.questionGroups ? { lockedStages: state.lockedStages } : {}),
                 currentItemRef: state.currentItemRef,
                 itemOrder: state.submissionMaterialization.itemOrder,
               }
@@ -537,6 +539,7 @@ export class AttemptDurableObject {
       );
     }
 
+    const groupUpdate = advanceGroup(storedState, event);
     const appliedState = isTestAnswerEvent(event)
       ? await advanceTestSequenceAnswer({
           runtime: this.testSessionRuntime,
@@ -546,7 +549,11 @@ export class AttemptDurableObject {
           at: serverTimestamp,
         })
       : applyCommittedEvent(storedState, event, serverTimestamp);
-    const checkpoint = withAcceptedResponseCheckpoint(appliedState, event, serverTimestamp);
+    const checkpoint = withAcceptedResponseCheckpoint(
+      { ...appliedState, ...groupUpdate },
+      event,
+      serverTimestamp,
+    );
     if (!checkpoint.ok)
       throw new AttemptDurableObjectRequestError(checkpoint.status, checkpoint.message);
     const eventAppliedState = checkpoint.state;
@@ -849,6 +856,18 @@ function applyCommittedEvent(
 
   if (event.type === "submit.requested" || event.type === "timing.auto-submit.requested") {
     const submitPayload = readSubmitLikePayload(event);
+    const incoming = submitPayload?.submissionMaterialization ?? null;
+    const staged = storedState.questionGroups?.some((g) => g.mode === "staged");
+    const current = storedState.currentItemRef.itemId;
+    const active = incoming?.items[current];
+    // Deadline capture can include an edit that has not yet been autosaved.
+    const finalState = storedState.testSequence
+      ? null
+      : !staged
+        ? incoming
+        : event.type === "timing.auto-submit.requested" && active?.itemId === current
+          ? { ...storedState.submissionMaterialization, items: { [current]: active } }
+          : null;
     const submissionSummary = submitPayload?.submissionSummary
       ? {
           ...submitPayload.submissionSummary,
@@ -870,7 +889,7 @@ function applyCommittedEvent(
           ...storedState,
           scopedTiming,
         },
-        storedState.testSequence ? null : (submitPayload?.submissionMaterialization ?? null),
+        finalState,
         serverTimestamp,
       ),
       submissionSummary: storedState.testSequence ? null : submissionSummary,

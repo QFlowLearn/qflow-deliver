@@ -1,3 +1,5 @@
+import { groupText } from "@/lib/group-language";
+import { GroupMaterial } from "./session/GroupMaterial";
 import { reportUiError } from "@/lib/ui-errors";
 import { Completion } from "./session/StudentResults";
 import { defineQtiRendererHost, resolveRendererColorTheme } from "@harbor/renderer-adapter";
@@ -61,6 +63,14 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
     submissionState.value.status !== "review_required" &&
     submissionState.value.status !== "pending";
   const sequence = Boolean(runtimeManifest.value?.testSequence);
+  const inventory = runtimeManifest.value;
+  const stage = inventory?.items[currentItemId.value ?? ""]?.stage;
+  const incomplete = inventory && Object.values(inventory.items).some((i) => i.stage?.hidden);
+  const noPrevious =
+    inventory &&
+    inventory.itemOrder
+      .slice(0, inventory.itemOrder.indexOf(currentItemId.value ?? ""))
+      .every((id) => inventory.items[id]?.stage?.locked);
   const single = !sequence && runtimeManifest.value?.itemOrder.length === 1;
   const adaptive = !sequence && currentItemPayload.value?.item.adaptive === true;
   const completed = adaptive && currentItemPayload.value?.item.adaptiveCompleted === true;
@@ -74,6 +84,7 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
       class={finishInFooter ? "primary-action finish-action" : "secondary-action finish-action"}
       type="button"
       disabled={
+        incomplete ||
         deliveryBusy.value ||
         attemptEditingLocked.value ||
         !attemptClient.value ||
@@ -367,6 +378,14 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                   }
                   aria-busy={deliveryBusy.value || !itemReady.value}
                 >
+                  {stage && currentItemPayload.value && (
+                    <GroupMaterial
+                      item={currentItemPayload.value.item}
+                      index={stage.index}
+                      size={stage.size}
+                      locks={!!stage.next}
+                    />
+                  )}
                   <SessionRendererShell {...state.rendererShell} completed={completed} />
                 </div>
               )}
@@ -382,6 +401,7 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                           deliveryBusy.value ||
                           attemptEditingLocked.value ||
                           !attemptClient.value ||
+                          noPrevious ||
                           !canNavigateBackward.value
                         }
                         data-testid="previous-item-button"
@@ -434,7 +454,11 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                               navigateItem("next").catch(reportUiError);
                             }}
                           >
-                            {runtimeManifest.value?.testSequence ? "Submit answer" : "Next"}
+                            {stage?.next
+                              ? groupText.next
+                              : runtimeManifest.value?.testSequence
+                                ? "Submit answer"
+                                : "Next"}
                           </button>
                         )}
                   </footer>

@@ -42,6 +42,7 @@ export interface ManifestItemInput {
 export interface BuildDeliveryManifestInput {
   assessmentInstructions: readonly AssessmentInstructionBlock[];
   testSequence?: TestSequenceDescriptor;
+  questionGroups?: import("@harbor/content-model").QuestionGroup[];
   fixedTestOrder?: FixedTestOrderDescriptor;
   tenantId: string;
   assessmentId: string;
@@ -104,6 +105,7 @@ export function buildDeliveryManifest(input: BuildDeliveryManifestInput): Delive
   );
 
   return {
+    ...(input.questionGroups ? { questionGroups: input.questionGroups } : {}),
     assessmentInstructions: input.assessmentInstructions,
     schemaVersion: DELIVERY_MANIFEST_SCHEMA_VERSION,
     tenantId: input.tenantId,

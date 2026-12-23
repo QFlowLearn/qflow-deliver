@@ -109,6 +109,7 @@ export async function buildQtiPublicationPlan(
   const packageObjectKey = buildVersionPackageObjectKey(versionIdentity, input.packageName);
   const manifestObjectKey = buildVersionManifestObjectKey(versionIdentity);
   const manifest = buildDeliveryManifest({
+    questionGroups: input.preparedPackage.questionGroups,
     assessmentInstructions: input.preparedPackage.assessmentInstructions,
     ...(input.preparedPackage.testSequence
       ? {

@@ -1,3 +1,4 @@
+import { stageStatus } from "../../attempts/question-groups";
 import {
   parseAssessmentInstructionBlocks,
   assessmentInstructionItemIds,
@@ -161,9 +162,10 @@ export async function readDeliveryManifest(input: {
   const progress = context.manifest.testSequence
     ? await readTestSequenceView(input.env.ATTEMPT_COORDINATOR, attemptId)
     : undefined;
-  const fixedOrder = context.manifest.fixedTestOrder
-    ? await readFixedTestOrderView(input.env.ATTEMPT_COORDINATOR, attemptId, context.manifest)
-    : undefined;
+  const fixedOrder =
+    context.manifest.fixedTestOrder || context.manifest.questionGroups
+      ? await readFixedTestOrderView(input.env.ATTEMPT_COORDINATOR, attemptId, context.manifest)
+      : undefined;
   let flatCurrentItemId = context.currentItemId;
   if (!progress && !fixedOrder) {
     const stub = input.env.ATTEMPT_COORDINATOR.get(
@@ -193,6 +195,12 @@ export async function readDeliveryManifest(input: {
     : fixedOrder
       ? fixedOrder.itemOrder
       : context.manifest.itemOrder;
+  const stages = Object.fromEntries(
+    itemOrder.map((id) => [
+      id,
+      stageStatus(context.manifest.questionGroups ?? [], fixedOrder?.lockedStages ?? [], id),
+    ]),
+  );
   const assessmentInstructions = context.manifest.assessmentInstructions.map((block) => {
     const content = parseSafeContentProjection(block.content, (reference) => {
       const resolved = resolvePackageAssetReference(block.assetBaseHref, reference);
@@ -239,9 +247,10 @@ export async function readDeliveryManifest(input: {
             {
               id: item.id,
               identifier: item.identifier,
-              title: item.title,
+              stage: stages[item.id],
+              title: stages[item.id]?.hidden ? "" : item.title,
               itemHref: item.href,
-              assetIds: item.assetIds,
+              assetIds: stages[item.id]?.hidden ? [] : item.assetIds,
               maxScore: item.maxScore,
               timeDependent: item.timeDependent === true,
               timeLimits: item.timeLimits ?? null,
@@ -284,6 +293,16 @@ export async function readDeliveryItem(input: {
     ),
   });
   const item = context.manifest.items[input.itemId];
+  if (context.manifest.questionGroups) {
+    const { lockedStages } = await readFixedTestOrderView(
+      input.env.ATTEMPT_COORDINATOR,
+      attemptId,
+      context.manifest,
+    );
+    const stage = stageStatus(context.manifest.questionGroups, lockedStages, input.itemId);
+    if (stage?.hidden || stage?.locked)
+      throw new LaunchRequestError(403, "Question stage unavailable");
+  }
 
   if (context.manifest.testSequence) {
     const progress = await readTestSequenceView(input.env.ATTEMPT_COORDINATOR, attemptId);

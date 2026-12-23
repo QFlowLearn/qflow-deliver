@@ -135,6 +135,7 @@ function readPayload(
   if (type === "navigation.requested") {
     const navigationPayload = payload as Record<string, unknown>;
     return {
+      ...(navigationPayload.commitStage === true ? { commitStage: true } : {}),
       targetItemRef: readCurrentItemRef(
         navigationPayload.targetItemRef,
         "navigation.requested payload must include targetItemRef",

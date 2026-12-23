@@ -1,3 +1,4 @@
+import { prepareGroups } from "./question-groups";
 import path from "node:path";
 import {
   collectQtiResponseProcessingExpressions,
@@ -96,6 +97,7 @@ export interface PreparedQtiAsset {
 
 /** Fully prepared package with no remaining parsing or delivery-policy work. */
 export interface PreparedQtiPackage {
+  readonly questionGroups?: import("@harbor/content-model").QuestionGroup[];
   readonly assessmentInstructions: readonly AssessmentInstructionBlock[];
   readonly testSequence?: PreparedTestSequence;
   readonly fixedTestOrder?: PreparedFixedTestOrder;
@@ -226,6 +228,7 @@ export async function prepareQtiPackage(packageBytes: Uint8Array): Promise<Prepa
     );
   }
   return {
+    ...prepareGroups(items, sourcePackage.assessmentTest, !!testSequence),
     assessmentInstructions: instructions.blocks,
     title: sourcePackage.title || "Untitled Assessment",
     items: testSequence ? items.map((item) => ({ ...item, maxScore: 1 })) : items,

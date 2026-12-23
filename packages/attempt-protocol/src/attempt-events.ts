@@ -93,6 +93,7 @@ export interface ItemCompletedPayload {
 }
 
 export interface NavigationRequestedPayload {
+  commitStage?: boolean;
   targetItemRef: CurrentItemRef;
 }
 
