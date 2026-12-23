@@ -969,6 +969,7 @@ export interface ExamReviewItem {
 }
 
 export interface ExamReview {
+  authorReaders?: string[];
   assignmentId: string;
   versionId: string;
   attemptCount: number;

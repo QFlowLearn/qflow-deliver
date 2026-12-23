@@ -1,3 +1,4 @@
+import { reviewEvidence } from "./review-evidence";
 import { readQflowAssessmentState } from "./assessment-state";
 import type {
   QflowAssignmentStateResponse,
@@ -63,6 +64,8 @@ export async function qflowState(input: {
     throw new LaunchRequestError(400, "Request body must be valid JSON");
   }
   if (body && typeof body === "object" && !Array.isArray(body) && "scope" in body) {
+    if (body.scope === "review-evidence-v1")
+      return reviewEvidence(env.HARBOR_DB, body as Record<string, unknown>);
     if (body.scope !== "assessment-version")
       throw new LaunchRequestError(400, "Unknown state scope");
     return readQflowAssessmentState(env.HARBOR_DB, body as Record<string, unknown>);

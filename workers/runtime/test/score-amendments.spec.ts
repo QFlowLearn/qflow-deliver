@@ -1,3 +1,8 @@
+import { network } from "./network";
+import { http } from "msw/http";
+import { qflowPublish } from "../src/routes/qflow/publish";
+import { signHmacSha256Hex } from "../src/security/hmac-signed-value";
+import type { QflowPublishResponse } from "@harbor/attempt-protocol";
 import { applyActiveScoreAmendmentsForAttemptResult } from "../src/results/score-amendments";
 import {
   competencyKey,
@@ -47,6 +52,10 @@ async function resetDb(): Promise<void> {
   await applyD1Migrations(HARBOR_DB, TEST_MIGRATIONS);
 
   const knownTables = [
+    "author_review_access",
+    "qflow_assessment_mappings",
+    "qflow_publish_requests",
+    "qflow_tenant_links",
     "competency_actions",
     "competency_packets",
     "competency_reporting_policy",
@@ -418,8 +427,9 @@ async function createExam(
   learners: { id: string }[],
   itemCount = 2,
   assignmentId = "assign_score_amendments_01",
+  fromAuthor?: { assessmentId: string; assessmentVersionId: string },
 ) {
-  const published = await publishFixture(itemCount);
+  const published = fromAuthor ?? (await publishFixture(itemCount));
   const createAssignment = await postJson("/api/instructor/assignments", {
     assignmentId,
     assessmentId: published.assessmentId,
@@ -1928,3 +1938,169 @@ describe("cross-exam competency evidence", () => {
     expect(await db.prepare("SELECT COUNT(*) n FROM competency_actions").first("n")).toBe(1);
   });
 });
+
+it("shares only the authorized completed administration, suppresses small groups and withdraws stale evidence", async () => {
+  const db = getTestEnv().HARBOR_DB;
+  const secret = (env as unknown as { QFLOW_HANDOFF_SECRET: string }).QFLOW_HANDOFF_SECRET;
+  const reader = crypto.randomUUID(),
+    tenant = crypto.randomUUID(),
+    assessment = crypto.randomUUID(),
+    publish = "qflow-" + crypto.randomUUID();
+  const now = new Date().toISOString();
+  await db.batch([
+    db
+      .prepare("INSERT INTO qflow_tenant_links VALUES(?,?,?,'active',?,NULL,?,?)")
+      .bind(crypto.randomUUID(), tenant, SCORE_AMENDMENTS_TENANT_ID, now, now, now),
+    db
+      .prepare(
+        "INSERT OR IGNORE INTO tenant_feature_entitlements (id,tenant_id,feature_key,status,effective_at,expires_at,granted_by,reason,created_at,updated_at) VALUES(?,?,'qflow_publish','active',?,NULL,'test','test',?,?)",
+      )
+      .bind(crypto.randomUUID(), SCORE_AMENDMENTS_TENANT_ID, now, now, now),
+  ]);
+  const bytes = await createFixturePackage(100);
+  const packageUrl = "https://qflow.local/api/assessments/" + assessment + "/package";
+  network.use(
+    http.get(
+      packageUrl,
+      () => new Response(new Uint8Array(bytes), { headers: { "content-type": "application/zip" } }),
+    ),
+  );
+  async function signed(path: string, data: object) {
+    const body = JSON.stringify(data);
+    return new Request("https://harbor.local/internal/qflow/" + path, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-harbor-qflow-signature": await signHmacSha256Hex(secret, body),
+      },
+      body,
+    });
+  }
+  const request = await signed("publish", {
+    publishId: publish,
+    qflowTenantId: tenant,
+    qflowAssessmentId: assessment,
+    packageUrl,
+    actorId: reader,
+    issuedAt: now,
+  });
+  const publishedResponse = await qflowPublish({
+    request,
+    url: new URL(request.url),
+    env: { ...getTestEnv(), QFLOW_HANDOFF_SECRET: secret, QFLOW_RUNNER_KEY: "runner-test-key" },
+  });
+  expect(publishedResponse.status).toBe(201);
+  const payload = await publishedResponse.json<QflowPublishResponse>();
+  const users = await Promise.all(
+    Array.from({ length: 6 }, (_, n) => createLearner("faculty-test-" + n, "Private Learner " + n)),
+  );
+  const { assignmentId, published } = await createExam(
+    users,
+    100,
+    "author-sharing",
+    payload.version,
+  );
+  const path = "/api/instructor/assignments/" + assignmentId + "/exam-review";
+  const read = async (fields: object = {}) =>
+    workerExports.default.fetch(
+      await signed("state", {
+        scope: "review-evidence-v1",
+        actorId: reader,
+        qflowTenantId: tenant,
+        assignment: assignmentId,
+        publish,
+        ...fields,
+      }),
+    );
+  expect((await read()).status).toBe(404);
+  const grant = async (grant: boolean) => postJson(path, { type: "share-author", reader, grant });
+  expect((await grant(true)).status).toBe(200);
+  expect(await (await read()).json()).toMatchObject({
+    schema: "qflow.review-evidence.v1",
+    snapshot: null,
+  });
+  expect((await read({ actorId: crypto.randomUUID() })).status).toBe(404);
+  expect((await read({ qflowTenantId: crypto.randomUUID() })).status).toBe(404);
+  expect((await read({ publish: "other" })).status).toBe(404);
+  const inventory = await db
+    .prepare(
+      "SELECT logical_id id,href FROM delivery_artifacts WHERE artifact_type='item' AND assessment_version_id=? ORDER BY rowid",
+    )
+    .bind(published.assessmentVersionId)
+    .all<{ id: string; href: string }>();
+  expect(inventory.results.length).toBe(100);
+  for (const [n, user] of users.entries()) {
+    const a = await createAssignedAttempt({
+      assignmentId,
+      assessmentVersionId: published.assessmentVersionId,
+      learnerId: user.id,
+      displayName: user.displayName,
+    });
+    const { resultId } = await seedScoredResult({
+      assignmentId,
+      attemptId: a.attemptId,
+      assessmentVersionId: published.assessmentVersionId,
+      responseSummary: "Private response",
+      score: 1,
+      maxScore: 1,
+    });
+    await db
+      .prepare("DELETE FROM attempt_result_items WHERE attempt_result_id=?")
+      .bind(resultId)
+      .run();
+    await db
+      .prepare(`INSERT INTO attempt_result_items(id,attempt_result_id,item_position,item_id,item_identifier,item_title,answered,response_summary_text,response_variables_json,score,max_score,outcome_variables_json,created_at)
+ SELECT ?||j.key,?,j.key,j.value,j.value,'Secret stem',1,'Private response','[]',CASE WHEN j.key=37 THEN ? ELSE 1 END,1,'[]',? FROM json_each(?) j`)
+      .bind(resultId, resultId, n % 2, now, JSON.stringify(inventory.results.map((x) => x.id)))
+      .run();
+  }
+  const send = async (command: object) => {
+    const res = await postJson(path, command);
+    expect(res.status, await res.clone().text()).toBe(200);
+  };
+  await send({ type: "criteria", criteria: { maxCorrectPercent: null, belowCorrelation: null } });
+  for (const [n, nextUse] of [
+    [12, "retain"],
+    [38, "revise"],
+    [72, "reteach"],
+    [90, "retire"],
+  ] as const)
+    await send({
+      type: "decision",
+      itemId: inventory.results[n - 1].id,
+      nextUse,
+      rationale: "Private rationale",
+    });
+  await send({ type: "finish" });
+  const body = await (await read()).text();
+  expect(body).not.toMatch(
+    /Private|Secret stem|rationale|responseSummary|learnerId|actorId|responseVariables/,
+  );
+  const result = JSON.parse(body);
+  expect(result.snapshot.items).toHaveLength(100);
+  expect(result.snapshot.items.filter((x: { decision: string | null }) => x.decision)).toHaveLength(
+    4,
+  );
+  expect(result.snapshot.items).toContainEqual(
+    expect.objectContaining({
+      decision: "revise",
+      href: inventory.results[37].href,
+      statistics: expect.objectContaining({
+        original: expect.objectContaining({ scored: 6, fullCredit: 3 }),
+      }),
+    }),
+  );
+  await db
+    .prepare("INSERT INTO competency_reporting_policy VALUES(?,7)")
+    .bind(SCORE_AMENDMENTS_TENANT_ID)
+    .run();
+  const withheld = await (
+    await read()
+  ).json<{ snapshot: { attempts: number | null; items: { statistics: unknown }[] } }>();
+  expect(withheld.snapshot.attempts).toBeNull();
+  expect(withheld.snapshot.items.every((i) => i.statistics === null)).toBe(true);
+  await send({ type: "flag", itemId: inventory.results[0].id, summary: "New issue" });
+  expect(await (await read()).json()).toMatchObject({ snapshot: null });
+  await grant(false);
+  expect((await read()).status).toBe(404);
+}, 60000);

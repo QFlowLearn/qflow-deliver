@@ -90,7 +90,8 @@ function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
   useEffect(() => {
     requestExamReview(assignmentId).then(setReview, (e) => setError(String(e)));
   }, [assignmentId]);
-  function update(command?: ExamReviewCommand) {
+  const [reader, setReader] = useState("");
+  function update(command?: Parameters<typeof requestExamReview>[1]) {
     setBusy(true);
     setStatus("");
     setError("");
@@ -104,6 +105,7 @@ function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
               decision: "Decision recorded",
               criteria: "Criteria updated",
               finish: "Review completed",
+              "share-author": "Author access updated",
             }[command.type],
           );
         setBusy(false);
@@ -151,6 +153,38 @@ function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
           )}
         </div>
       </section>
+      {review.authorReaders && (
+        <details class="exam-criteria">
+          <summary>Share results with Author ({review.authorReaders.length})</summary>
+          <p>
+            Share aggregate results and next-use decisions for this assignment. Private review notes
+            and learner responses stay in Deliver.
+          </p>
+          <label>
+            Faculty account ID from Author{" "}
+            <input value={reader} onInput={(e) => setReader(e.currentTarget.value)} />
+          </label>
+          <button
+            type="button"
+            disabled={busy || !reader.trim()}
+            onClick={() => update({ type: "share-author", reader: reader.trim(), grant: true })}
+          >
+            Grant access
+          </button>
+          {review.authorReaders.map((id) => (
+            <p key={id}>
+              {id}{" "}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => update({ type: "share-author", reader: id, grant: false })}
+              >
+                Revoke access
+              </button>
+            </p>
+          ))}
+        </details>
+      )}
       <details class="exam-criteria">
         <summary>
           Review criteria ·{" "}

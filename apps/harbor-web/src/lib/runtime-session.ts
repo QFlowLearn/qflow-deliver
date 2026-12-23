@@ -805,7 +805,10 @@ export async function createScoreAmendment(input: {
   );
 }
 
-export function requestExamReview(assignmentId: string, command?: ExamReviewCommand) {
+export function requestExamReview(
+  assignmentId: string,
+  command?: ExamReviewCommand | { type: "share-author"; reader: string; grant: boolean },
+) {
   const path = `/api/instructor/assignments/${encodeURIComponent(assignmentId)}/exam-review`;
   return command ? postJson<ExamReview>(path, command) : getJson<ExamReview>(path);
 }
