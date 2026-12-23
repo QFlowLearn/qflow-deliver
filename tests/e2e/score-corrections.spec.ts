@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import JSZip from "jszip";
-import { type APIRequestContext, expect, test } from "@playwright/test";
+import { type APIRequestContext, type Page, expect, test } from "@playwright/test";
 
 const workerOrigin = "http://127.0.0.1:8787";
 const fixtureRoot = path.resolve(process.cwd(), "tests/fixtures/qti/presidents-sampler-demo");
@@ -43,14 +43,8 @@ async function publishFixture(
   return response.json();
 }
 
-test("instructor previews, applies and reverses corrections to a submitted exam using the keyboard", async ({
-  page,
-  request,
-}, testInfo) => {
-  const published = await publishFixture(
-    request,
-    `corrections-${testInfo.parallelIndex}-${Date.now()}`,
-  );
+async function submittedExam(page: Page, request: APIRequestContext, parallelIndex: number) {
+  const published = await publishFixture(request, `corrections-${parallelIndex}-${Date.now()}`);
 
   test.setTimeout(90000);
   await page.goto("/");
@@ -109,6 +103,14 @@ test("instructor previews, applies and reverses corrections to a submitted exam 
   const score = student.getByTestId("latest-submitted-score");
   await expect(score).toHaveText("0 / 12", { timeout: 45000 });
   await page.getByTestId("nav-link-analytics").click();
+  return { student, score };
+}
+
+test("instructor previews, applies and reverses corrections to a submitted exam using the keyboard", async ({
+  page,
+  request,
+}, testInfo) => {
+  const { student, score } = await submittedExam(page, request, testInfo.parallelIndex);
   const open = page.getByRole("button", { name: "Adjust scoring" });
   await open.press("Enter");
   const dialog = page.getByRole("dialog");
@@ -119,12 +121,14 @@ test("instructor previews, applies and reverses corrections to a submitted exam 
   await expect(preview).toBeDisabled();
   await dialog.getByLabel("Reason").fill("Both readings are defensible");
   await preview.press("Enter");
+  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
   await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
   await dialog.getByText("Individual changes").click();
   await expect(dialog.getByRole("row", { name: /Morgan Lee/ })).toContainText("8.33");
   await dialog.getByRole("button", { name: "Edit decision" }).press("Enter");
   await expect(dialog.getByLabel("Reason")).toHaveValue("Both readings are defensible");
   await preview.press("Enter");
+  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
   await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
   await student.reload();
   await student.getByRole("button", { name: "View results" }).click();
@@ -137,6 +141,7 @@ test("instructor previews, applies and reverses corrections to a submitted exam 
   await dialog.getByLabel("Scoring decision").selectOption("reverse");
   await dialog.getByLabel("Reason").fill("Original key verified");
   await preview.press("Enter");
+  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
   await expect(dialog.getByRole("alert")).toContainText("lower 1 score");
   await dialog.getByRole("button", { name: "Confirm reversal" }).press("Enter");
   await expect(dialog.getByText("Correction reversed.")).toBeVisible();
@@ -148,12 +153,14 @@ test("instructor previews, applies and reverses corrections to a submitted exam 
   await dialog.getByLabel("Scoring decision").selectOption("award-full-credit");
   await dialog.getByLabel("Reason").fill("Missing illustration");
   await preview.press("Enter");
+  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
   await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
   await dialog.getByRole("button", { name: "Apply correction" }).press("Enter");
   await expect(dialog.getByText("Correction applied.")).toBeVisible();
   await dialog.getByLabel("Scoring decision").selectOption("exclude-from-score");
   await dialog.getByLabel("Reason").fill("Omit from the exam");
   await preview.press("Enter");
+  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
   await expect(dialog.getByText(/Possible points 12 → 11/)).toBeVisible();
   await dialog.getByRole("button", { name: "Apply correction" }).press("Enter");
   await expect(dialog.getByText("Correction applied.")).toBeVisible();
@@ -162,6 +169,7 @@ test("instructor previews, applies and reverses corrections to a submitted exam 
   await dialog.getByLabel("Answer choice").selectOption("C");
   await dialog.getByLabel("Reason").fill("Verified a keying error");
   await preview.press("Enter");
+  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
   await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
   await dialog.getByRole("button", { name: "Apply correction" }).press("Enter");
   await expect(dialog.getByText("Correction applied.")).toBeVisible();
@@ -170,4 +178,71 @@ test("instructor previews, applies and reverses corrections to a submitted exam 
   await expect(score).toHaveText("1 / 11");
   await page.keyboard.press("Escape");
   await expect(open).toBeFocused();
+});
+
+test("faculty review survives a cancelled preview, an applied correction and reopening", async ({
+  page,
+  request,
+}, info) => {
+  await submittedExam(page, request, info.parallelIndex);
+  const open = page.getByRole("button", { name: "Review exam" });
+  const review = page.getByRole("dialog", { name: "Exam review" });
+  const finish = review.getByRole("button", { name: "Finish review" });
+  await open.press("Enter");
+  await expect(review.getByText("12 open")).toBeVisible();
+  await expect(finish).toBeDisabled();
+  await review.getByText(/Review criteria/).press("Enter");
+  await review.getByLabel("Correct at or below").fill("");
+  await review.getByRole("button", { name: "Save criteria" }).press("Enter");
+  await expect(review.getByText("0 open")).toBeVisible();
+  await review.getByText(/Review criteria/).press("Enter");
+  await review.getByText("Add manual flag").press("Enter");
+  await review.getByLabel("Challenge summary").fill("Ambiguous wording");
+  await review.getByRole("button", { name: "Save flag" }).press("Enter");
+  await expect(review.getByText("1 open")).toBeVisible();
+  await review.getByRole("combobox", { name: "Reason" }).selectOption("manual");
+  await review.getByRole("combobox", { name: "State" }).selectOption("open");
+  await expect(review.getByText("1 of 12 questions")).toBeVisible();
+  const correction = page.getByRole("dialog", { name: "Adjust scoring" });
+  const adjust = review.getByRole("button", { name: "Adjust scoring" });
+  for (const apply of [false, true]) {
+    await adjust.press("Enter");
+    await correction.getByLabel("Scoring decision").selectOption("accept-additional-response");
+    await correction.getByLabel("Answer choice").selectOption("C");
+    await correction.getByLabel("Reason").fill("Second interpretation");
+    await correction.getByRole("button", { name: "Preview changes" }).press("Enter");
+    await expect(correction.locator('form > [tabindex="-1"]')).toBeFocused();
+    await expect(correction.getByText(/1 increased/)).toBeVisible();
+    if (apply) {
+      await correction.getByRole("button", { name: "Apply correction" }).press("Enter");
+      await expect(correction.getByText("Correction applied.")).toBeVisible();
+    }
+    const [refresh] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/exam-review") && response.request().method() === "GET",
+      ),
+      page.keyboard.press("Escape"),
+    ]);
+    expect(refresh.ok()).toBe(true);
+    await expect(correction).toBeHidden();
+    await expect(adjust).toBeFocused();
+    await expect(review.getByText("1 open")).toBeVisible();
+    await expect(finish).toBeDisabled();
+  }
+  await expect(review.getByText(/Active correction/)).toContainText("Second interpretation");
+  await expect(review.getByRole("row", { name: /Original 0 \/ 1/ })).toBeVisible();
+  await expect(review.getByRole("row", { name: /Current 1 \/ 1/ })).toBeVisible();
+  await review.getByLabel("Faculty rationale").fill("Two readings supported");
+  await review.getByLabel("Next use").selectOption("revise");
+  await review.getByRole("button", { name: "Record scoring decision" }).press("Enter");
+  await expect(review.getByText("0 of 12 questions")).toBeVisible();
+  await finish.press("Enter");
+  await expect(review.getByText("Review completed")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+  await open.press("Enter");
+  await expect(review.getByText(/Completed ·/)).toBeVisible();
+  await expect(review.getByText(/Two readings supported/)).toBeVisible();
+  await expect(review.getByText(/Ambiguous wording/)).toBeVisible();
 });

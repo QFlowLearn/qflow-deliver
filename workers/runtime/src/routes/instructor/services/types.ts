@@ -178,6 +178,8 @@ export interface AttemptResultRow {
 }
 
 export interface ReportingItemResultRow {
+  base_score: number | null;
+  base_max_score: number | null;
   attempt_result_id: string;
   attempt_id: string;
   result_total_score: number | null;

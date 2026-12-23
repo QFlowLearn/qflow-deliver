@@ -5,6 +5,7 @@ import { env, exports as workerExports } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import type {
   AssignmentHistoryResponse,
+  ExamReview,
   CreateScoreAmendmentResponse,
   DeactivateScoreAmendmentResponse,
   InstructorAssignmentReportingResponse,
@@ -1031,7 +1032,7 @@ async function examWithResponses() {
     });
     expect(response.status).toBe(200);
   }
-  return { db, url, scores, attempts, submit, apply, undo };
+  return { db, url, scores, attempts, submit, apply, undo, assignmentId };
 }
 
 describe("single-choice corrections against pinned responses", () => {
@@ -1301,6 +1302,140 @@ it("reconciles all 80 attempts in the 40-point exam example, including learners 
   expect(report.itemAnalysis.find((row) => row.itemId === "item-2")?.amendedCount).toBe(0);
   const csv = await (await getJson(reporting + "?format=csv&type=items")).text();
   const [header, ...rows] = csv.trim().split(/\r?\n/);
-  const item = rows.find((row) => row.startsWith("item-1,"))?.split(",");
-  expect(item?.[header.split(",").indexOf("full_credit_count")]).toBe("68");
+  const item = rows.find((row) => row.startsWith("item-1,"))?.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/);
+  const value = (name: string) => item?.[header.split(",").indexOf(name)];
+  expect(value("full_credit_count")).toBe("68");
+  // Equal original totals hide a perfect inverse relationship with the other 39 items.
+  // After the change, the 2x2 counts for credit vs remaining score (29, 30) are
+  // (36, 32) for correct and (0, 12) for incorrect.
+  expect(value("original_comparison_count")).toBe("80");
+  expect(value("current_comparison_count")).toBe("80");
+  expect(Number(value("original_point_biserial"))).toBeCloseTo(-1, 12);
+  expect(Number(value("current_point_biserial"))).toBeCloseTo(-0.37998029782867415, 12);
+  const review = await (
+    await getJson("/api/instructor/assignments/" + assignmentId + "/exam-review")
+  ).json<ExamReview>();
+  expect(review.attemptCount).toBe(80);
+  expect(review.items.find((i) => i.analysis.itemId === "item-1")).toMatchObject({
+    state: "open",
+    reasons: ["correlation", "adjustment"],
+    analysis: {
+      original: { fullCredit: 36, pointBiserial: expect.closeTo(-1, 12) },
+      current: { fullCredit: 68, pointBiserial: expect.closeTo(-0.37998029782867415, 12) },
+    },
+  });
 }, 30000);
+
+describe("faculty exam review with real score revisions", () => {
+  const keep = {
+    type: "decision",
+    itemId: "item-1",
+    rationale: "Verified denominator",
+    nextUse: "reteach",
+  };
+  const disable = {
+    type: "criteria",
+    criteria: { maxCorrectPercent: null, belowCorrelation: null },
+  };
+  const flag = { type: "flag", itemId: "item-1", summary: "Private challenge about denominator" };
+  const finish = { type: "finish" };
+  async function reviewExam() {
+    const exam = await examWithResponses();
+    const base = "/api/instructor/assignments/" + exam.assignmentId;
+    const path = base + "/exam-review";
+    async function review(body?: object) {
+      const response = body ? await postJson(path, body) : await getJson(path);
+      expect(response.status, await response.clone().text()).toBe(200);
+      return response.json<ExamReview>();
+    }
+    return { ...exam, path, base, review };
+  }
+  it("groups triggers, persists decisions under the staff identity and keeps notes out of ordinary reports", async () => {
+    const { db, base, review, path, scores } = await reviewExam();
+    const initial = await review();
+    expect(initial.attemptCount).toBe(4);
+    expect(initial.items[0].analysis.original).toMatchObject({
+      scored: 4,
+      fullCredit: 1,
+      correctFraction: 0.25,
+      unavailable: "No variation in remaining scores",
+    });
+    expect(initial.items[0].analysis.responseDistribution).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ responseSummary: "(skipped)", responseCount: 1 }),
+      ]),
+    );
+    const flagged = await review({ ...flag, actor: { actorId: "forged" } });
+    expect(flagged.items).toHaveLength(2);
+    expect(flagged.items[0].reasons).toEqual(["difficulty", "manual"]);
+    expect(flagged.items[0].history[0].actor.actorId).toBe("local-demo-staff");
+    expect((await postJson(path, finish)).status).toBe(409);
+    const before = await scores();
+    await review(keep);
+    const reloaded = await review();
+    expect(reloaded.items[0].state).toBe("reviewed");
+    expect(reloaded.items[0].history[1]).toMatchObject({
+      command: keep,
+      createdAt: expect.any(String),
+      amendmentId: null,
+    });
+    expect(reloaded.items[1].state).toBe("open");
+    await review({ ...keep, itemId: "item-2" });
+    expect((await review(finish)).completed?.actor.actorId).toBe("local-demo-staff");
+    expect(await scores()).toEqual(before);
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM result_score_revisions").first("n")).toBe(0);
+    const report = await getJson(base + "/reporting");
+    expect(report.status).toBe(200);
+    expect(await report.text()).not.toContain(flag.summary);
+    const reopened = await review({ ...flag, summary: "Another faculty concern" });
+    expect(reopened.items[0].state).toBe("open");
+    expect(reopened.items[0].reasons).toEqual(["difficulty", "manual"]);
+    expect(reopened.completed).toBeNull();
+  });
+  it("allows a clean review, links a correction only after confirmation and reopens on reversal", async () => {
+    const { review, url, apply, undo, path } = await reviewExam();
+    await review(disable);
+    expect((await review(finish)).completed).toBeTruthy();
+    expect((await review(flag)).items[0].reasons).toEqual(["manual"]);
+    expect((await postJson(url + "/preview", addChoice)).status).toBe(200);
+    expect((await review()).items[0].state).toBe("open");
+    const { amendment } = await apply(addChoice);
+    const changed = await review();
+    expect(changed.items[0]).toMatchObject({
+      state: "open",
+      reasons: ["manual", "adjustment"],
+      analysis: { original: { fullCredit: 1 }, current: { fullCredit: 2 } },
+    });
+    expect((await postJson(path, finish)).status).toBe(409);
+    const recorded = await review({ ...keep, nextUse: "revise" });
+    expect(recorded.items[0].history.at(-1)).toMatchObject({
+      amendmentId: amendment.id,
+      revisionCount: 4,
+    });
+    await review(finish);
+    await undo(amendment.id);
+    const reversed = await review();
+    expect(reversed.completed).toBeNull();
+    expect(reversed.items[0]).toMatchObject({
+      state: "open",
+      revisionCount: 8,
+      activeCorrection: null,
+      analysis: { original: { fullCredit: 1 }, current: { fullCredit: 1 } },
+    });
+    expect(reversed.items[0].history.at(-1)?.amendmentId).toBe(amendment.id);
+  });
+  it("rejects invalid settings and unknown questions without recording partial decisions", async () => {
+    const { path, review } = await reviewExam();
+    for (const body of [
+      { ...keep, rationale: " " },
+      { ...keep, nextUse: "publish" },
+      { ...flag, summary: "" },
+      { type: "criteria", criteria: { maxCorrectPercent: 101, belowCorrelation: 0 } },
+      { type: "criteria", criteria: { maxCorrectPercent: 40, belowCorrelation: -2 } },
+    ]) {
+      expect((await postJson(path, body)).status).toBe(400);
+    }
+    expect((await postJson(path, { ...flag, itemId: "unknown" })).status).toBe(404);
+    expect((await review()).history).toEqual([]);
+  });
+});

@@ -11,7 +11,7 @@ import { INSTRUCTOR_EVIDENCE_SUMMARY_PROJECTIONS } from "@harbor/attempt-protoco
 import { LaunchRequestError } from "../launch/create-preview-attempt";
 import { buildCsv, formatCsvNumber } from "./csv";
 
-export const REPORT_DATA_DICTIONARY_VERSION = "2026-07-21";
+export const REPORT_DATA_DICTIONARY_VERSION = "2026-12-22";
 
 export const ROSTER_CSV_HEADERS = [
   "learner_id",
@@ -50,6 +50,12 @@ export const ITEM_ANALYSIS_CSV_HEADERS = [
   "time_on_item_sample_count",
   "changed_answer_count",
   "average_response_change_count",
+  "original_point_biserial",
+  "original_comparison_count",
+  "original_correlation_unavailable",
+  "current_point_biserial",
+  "current_comparison_count",
+  "current_correlation_unavailable",
 ] as const;
 
 export const STANDARDS_MASTERY_CSV_HEADERS = [
@@ -416,6 +422,12 @@ export function buildAssignmentItemAnalysisCsv(
       String(row.timeOnItemSampleCount),
       String(row.changedAnswerCount),
       formatCsvNumber(row.averageResponseChangeCount),
+      row.original.pointBiserial,
+      String(row.original.sampleSize ?? ""),
+      String(row.original.unavailable ?? ""),
+      row.current.pointBiserial,
+      String(row.current.sampleSize ?? ""),
+      String(row.current.unavailable ?? ""),
     ]),
   ]);
 }
@@ -696,6 +708,7 @@ function inferFieldType(columnName: string): ReportDataDictionaryRow["fieldType"
     columnName === "revision_number" ||
     columnName === "sequence_number" ||
     columnName === "item_position" ||
+    columnName.endsWith("_point_biserial") ||
     columnName === "p_value" ||
     columnName === "discrimination_index"
   ) {
@@ -769,6 +782,18 @@ function defineColumn(columnName: string): string {
     item_identifier: "Original item identifier when imported from package metadata.",
     item_title: "Item title from imported package or result metadata.",
     item_position: "Item position in the delivered assessment manifest.",
+    original_point_biserial:
+      "Original scoring. Unrounded corrected item–total correlation of binary credit with remaining scored points on the same form.",
+    original_comparison_count:
+      "Original scoring. Complete comparable attempts. Scored omissions count at assigned credit. Missing scores exclude an attempt.",
+    original_correlation_unavailable:
+      "Original scoring. Reason the corrected item–total correlation cannot be calculated.",
+    current_point_biserial:
+      "Current scoring. Unrounded corrected item–total correlation of binary credit with remaining scored points on the same form.",
+    current_comparison_count:
+      "Current scoring. Complete comparable attempts. Scored omissions count at assigned credit. Missing scores exclude an attempt.",
+    current_correlation_unavailable:
+      "Current scoring. Reason the corrected item–total correlation cannot be calculated.",
     p_value: "Average item score fraction across scored attempts, from 0 to 1.",
     discrimination_index: "Upper-minus-lower group item performance based on total score bands.",
     response_distribution:

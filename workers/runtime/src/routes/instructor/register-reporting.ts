@@ -1,3 +1,4 @@
+import { handleExamReview } from "./handlers/exam-review";
 import type { Hono } from "hono";
 import type { InstructorRouteEnv } from "./middleware";
 import {
@@ -31,6 +32,8 @@ export function registerReportingRoutes(instructor: Hono<InstructorRouteEnv>): v
     "/assignments/:assignmentId/learners/:learnerId/report-exports/bundle",
     handleInstructorLearnerReportBundle,
   );
+  instructor.get("/assignments/:assignmentId/exam-review", handleExamReview);
+  instructor.post("/assignments/:assignmentId/exam-review", handleExamReview);
   instructor.get("/assignments/:assignmentId/reporting", handleInstructorAssignmentReporting);
   instructor.get(
     "/assignments/:assignmentId/learners/:learnerId/report",

@@ -1,3 +1,4 @@
+import { itemStatistics } from "./item-statistics";
 import {
   type InstructorAssignmentDistractorSignal,
   type InstructorAssignmentReportingItemRow,
@@ -113,7 +114,7 @@ function buildAssignmentReportingSummary(
   };
 }
 
-async function readAssignmentItemAnalysis(
+export async function readAssignmentItemAnalysis(
   db: D1Database,
   attemptResultIds: string[],
 ): Promise<InstructorAssignmentReportingItemRow[]> {
@@ -135,18 +136,21 @@ async function readAssignmentItemAnalysis(
               result_items.response_summary_text,
               result_items.score,
               result_items.max_score,
+              result_items.base_score, result_items.base_max_score,
               result_items.score_amended
          FROM attempt_result_items result_items
          INNER JOIN attempt_results results
            ON results.id = result_items.attempt_result_id
-        WHERE result_items.attempt_result_id IN (${attemptResultIds.map(() => "?").join(", ")})
+        WHERE result_items.attempt_result_id IN (SELECT value FROM json_each(?))
         ORDER BY result_items.item_position ASC,
                  result_items.created_at ASC,
                  result_items.item_id ASC`,
     )
-    .bind(...attemptResultIds)
+    .bind(JSON.stringify(attemptResultIds))
     .all<ReportingItemResultRow>();
 
+  const original = itemStatistics(rows.results, "original");
+  const currentStats = itemStatistics(rows.results, "current");
   const attemptIds = [...new Set(rows.results.map((row) => row.attempt_id).filter(Boolean))];
   const evidenceByItem = await readAssignmentItemEvidenceMetrics(db, attemptIds);
   const aggregateByItem = new Map<
@@ -267,7 +271,12 @@ async function readAssignmentItemAnalysis(
   return [...aggregateByItem.values()]
     .map((row) => {
       const evidence = evidenceByItem.get(row.itemId);
+      const before = original.get(row.itemId),
+        after = currentStats.get(row.itemId);
+      if (!before || !after) throw new Error("Missing item statistics");
       return {
+        original: before,
+        current: after,
         itemId: row.itemId,
         itemIdentifier: row.itemIdentifier,
         itemTitle: row.itemTitle,
@@ -337,7 +346,7 @@ async function readAssignmentItemEvidenceMetrics(
               client_timestamp,
               server_timestamp
          FROM attempt_evidence_events
-        WHERE attempt_id IN (${uniqueAttemptIds.map(() => "?").join(", ")})
+        WHERE attempt_id IN (SELECT value FROM json_each(?))
           AND item_id IS NOT NULL
           AND evidence_kind IN (?, ?, ?)
         ORDER BY attempt_id ASC,
@@ -346,7 +355,7 @@ async function readAssignmentItemEvidenceMetrics(
                  created_at ASC,
                  id ASC`,
     )
-    .bind(...uniqueAttemptIds, "item-presentation", "response", "item-lifecycle")
+    .bind(JSON.stringify(uniqueAttemptIds), "item-presentation", "response", "item-lifecycle")
     .all<ReportingItemEvidenceRow>();
 
   const byAttemptItem = new Map<

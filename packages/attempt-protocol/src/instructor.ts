@@ -216,6 +216,8 @@ export interface InstructorAssignmentReportingRosterRow {
 }
 
 export interface InstructorAssignmentReportingItemRow {
+  original: ExamItemStatistics;
+  current: ExamItemStatistics;
   itemId: string;
   itemIdentifier: string | null;
   itemTitle: string | null;
@@ -918,4 +920,61 @@ export interface InstructorLmsNrpsScheduleRequest {
 
 export interface InstructorLmsNrpsScheduleResponse {
   schedule: InstructorLmsNrpsSyncSchedule;
+}
+
+export interface ExamItemStatistics {
+  scored: number;
+  fullCredit: number;
+  correctFraction: number | null;
+  pointBiserial: number | null;
+  sampleSize: number;
+  unavailable: string | null;
+}
+
+export interface ExamReviewCriteria {
+  maxCorrectPercent: number | null;
+  belowCorrelation: number | null;
+}
+
+export const NEXT_USE_ACTIONS = ["retain", "reteach", "revise", "retire"] as const;
+export type ExamReviewCommand =
+  | { type: "criteria"; criteria: ExamReviewCriteria }
+  | { type: "flag"; itemId: string; summary: string }
+  | {
+      type: "decision";
+      itemId: string;
+      rationale: string;
+      nextUse: (typeof NEXT_USE_ACTIONS)[number];
+    }
+  | { type: "finish" };
+
+export interface ExamReviewEvent {
+  id: number;
+  actor: AssignmentActorSnapshot;
+  createdAt: string;
+  command: ExamReviewCommand;
+  attemptCount: number;
+  revisionCount: number;
+  amendmentId: string | null;
+}
+
+export type ExamReviewReason = "difficulty" | "correlation" | "manual" | "adjustment";
+export interface ExamReviewItem {
+  analysis: InstructorAssignmentReportingItemRow;
+  reasons: ExamReviewReason[];
+  state: "open" | "reviewed" | "unflagged";
+  history: ExamReviewEvent[];
+  revisionCount: number;
+  activeCorrection: ScoreAmendmentRecord | null;
+}
+
+export interface ExamReview {
+  assignmentId: string;
+  versionId: string;
+  attemptCount: number;
+  revisionCount: number;
+  criteria: ExamReviewCriteria;
+  items: ExamReviewItem[];
+  completed: ExamReviewEvent | null;
+  history: ExamReviewEvent[];
 }

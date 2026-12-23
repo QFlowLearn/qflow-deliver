@@ -1,3 +1,4 @@
+import type { ExamReview, ExamReviewCommand } from "@harbor/attempt-protocol";
 import { parseAnswerFeedbackResponse, type AnswerFeedbackResponse } from "@harbor/content-model";
 import {
   parseAssignmentStaffCapabilities,
@@ -802,6 +803,11 @@ export async function createScoreAmendment(input: {
     `/api/instructor/assignments/${encodeURIComponent(input.assignmentId)}/score-amendments`,
     input.request,
   );
+}
+
+export function requestExamReview(assignmentId: string, command?: ExamReviewCommand) {
+  const path = `/api/instructor/assignments/${encodeURIComponent(assignmentId)}/exam-review`;
+  return command ? postJson<ExamReview>(path, command) : getJson<ExamReview>(path);
 }
 
 export function loadScoreOptions(assignmentId: string, itemId: string) {

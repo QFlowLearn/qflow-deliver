@@ -2,7 +2,15 @@ export type CsvCell = string | number | boolean | null | undefined;
 
 export function buildCsv(rows: CsvCell[][]): string {
   return rows
-    .map((row) => row.map((cell) => escapeCsvCell(formatCsvCell(cell))).join(","))
+    .map((row) =>
+      row
+        .map((cell) =>
+          typeof cell === "number" && Number.isFinite(cell)
+            ? String(cell)
+            : escapeCsvCell(formatCsvCell(cell)),
+        )
+        .join(","),
+    )
     .join("\n");
 }
 

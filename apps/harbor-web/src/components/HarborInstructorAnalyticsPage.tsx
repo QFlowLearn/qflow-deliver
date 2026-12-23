@@ -1,3 +1,4 @@
+import { ExamReviewButton } from "./ExamReview";
 import { ScoreCorrections } from "./ScoreCorrections";
 import { computed, onMounted, ref, useSetup, watch } from "@/lib/preact-reactivity";
 import type { HarborPage } from "@/App";
@@ -349,6 +350,12 @@ export default function HarborInstructorAnalyticsPage(props: {
         </div>
 
         <div class="analytics-actions">
+          {selectedInstructorAssignmentId.value && (
+            <ExamReviewButton
+              key={selectedInstructorAssignmentId.value}
+              assignmentId={selectedInstructorAssignmentId.value}
+            />
+          )}
           <button
             class="secondary-action"
             type="button"

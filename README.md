@@ -62,6 +62,14 @@ Each decision replaces the active rule for that question. **Reverse correction**
 
 Supported questions use one-point single-choice QTI match-correct scoring with a recorded response identifier on an additive exam. Deliver blocks corrections when it cannot verify the key, response evidence or scoring basis, including adaptive tests and custom pass rules.
 
+### Review an exam
+
+Open **Review exam** in assignment analytics to review scored attempts, including retakes. The default criteria flag items with 40% or fewer correct answers or a negative corrected point-biserial. Change the thresholds for the assignment or clear either field to disable that check. Staff can also flag any question manually.
+
+The corrected point-biserial compares binary one-point credit with the remaining points on the same exam form. The item CSV includes original and current values, sample sizes and reasons a statistic is unavailable. Automatic flags use the original scores.
+
+Record a rationale and a next-use decision for each open item. Use **Adjust scoring** for grade changes. Applying or reversing a correction requires a fresh review decision. Finish when no open items remain. Faculty notes stay in the staff review history.
+
 ## Architecture
 
 | Component            | Responsibility                                                                                                               |

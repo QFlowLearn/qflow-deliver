@@ -871,6 +871,22 @@ describe("instructor roster and results views", () => {
         averagePercent: 75,
         pValue: 0.75,
         discriminationIndex: 0.5,
+        original: {
+          correctFraction: null,
+          fullCredit: 1,
+          pointBiserial: null,
+          sampleSize: 0,
+          scored: 2,
+          unavailable: "Requires binary, one-point scoring",
+        },
+        current: {
+          correctFraction: null,
+          fullCredit: 1,
+          pointBiserial: null,
+          sampleSize: 0,
+          scored: 2,
+          unavailable: "Requires binary, one-point scoring",
+        },
         responseDistribution: [
           {
             responseSummary: "A",
@@ -1202,6 +1218,7 @@ describe("instructor roster and results views", () => {
       "items/translations/photosynthesis-es.txt",
     );
 
+    expect(buildCsv([[-0.25, "-0.25", "-1+1"]])).toBe("-0.25,'-0.25,'-1+1");
     expect(buildCsv([["display_name"], ["=2+2"]])).toContain("'=2+2");
   });
 });

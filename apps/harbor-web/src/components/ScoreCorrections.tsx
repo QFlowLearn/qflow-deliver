@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useId, useEffect, useRef, useState } from "preact/hooks";
 import type {
   InstructorAssignmentReportingItemRow,
   ScoreAmendmentAction,
@@ -15,19 +15,24 @@ const actions: Record<ScoreAmendmentAction, string> = {
   "award-full-credit": "Give everyone full credit",
   "exclude-from-score": "Exclude from score",
 };
-function describe(row: Pick<ScoreAmendmentRecord, "action" | "responseMatchText">) {
+export function describeCorrection(
+  row: Pick<ScoreAmendmentRecord, "action" | "responseMatchText">,
+) {
   return actions[row.action] + (row.responseMatchText ? " · " + row.responseMatchText : "");
 }
 
 export function ScoreCorrections({
   assignmentId,
   items,
+  onClose,
 }: {
+  onClose?: () => void;
   assignmentId: string;
   items: InstructorAssignmentReportingItemRow[];
 }) {
   const runtime = useHarborRuntime();
   const [itemId, setItemId] = useState("");
+  const titleId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   return (
@@ -47,15 +52,16 @@ export function ScoreCorrections({
       )}
       <dialog
         class="score-dialog"
-        aria-labelledby="score-title"
+        aria-labelledby={titleId}
         ref={dialog}
         onClose={() => {
           setItemId("");
           trigger.current?.focus();
+          onClose?.();
         }}
       >
         <header>
-          <h2 id="score-title">Adjust scoring</h2>
+          <h2 id={titleId}>Adjust scoring</h2>
           <button type="button" class="secondary-action" onClick={() => dialog.current?.close()}>
             Close
           </button>
@@ -94,7 +100,7 @@ function CorrectionForm({
     loadScoreOptions(assignmentId, itemId).then(setData, (err) => setError(String(err)));
   }, [assignmentId, itemId]);
   const selectedItem = items.find((item) => item.itemId === itemId);
-  const restoreLabel = prior ? describe(prior) : "Original key";
+  const restoreLabel = prior ? describeCorrection(prior) : "Original key";
   const feedback = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (preview || message || error) feedback.current?.focus();
@@ -158,7 +164,8 @@ function CorrectionForm({
           <select value={itemId} disabled={busy} onChange={(e) => setItemId(e.currentTarget.value)}>
             {items.map((item, index) => (
               <option value={item.itemId} key={item.itemId}>
-                {index + 1}. {item.itemTitle || item.itemIdentifier || item.itemId}
+                {items.length > 1 ? index + 1 + ". " : ""}
+                {item.itemTitle || item.itemIdentifier || item.itemId}
               </option>
             ))}
           </select>
@@ -193,13 +200,13 @@ function CorrectionForm({
             </table>
           )}
           <div>
-            Current rule · <strong>{active ? describe(active) : "Original key"}</strong>
+            Current rule · <strong>{active ? describeCorrection(active) : "Original key"}</strong>
           </div>
           {preview ? (
             <>
               <div>
                 Proposed rule ·{" "}
-                <strong>{action === "reverse" ? restoreLabel : describe(preview)}</strong>
+                <strong>{action === "reverse" ? restoreLabel : describeCorrection(preview)}</strong>
                 {needsChoice && <div>{data.choices.find((c) => c.id === choice)?.label}</div>}
               </div>
               <div>Reason · {reason}</div>
@@ -296,7 +303,7 @@ function CorrectionForm({
           {history.map((row) => (
             <p key={row.id}>
               <strong>
-                {describe(row)} · {row.status}
+                {describeCorrection(row)} · {row.status}
               </strong>
               <br />
               {row.createdBy.displayName || row.createdBy.actorId} ·{" "}
