@@ -1,3 +1,4 @@
+import { readScoreAmendmentOptions } from "../../../results/score-amendment-options";
 import {
   buildScoreAmendmentEvidenceCsv,
   createScoreAmendment,
@@ -162,12 +163,30 @@ export async function handleInstructorScoreAmendmentExport(
   });
 }
 
+export async function handleInstructorScoreAmendmentOptions(
+  c: InstructorContext,
+): Promise<Response> {
+  return withAssignment(c, async (scope, assignmentId) => {
+    c.header("Cache-Control", "private, no-store");
+    return c.json(
+      await readScoreAmendmentOptions(
+        scope.db,
+        scope.env.CONTENT_BUCKET,
+        assignmentId,
+        c.req.query("itemId") ?? "",
+      ),
+    );
+  });
+}
+
 export async function handleInstructorScoreAmendmentPreview(
   c: InstructorContext,
 ): Promise<Response> {
   return withAssignment(c, async (scope, assignmentId) =>
     c.json(
       await previewScoreAmendment({
+        env: scope.env,
+        reverseId: c.req.query("reverseId"),
         db: scope.db,
         assignmentId,
         request: await readCreateScoreAmendmentRequest(c.req.raw),

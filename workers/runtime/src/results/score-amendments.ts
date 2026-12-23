@@ -1,3 +1,6 @@
+import type { Env } from "../env";
+import { publishLtiOutcomeForAttemptResult } from "../lti/outcomes";
+import { readScoreAmendmentOptions, selectedChoice } from "./score-amendment-options";
 import {
   SCORE_AMENDMENT_ACTIONS,
   type AssignmentActorSnapshot,
@@ -14,10 +17,7 @@ import {
   type ScoreRevisionSnapshot,
 } from "@harbor/attempt-protocol";
 import { LaunchRequestError } from "../launch/create-preview-attempt";
-import {
-  requeueCompletedResultExportsForAttemptResult,
-  type ResultExportProducerEnv,
-} from "../queues/result-export";
+import { requeueCompletedResultExportsForAttemptResult } from "../queues/result-export";
 import { buildCsv, formatCsvNumber } from "../reports/csv";
 import { SCORE_AMENDMENT_EVIDENCE_CSV_HEADERS } from "../reports/instructor-report-exports";
 
@@ -51,6 +51,10 @@ interface ScoreAmendmentRow {
 }
 
 interface AttemptResultRow {
+  learner_name: string | null;
+  result_finalization_id: string;
+  passed: number | null;
+  lti_launch: number;
   id: string;
   attempt_id: string;
   assignment_id: string | null;
@@ -60,6 +64,7 @@ interface AttemptResultRow {
 }
 
 interface AttemptResultItemRow {
+  response_variables_json: string;
   id: string;
   item_id: string;
   answered: number;
@@ -85,14 +90,12 @@ interface AppliedItemProjection {
   nextAmendmentIds: string[];
 }
 
-interface ProjectedItemProjection {
-  item: AttemptResultItemRow;
-  score: number | null;
-  maxScore: number | null;
+interface PlannedCorrection {
+  result: AttemptResultRow;
+  projection: ScoreAmendmentResultProjection;
 }
 
 interface ScoreAmendmentResultProjection {
-  projectedItems: ProjectedItemProjection[];
   appliedItems: AppliedItemProjection[];
   amendedTotalScore: number | null;
   amendedMaxScore: number | null;
@@ -196,59 +199,115 @@ export async function readScoreAmendments(input: {
   };
 }
 
-export async function previewScoreAmendment(input: {
+interface CorrectionInput {
+  env: Env;
   db: D1Database;
   assignmentId: string;
   request: CreateScoreAmendmentRequest;
-}): Promise<ScoreAmendmentPreviewResponse> {
+  reverseId?: string;
+}
+
+// Plan the whole cohort before any write. Apply persists the verified projections directly.
+async function planCorrection(input: CorrectionInput) {
   const assignment = await requireAssignment(input.db, input.assignmentId);
   const request = normalizeCreateScoreAmendmentRequest(input.request);
+  const amendmentId = createId("samend");
   const activeAmendments = await readActiveScoreAmendmentRows(input.db, input.assignmentId);
   const supersededAmendmentIds = activeAmendments
     .filter((amendment) => amendment.item_id === request.itemId)
     .map((amendment) => amendment.id);
-  const prospectiveAmendments = buildProspectiveActiveScoreAmendments({
-    activeAmendments,
-    assignment,
-    assignmentId: input.assignmentId,
-    request,
-  });
+  const revertAmendment = activeAmendments.find(
+    (row) => row.id === input.reverseId && row.item_id === request.itemId,
+  );
+  if (input.reverseId && !revertAmendment)
+    throw new LaunchRequestError(409, "Only the active correction can be reversed.");
+  const options = await readScoreAmendmentOptions(
+    input.db,
+    input.env.CONTENT_BUCKET,
+    input.assignmentId,
+    request.itemId,
+  );
+  let prospectiveAmendments: ScoreAmendmentRow[];
+  if (revertAmendment) {
+    const prior = await input.db
+      .prepare("SELECT id FROM score_amendments WHERE superseded_by_id=? AND status='superseded'")
+      .bind(revertAmendment.id)
+      .first<{ id: string }>();
+    const restored = prior ? await readScoreAmendmentPolicyRow(input.db, prior.id) : null;
+    prospectiveAmendments = activeAmendments.filter((row) => row.id !== revertAmendment.id);
+    if (restored) prospectiveAmendments.push(restored);
+  } else {
+    prospectiveAmendments = buildProspectiveActiveScoreAmendments({
+      amendmentId,
+      activeAmendments,
+      assignment,
+      assignmentId: input.assignmentId,
+      request,
+    });
+  }
+  const rule = prospectiveAmendments.find((row) => row.item_id === request.itemId);
+  if (
+    rule &&
+    (rule.action === "set-correct-response" || rule.action === "accept-additional-response") &&
+    (!options.choices.some((c) => c.id === rule.response_match_text) ||
+      rule.response_match_text === options.originalKey)
+  )
+    throw new LaunchRequestError(400, "Select a different choice from the delivered question.");
   const rows = await readCompletedAttemptResultsForAssignment(input.db, input.assignmentId);
-  const attempts: ScoreAmendmentPreviewResponse["attempts"] = [];
+  const plans: PlannedCorrection[] = [];
 
   for (const result of rows) {
     const projection = await projectScoreAmendmentsToResult({
       db: input.db,
       result,
       amendments: prospectiveAmendments,
+      revertAmendment,
     });
     if (projection.appliedItems.length === 0) {
       continue;
     }
 
-    attempts.push({
-      attemptResultId: result.id,
-      attemptId: result.attempt_id,
-      currentTotalScore: result.total_score,
-      currentMaxScore: result.max_score,
-      amendedTotalScore: projection.amendedTotalScore,
-      amendedMaxScore: projection.amendedMaxScore,
-      applications: projection.appliedItems.map((applied) => ({
-        itemId: applied.item.item_id,
-        responseSummary: applied.item.response_summary_text,
-        responseEvidenceEventId: applied.responseEvidence?.id ?? null,
-        responseEvidenceSequenceNumber: applied.responseEvidence?.sequence_number ?? null,
-        responseEvidenceServerTimestamp: applied.responseEvidence?.server_timestamp ?? null,
-        baseScore: applied.baseScore,
-        baseMaxScore: applied.baseMaxScore,
-        currentScore: applied.item.score,
-        currentMaxScore: applied.item.max_score,
-        amendedScore: applied.amendedScore,
-        amendedMaxScore: applied.amendedMaxScore,
-      })),
-    });
+    plans.push({ result, projection });
   }
+  if (!plans.length)
+    throw new LaunchRequestError(409, "No attempt scores can be adjusted for this question.");
+  return {
+    plans,
+    assignment,
+    request,
+    amendmentId,
+    supersededAmendmentIds,
+    totalScoredAttemptCount: rows.length,
+  };
+}
 
+export async function previewScoreAmendment(
+  input: CorrectionInput,
+): Promise<ScoreAmendmentPreviewResponse> {
+  const { plans, request, supersededAmendmentIds, totalScoredAttemptCount } =
+    await planCorrection(input);
+  const attempts = plans.map(({ result, projection }) => ({
+    learnerName: result.learner_name,
+    attemptResultId: result.id,
+    attemptId: result.attempt_id,
+    currentTotalScore: result.total_score,
+    currentMaxScore: result.max_score,
+    amendedTotalScore: projection.amendedTotalScore,
+    amendedMaxScore: projection.amendedMaxScore,
+    applications: projection.appliedItems.map((applied) => ({
+      itemId: applied.item.item_id,
+      responseSummary: applied.item.response_summary_text,
+      responseEvidenceEventId: applied.responseEvidence?.id ?? null,
+      responseEvidenceSequenceNumber: applied.responseEvidence?.sequence_number ?? null,
+      responseEvidenceServerTimestamp: applied.responseEvidence?.server_timestamp ?? null,
+      baseScore: applied.baseScore,
+      baseMaxScore: applied.baseMaxScore,
+      currentScore: applied.item.score,
+      currentMaxScore: applied.item.max_score,
+      amendedScore: applied.amendedScore,
+      amendedMaxScore: applied.amendedMaxScore,
+    })),
+  }));
   return {
     assignmentId: input.assignmentId,
     generatedAt: new Date().toISOString(),
@@ -256,7 +315,7 @@ export async function previewScoreAmendment(input: {
     action: request.action,
     responseMatchText: request.responseMatchText,
     reason: request.reason,
-    totalScoredAttemptCount: rows.length,
+    totalScoredAttemptCount,
     affectedAttemptCount: attempts.length,
     affectedApplicationCount: attempts.reduce(
       (count, attempt) => count + attempt.applications.length,
@@ -269,21 +328,14 @@ export async function previewScoreAmendment(input: {
 
 export async function createScoreAmendment(input: {
   db: D1Database;
-  env?: ResultExportProducerEnv;
+  env: Env;
   assignmentId: string;
   request: CreateScoreAmendmentRequest;
 }): Promise<CreateScoreAmendmentResponse> {
-  const assignment = await requireAssignment(input.db, input.assignmentId);
-  const request = normalizeCreateScoreAmendmentRequest(input.request);
+  const { assignment, request, plans, amendmentId } = await planCorrection(input);
   const now = new Date().toISOString();
-  const amendmentId = createId("samend");
 
   await input.db.batch([
-    input.db
-      .prepare(
-        "UPDATE score_amendments SET status = ?, superseded_by_id = ?, superseded_at = ?, updated_at = ? WHERE assignment_id = ? AND item_id = ? AND status = ?",
-      )
-      .bind("superseded", amendmentId, now, now, input.assignmentId, request.itemId, "active"),
     input.db
       .prepare(
         "INSERT INTO score_amendments (id, assignment_id, assessment_version_id, item_id, action, response_match_text, reason, status, created_by_role, created_by_id, created_by_display_name, superseded_by_id, superseded_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -305,12 +357,26 @@ export async function createScoreAmendment(input: {
         now,
         now,
       ),
+    input.db
+      .prepare(
+        "UPDATE score_amendments SET status = ?, superseded_by_id = ?, superseded_at = ?, updated_at = ? WHERE assignment_id = ? AND item_id = ? AND status = ? AND id <> ?",
+      )
+      .bind(
+        "superseded",
+        amendmentId,
+        now,
+        now,
+        input.assignmentId,
+        request.itemId,
+        "active",
+        amendmentId,
+      ),
   ]);
 
-  const applyResult = await applyActiveScoreAmendmentsForAssignment({
+  const applyResult = await applyCorrectionPlans({
     db: input.db,
     env: input.env,
-    assignmentId: input.assignmentId,
+    plans,
     actor: request.actor,
     reason: request.reason,
   });
@@ -328,7 +394,7 @@ export async function createScoreAmendment(input: {
 
 export async function deactivateScoreAmendment(input: {
   db: D1Database;
-  env?: ResultExportProducerEnv;
+  env: Env;
   assignmentId: string;
   amendmentId: string;
   request: DeactivateScoreAmendmentRequest;
@@ -344,41 +410,45 @@ export async function deactivateScoreAmendment(input: {
     throw new LaunchRequestError(409, "Only active score amendments can be deactivated");
   }
 
+  const { plans } = await planCorrection({
+    ...input,
+    reverseId: amendment.id,
+    request: {
+      ...request,
+      itemId: amendment.item_id,
+      action: amendment.action,
+      responseMatchText: amendment.response_match_text,
+    },
+  });
   const now = new Date().toISOString();
-  await input.db
-    .prepare(
-      "UPDATE score_amendments SET status = ?, deactivated_by_role = ?, deactivated_by_id = ?, deactivated_by_display_name = ?, deactivated_reason = ?, deactivated_at = ?, updated_at = ? WHERE id = ?",
-    )
-    .bind(
-      "inactive",
-      request.actor.role,
-      request.actor.actorId,
-      request.actor.displayName,
-      request.reason,
-      now,
-      now,
-      input.amendmentId,
-    )
-    .run();
+  await input.db.batch([
+    input.db
+      .prepare(
+        "UPDATE score_amendments SET status = ?, deactivated_by_role = ?, deactivated_by_id = ?, deactivated_by_display_name = ?, deactivated_reason = ?, deactivated_at = ?, updated_at = ? WHERE id = ?",
+      )
+      .bind(
+        "inactive",
+        request.actor.role,
+        request.actor.actorId,
+        request.actor.displayName,
+        request.reason,
+        now,
+        now,
+        input.amendmentId,
+      ),
+    input.db
+      .prepare(
+        "UPDATE score_amendments SET status='active',superseded_by_id=NULL,superseded_at=NULL,updated_at=? WHERE superseded_by_id=? AND status='superseded'",
+      )
+      .bind(now, amendment.id),
+  ]);
 
-  const activeAmendments = await readActiveScoreAmendmentRows(input.db, input.assignmentId);
-  const revertResult = await reconcileScoreAmendmentsForAssignment({
+  const revertResult = await applyCorrectionPlans({
     db: input.db,
     env: input.env,
-    assignmentId: input.assignmentId,
-    amendments: activeAmendments,
+    plans,
     actor: request.actor,
     reason: `Score amendment deactivated: ${request.reason}`,
-    revertAmendment: {
-      ...amendment,
-      status: "inactive",
-      deactivated_by_role: request.actor.role,
-      deactivated_by_id: request.actor.actorId,
-      deactivated_by_display_name: request.actor.displayName,
-      deactivated_reason: request.reason,
-      deactivated_at: now,
-      updated_at: now,
-    },
   });
   const updatedAmendment = await readScoreAmendment(input.db, input.amendmentId);
   if (!updatedAmendment) {
@@ -537,75 +607,23 @@ export async function readScoreRevisionsByResultId(
   );
 }
 
-export async function applyActiveScoreAmendmentsForAssignment(input: {
+async function applyCorrectionPlans(input: {
   db: D1Database;
-  env?: ResultExportProducerEnv;
-  assignmentId: string;
-  actor?: AssignmentActorSnapshot;
-  reason?: string;
-}): Promise<ScoreAmendmentApplyResult> {
-  const amendments = await readActiveScoreAmendmentRows(input.db, input.assignmentId);
-  if (amendments.length === 0) {
-    return {
-      appliedAttemptCount: 0,
-      revisionCount: 0,
-    };
-  }
-
-  const rows = await readCompletedAttemptResultsForAssignment(input.db, input.assignmentId);
-
-  let appliedAttemptCount = 0;
-  let revisionCount = 0;
-  for (const result of rows) {
-    const applied = await applyScoreAmendmentsToResult({
-      db: input.db,
-      env: input.env,
-      result,
-      amendments,
-      actor: input.actor ?? SYSTEM_RESCORE_ACTOR,
-      reason: input.reason ?? "Active score amendments applied",
-    });
-    appliedAttemptCount += applied.appliedAttemptCount;
-    revisionCount += applied.revisionCount;
-  }
-
-  return {
-    appliedAttemptCount,
-    revisionCount,
-  };
-}
-
-async function reconcileScoreAmendmentsForAssignment(input: {
-  db: D1Database;
-  env?: ResultExportProducerEnv;
-  assignmentId: string;
-  amendments: ScoreAmendmentRow[];
+  env: Env;
+  plans: PlannedCorrection[];
   actor: AssignmentActorSnapshot;
   reason: string;
-  revertAmendment?: ScoreAmendmentRow;
 }): Promise<ScoreAmendmentApplyResult> {
-  const rows = await readCompletedAttemptResultsForAssignment(input.db, input.assignmentId);
-
-  let appliedAttemptCount = 0;
-  let revisionCount = 0;
-  for (const result of rows) {
-    const applied = await applyScoreAmendmentsToResult({
+  for (const plan of input.plans) {
+    await applyScoreAmendmentsToResult({
       db: input.db,
       env: input.env,
-      result,
-      amendments: input.amendments,
+      ...plan,
       actor: input.actor,
       reason: input.reason,
-      revertAmendment: input.revertAmendment,
     });
-    appliedAttemptCount += applied.appliedAttemptCount;
-    revisionCount += applied.revisionCount;
   }
-
-  return {
-    appliedAttemptCount,
-    revisionCount,
-  };
+  return { appliedAttemptCount: input.plans.length, revisionCount: input.plans.length };
 }
 
 export async function applyActiveScoreAmendmentsForAttemptResult(input: {
@@ -614,7 +632,7 @@ export async function applyActiveScoreAmendmentsForAttemptResult(input: {
 }): Promise<ScoreAmendmentApplyResult> {
   const result = await input.db
     .prepare(
-      "SELECT id, attempt_id, assignment_id, total_score, max_score, test_outcome_variables_json FROM attempt_results WHERE id = ?",
+      "SELECT id,attempt_id,result_finalization_id,assignment_id,total_score,max_score,passed,test_outcome_variables_json,NULL AS learner_name,0 AS lti_launch FROM attempt_results WHERE id = ?",
     )
     .bind(input.attemptResultId)
     .first<AttemptResultRow>();
@@ -636,7 +654,7 @@ export async function applyActiveScoreAmendmentsForAttemptResult(input: {
   return applyScoreAmendmentsToResult({
     db: input.db,
     result,
-    amendments,
+    projection: await projectScoreAmendmentsToResult({ db: input.db, result, amendments }),
     actor: SYSTEM_RESCORE_ACTOR,
     reason: "Active score amendments applied during result finalization",
   });
@@ -644,20 +662,13 @@ export async function applyActiveScoreAmendmentsForAttemptResult(input: {
 
 async function applyScoreAmendmentsToResult(input: {
   db: D1Database;
-  env?: ResultExportProducerEnv;
+  env?: Env;
   result: AttemptResultRow;
-  amendments: ScoreAmendmentRow[];
+  projection: ScoreAmendmentResultProjection;
   actor: AssignmentActorSnapshot;
   reason: string;
-  revertAmendment?: ScoreAmendmentRow;
 }): Promise<ScoreAmendmentApplyResult> {
-  const projection = await projectScoreAmendmentsToResult({
-    db: input.db,
-    result: input.result,
-    amendments: input.amendments,
-    revertAmendment: input.revertAmendment,
-  });
-
+  const { projection } = input;
   if (projection.appliedItems.length === 0) {
     return {
       appliedAttemptCount: 0,
@@ -757,6 +768,16 @@ async function applyScoreAmendmentsToResult(input: {
   }
 
   await input.db.batch(statements);
+  if (input.env && input.result.lti_launch) {
+    await publishLtiOutcomeForAttemptResult({
+      db: input.db,
+      env: input.env,
+      attemptId: input.result.attempt_id,
+      attemptResultId: input.result.id,
+      resultFinalizationId: input.result.result_finalization_id,
+      scoredAt: now,
+    });
+  }
   await requeueCompletedResultExportsForAttemptResult({
     db: input.db,
     env: input.env,
@@ -777,14 +798,17 @@ async function projectScoreAmendmentsToResult(input: {
 }): Promise<ScoreAmendmentResultProjection> {
   const items = await input.db
     .prepare(
-      "SELECT id, item_id, answered, response_summary_text, score, max_score, base_score, base_max_score, outcome_variables_json, score_amended, score_amendment_ids_json FROM attempt_result_items WHERE attempt_result_id = ? ORDER BY COALESCE(item_position, 0), created_at, item_id",
+      "SELECT id, item_id, answered, response_variables_json, response_summary_text, score, max_score, base_score, base_max_score, outcome_variables_json, score_amended, score_amendment_ids_json FROM attempt_result_items WHERE attempt_result_id = ? ORDER BY COALESCE(item_position, 0), created_at, item_id",
     )
     .bind(input.result.id)
     .all<AttemptResultItemRow>();
   const evidenceByItemId = await readLatestResponseEvidenceByItemId({
     db: input.db,
     attemptId: input.result.attempt_id,
-    itemIds: uniqueStrings(items.results.map((item) => item.item_id)),
+    itemIds: uniqueStrings([
+      ...input.amendments.map((a) => a.item_id),
+      ...(input.revertAmendment ? [input.revertAmendment.item_id] : []),
+    ]),
   });
   const amendmentsByItem = groupAmendmentsByItem(input.amendments);
   const appliedItems: AppliedItemProjection[] = [];
@@ -834,6 +858,8 @@ async function projectScoreAmendmentsToResult(input: {
     }
 
     const amendment = itemAmendments[itemAmendments.length - 1];
+    if (item.score_amended === 1 && sameStringArray(currentAmendmentIds, [amendment.id]))
+      return { item, score: item.score, maxScore: item.max_score };
     const amended = applyScoreAmendmentToItem({
       amendment,
       item,
@@ -842,24 +868,17 @@ async function projectScoreAmendmentsToResult(input: {
     });
     const nextAmendmentIds = [amendment.id];
 
-    if (
-      !sameNullableNumber(item.score, amended.score) ||
-      !sameNullableNumber(item.max_score, amended.maxScore) ||
-      !sameStringArray(currentAmendmentIds, nextAmendmentIds) ||
-      item.score_amended !== 1
-    ) {
-      appliedItems.push({
-        item,
-        amendment,
-        responseEvidence: evidenceByItemId.get(item.item_id) ?? null,
-        baseScore,
-        baseMaxScore,
-        amendedScore: amended.score,
-        amendedMaxScore: amended.maxScore,
-        nextScoreAmended: true,
-        nextAmendmentIds,
-      });
-    }
+    appliedItems.push({
+      item,
+      amendment,
+      responseEvidence: evidenceByItemId.get(item.item_id) ?? null,
+      baseScore,
+      baseMaxScore,
+      amendedScore: amended.score,
+      amendedMaxScore: amended.maxScore,
+      nextScoreAmended: true,
+      nextAmendmentIds,
+    });
 
     return {
       item,
@@ -868,8 +887,30 @@ async function projectScoreAmendmentsToResult(input: {
     };
   });
 
+  if (appliedItems.length) {
+    if (
+      input.result.passed !== null ||
+      parseOutcomeVariables(input.result.test_outcome_variables_json).some(
+        (v) => v.identifier === "PASSED" || v.identifier === "HARBOR_SEQUENCE_TARGET",
+      )
+    )
+      throw new LaunchRequestError(
+        409,
+        "Custom pass rules and adaptive scoring cannot be recalculated safely.",
+      );
+    if (
+      items.results.some((i) => i.score === null || i.max_score === null) ||
+      input.result.total_score !== sumNullableNumbers(items.results.map((i) => i.score)) ||
+      input.result.max_score !== sumNullableNumbers(items.results.map((i) => i.max_score))
+    )
+      throw new LaunchRequestError(
+        409,
+        "Corrections require an exam scored by adding item points.",
+      );
+    if (!projectedItems.some((i) => i.maxScore !== null && i.maxScore > 0))
+      throw new LaunchRequestError(409, "The exam must retain at least one scored point.");
+  }
   return {
-    projectedItems,
     appliedItems,
     amendedTotalScore: sumNullableNumbers(projectedItems.map((entry) => entry.score)),
     amendedMaxScore: sumNullableNumbers(projectedItems.map((entry) => entry.maxScore)),
@@ -1067,7 +1108,15 @@ async function readCompletedAttemptResultsForAssignment(
 ): Promise<AttemptResultRow[]> {
   const rows = await db
     .prepare(
-      "SELECT id, attempt_id, assignment_id, total_score, max_score, test_outcome_variables_json FROM attempt_results WHERE assignment_id = ? AND status IN (?, ?)",
+      `SELECT r.id, r.attempt_id, r.result_finalization_id, r.assignment_id,
+              r.total_score, r.max_score, r.passed, r.test_outcome_variables_json,
+              COALESCE(l.display_name, a.actor_display_name) AS learner_name,
+              EXISTS(SELECT 1 FROM lti_attempt_launches WHERE attempt_id=r.attempt_id) AS lti_launch
+         FROM attempt_results r
+         JOIN attempt_entries a ON a.id=r.attempt_id
+         LEFT JOIN harbor_learners l ON l.id=a.actor_id
+        WHERE r.assignment_id = ? AND r.status IN (?, ?)
+        ORDER BY r.submitted_at, r.id`,
     )
     .bind(assignmentId, "complete", "rescored")
     .all<AttemptResultRow>();
@@ -1090,6 +1139,7 @@ async function readActiveScoreAmendmentRows(
 }
 
 function buildProspectiveActiveScoreAmendments(input: {
+  amendmentId: string;
   activeAmendments: ScoreAmendmentRow[];
   assignment: AssignmentRow;
   assignmentId: string;
@@ -1097,7 +1147,7 @@ function buildProspectiveActiveScoreAmendments(input: {
 }): ScoreAmendmentRow[] {
   const now = new Date().toISOString();
   const prospectiveAmendment: ScoreAmendmentRow = {
-    id: "preview_score_amendment",
+    id: input.amendmentId,
     assignment_id: input.assignmentId,
     assessment_version_id: input.assignment.assessment_version_id,
     item_id: input.request.itemId,
@@ -1164,7 +1214,9 @@ function normalizeCreateScoreAmendmentRequest(
     throw new LaunchRequestError(400, "Score amendment action is not supported");
   }
 
-  if (request.action === "set-correct-response" && !responseMatchText) {
+  const requiresChoice =
+    request.action === "set-correct-response" || request.action === "accept-additional-response";
+  if (requiresChoice && !responseMatchText) {
     throw new LaunchRequestError(400, "Correct-response amendments require responseMatchText");
   }
 
@@ -1180,7 +1232,7 @@ function normalizeCreateScoreAmendmentRequest(
     actor: request.actor,
     itemId,
     action: request.action,
-    responseMatchText: responseMatchText || null,
+    responseMatchText: requiresChoice ? responseMatchText : null,
     reason,
   };
 }
@@ -1218,27 +1270,18 @@ function applyScoreAmendmentToItem(input: {
 
   if (input.amendment.action === "award-full-credit") {
     return {
-      score: input.baseMaxScore ?? input.baseScore ?? 1,
+      score: input.baseMaxScore,
       maxScore: input.baseMaxScore,
     };
   }
 
-  const maxScore = input.baseMaxScore;
-  if (!input.amendment.response_match_text) {
-    return {
-      score: input.baseScore,
-      maxScore,
-    };
-  }
-
-  return {
-    score: responseMatches(input.item.response_summary_text, input.amendment.response_match_text)
-      ? maxScore
-      : maxScore === null
-        ? null
-        : 0,
-    maxScore,
-  };
+  const selected = selectedChoice(input.item);
+  const awarded =
+    selected !== null &&
+    (selected === input.amendment.response_match_text ||
+      (input.amendment.action === "accept-additional-response" &&
+        input.baseScore === input.baseMaxScore));
+  return { score: awarded ? input.baseMaxScore : 0, maxScore: input.baseMaxScore };
 }
 
 function groupAmendmentsByItem(amendments: ScoreAmendmentRow[]): Map<string, ScoreAmendmentRow[]> {
@@ -1250,27 +1293,6 @@ function groupAmendmentsByItem(amendments: ScoreAmendmentRow[]): Map<string, Sco
   }
 
   return byItem;
-}
-
-function responseMatches(responseSummary: string | null, expected: string): boolean {
-  if (!responseSummary) {
-    return false;
-  }
-
-  const normalizedExpected = normalizeResponseText(expected);
-  const normalizedSummary = normalizeResponseText(responseSummary);
-  if (normalizedSummary === normalizedExpected) {
-    return true;
-  }
-
-  return responseSummary
-    .split(/[·,]/)
-    .map((part) => normalizeResponseText(part))
-    .some((part) => part === normalizedExpected || part.endsWith(`: ${normalizedExpected}`));
-}
-
-function normalizeResponseText(value: string): string {
-  return value.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 function replaceScoreOutcomeVariables(

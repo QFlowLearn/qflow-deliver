@@ -1,3 +1,4 @@
+import { applyActiveScoreAmendmentsForAttemptResult } from "../src/results/score-amendments";
 import JSZip from "jszip";
 import { applyD1Migrations } from "cloudflare:test";
 import { env, exports as workerExports } from "cloudflare:workers";
@@ -6,6 +7,7 @@ import type {
   AssignmentHistoryResponse,
   CreateScoreAmendmentResponse,
   DeactivateScoreAmendmentResponse,
+  InstructorAssignmentReportingResponse,
   InstructorAssignmentResultsResponse,
   ScoreAmendmentEvidenceExportResponse,
   ScoreAmendmentPreviewResponse,
@@ -13,7 +15,7 @@ import type {
   StudentLaunchActor,
 } from "@harbor/attempt-protocol";
 import manifestXml from "../../../tests/fixtures/qti/basic-assessment/imsmanifest.xml?raw";
-import itemXml from "../../../tests/fixtures/qti/basic-assessment/items/item-1.xml?raw";
+import itemXml from "../../../tests/fixtures/qti/presidents-sampler-demo/items/item-1.xml?raw";
 import stimulusSvg from "../../../tests/fixtures/qti/basic-assessment/assets/stimulus.svg?raw";
 import { createAttemptEntry } from "../src/launch/create-preview-attempt";
 import { ensureLearnerIdentity } from "../src/routes/auth/session";
@@ -79,15 +81,37 @@ async function resetDb(): Promise<void> {
   } while (cursor);
 }
 
-async function createFixturePackage(): Promise<Uint8Array> {
+async function createFixturePackage(itemCount: number): Promise<Uint8Array> {
   const zip = new JSZip();
-  zip.file("imsmanifest.xml", manifestXml);
-  zip.file("items/item-1.xml", itemXml);
+  let manifest = manifestXml;
+  for (let n = 2; n <= itemCount; n++) {
+    const id = "item-" + n;
+    manifest = manifest
+      .replace(
+        "</organization>",
+        `<item identifier="${id}" identifierref="${id}-resource"/></organization>`,
+      )
+      .replace(
+        "</resources>",
+        `<resource identifier="${id}-resource" type="imsqti_item_xmlv3p0" href="items/${id}.xml"><file href="items/${id}.xml"/></resource></resources>`,
+      );
+    zip.file("items/" + id + ".xml", itemXml.replace('identifier="item-1"', `identifier="${id}"`));
+  }
+  zip.file("imsmanifest.xml", manifest);
+  zip.file(
+    "items/item-1.xml",
+    itemXml
+      .replaceAll('identifier="A"', 'identifier="choice-a"')
+      .replaceAll('identifier="C"', 'identifier="choice-c"')
+      .replace(">A<", ">choice-a<")
+      .replace("Thomas Jefferson", "George Washington")
+      .replace('max-choices="1"', 'shuffle="true" max-choices="1"'),
+  );
   zip.file("assets/stimulus.svg", stimulusSvg);
   return zip.generateAsync({ type: "uint8array" });
 }
 
-async function publishFixture(): Promise<{
+async function publishFixture(itemCount: number): Promise<{
   assessmentId: string;
   assessmentVersionId: string;
 }> {
@@ -99,7 +123,7 @@ async function publishFixture(): Promise<{
         "x-harbor-package-name": "score-amendments.zip",
         "x-harbor-tenant-id": SCORE_AMENDMENTS_TENANT_ID,
       },
-      body: (await createFixturePackage()).buffer as ArrayBuffer,
+      body: (await createFixturePackage(itemCount)).buffer as ArrayBuffer,
     }),
   );
 
@@ -231,7 +255,7 @@ async function seedScoredResult(input: {
       "authoritative-qti-snapshot",
       input.score,
       input.maxScore,
-      input.score === input.maxScore ? 1 : 0,
+      null,
       JSON.stringify([
         {
           identifier: "SCORE",
@@ -241,10 +265,6 @@ async function seedScoredResult(input: {
           identifier: "MAXSCORE",
           value: input.maxScore,
         },
-        {
-          identifier: "PASSED",
-          value: input.score === input.maxScore,
-        },
       ]),
       now,
       now,
@@ -252,7 +272,7 @@ async function seedScoredResult(input: {
       now,
     ),
     HARBOR_DB.prepare(
-      "INSERT INTO attempt_result_items (id, attempt_result_id, item_position, item_id, item_identifier, item_title, answered, response_summary_text, score, max_score, outcome_variables_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO attempt_result_items (id, attempt_result_id, item_position, item_id, item_identifier, item_title, answered, response_summary_text, response_variables_json, score, max_score, outcome_variables_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).bind(
       `aresitm_${input.attemptId.replaceAll("-", "")}`,
       resultId,
@@ -262,6 +282,7 @@ async function seedScoredResult(input: {
       "Example item",
       1,
       input.responseSummary,
+      JSON.stringify([{ identifier: "RESPONSE", value: input.responseSummary }]),
       input.score,
       input.maxScore,
       JSON.stringify([
@@ -379,47 +400,52 @@ beforeEach(async () => {
   await resetDb();
 });
 
+async function createExam(learners: { id: string }[], itemCount = 2) {
+  const published = await publishFixture(itemCount);
+  const assignmentId = "assign_score_amendments_01";
+  const createAssignment = await postJson("/api/instructor/assignments", {
+    assignmentId,
+    assessmentId: published.assessmentId,
+    assessmentVersionId: published.assessmentVersionId,
+    title: "Score Amendments",
+    status: "active",
+    actor: {
+      role: "instructor",
+      actorId: "instructor_score",
+      displayName: "Score Instructor",
+    },
+    policySnapshot: {
+      availableFrom: "2026-03-27T00:00:00.000Z",
+      availableUntil: "2026-03-30T00:00:00.000Z",
+      reportingTimezone: "America/New_York",
+      maxAttempts: 3,
+      timeLimitSeconds: 1800,
+      gracePeriodSeconds: 30,
+      navigationMode: "free",
+      standaloneAllowed: true,
+      iframeAllowed: false,
+      allowedEmbedOrigins: [],
+      secureBrowserRequired: false,
+      secureBrowserProviderHint: null,
+      proctoringProvider: null,
+    },
+    targets: learners.map((learner) => ({
+      kind: "learner",
+      learnerId: learner.id,
+    })),
+  });
+  expect(createAssignment.status).toBe(201);
+
+  return { published, assignmentId };
+}
+
 describe("score amendments and rescoring", () => {
   it("keeps submitted results, applies corrected-answer amendments, and records item-level revision evidence", async () => {
-    const published = await publishFixture();
     const learners = await Promise.all([
       createLearner("choice-c-learner", "Choice C Learner"),
       createLearner("choice-a-learner", "Choice A Learner"),
     ]);
-    const assignmentId = "assign_score_amendments_01";
-    const createAssignment = await postJson("/api/instructor/assignments", {
-      assignmentId,
-      assessmentId: published.assessmentId,
-      assessmentVersionId: published.assessmentVersionId,
-      title: "Score Amendments",
-      status: "active",
-      actor: {
-        role: "instructor",
-        actorId: "instructor_score",
-        displayName: "Score Instructor",
-      },
-      policySnapshot: {
-        availableFrom: "2026-03-27T00:00:00.000Z",
-        availableUntil: "2026-03-30T00:00:00.000Z",
-        reportingTimezone: "America/New_York",
-        maxAttempts: 3,
-        timeLimitSeconds: 1800,
-        gracePeriodSeconds: 30,
-        navigationMode: "free",
-        standaloneAllowed: true,
-        iframeAllowed: false,
-        allowedEmbedOrigins: [],
-        secureBrowserRequired: false,
-        secureBrowserProviderHint: null,
-        proctoringProvider: null,
-      },
-      targets: learners.map((learner) => ({
-        kind: "learner",
-        learnerId: learner.id,
-      })),
-    });
-    expect(createAssignment.status).toBe(201);
-
+    const { published, assignmentId } = await createExam(learners);
     const choiceCAttempt = await createAssignedAttempt({
       assessmentVersionId: published.assessmentVersionId,
       assignmentId,
@@ -914,3 +940,367 @@ describe("score amendments and rescoring", () => {
     });
   });
 });
+
+const actor = { role: "instructor", actorId: "course-lead", displayName: "Course Lead" };
+const reason = "Two interpretations of the denominator are defensible";
+const addChoice = {
+  actor,
+  reason,
+  itemId: "item-1",
+  action: "accept-additional-response",
+  responseMatchText: "choice-c",
+};
+const replaceKey = { ...addChoice, action: "set-correct-response" };
+const everyone = { actor, reason, itemId: "item-1", action: "award-full-credit" };
+const exclude = { actor, reason, itemId: "item-1", action: "exclude-from-score" };
+
+async function examWithResponses() {
+  const db = getTestEnv().HARBOR_DB;
+  const learners = await Promise.all(
+    ["Original", "Alternate", "Other", "Omitted", "Makeup"].map((name) =>
+      createLearner(name, name),
+    ),
+  );
+  const { assignmentId, published } = await createExam(learners);
+  async function submit(index: number, choice: string | null, originalCredit: number) {
+    const learner = learners[index];
+    const { attemptId } = await createAssignedAttempt({
+      assignmentId,
+      assessmentVersionId: published.assessmentVersionId,
+      learnerId: learner.id,
+      displayName: learner.displayName,
+    });
+    const { resultId } = await seedScoredResult({
+      attemptId,
+      assessmentVersionId: published.assessmentVersionId,
+      assignmentId,
+      responseSummary: choice ?? "",
+      score: originalCredit,
+      maxScore: 1,
+    });
+    // Deliberately ambiguous summaries. Only the response record can distinguish these answers.
+    await db.batch([
+      db
+        .prepare(
+          "UPDATE attempt_result_items SET response_summary_text='same label', answered=?,response_variables_json=? WHERE attempt_result_id=?",
+        )
+        .bind(
+          choice ? 1 : 0,
+          JSON.stringify([
+            { identifier: "duration", value: 3 },
+            { identifier: "RESPONSE", value: choice },
+            { identifier: "numAttempts", value: 1 },
+          ]),
+          resultId,
+        ),
+      db
+        .prepare(`INSERT INTO attempt_result_items (id, attempt_result_id, item_position, item_id, item_identifier, item_title, answered, response_variables_json, score, max_score, outcome_variables_json, created_at)
+      VALUES (?,?,1,'item-2','item-2','Second question',1,'[{"identifier":"RESPONSE","value":"B"}]',0,1,'[]',?)`)
+        .bind("second_" + resultId, resultId, new Date().toISOString()),
+      db.prepare("UPDATE attempt_results SET max_score=2 WHERE id=?").bind(resultId),
+    ]);
+    return { resultId, attemptId };
+  }
+  const attempts = [
+    await submit(0, "choice-a", 1),
+    await submit(1, "choice-c", 0),
+    await submit(2, "B", 0),
+    await submit(3, null, 0),
+  ];
+  const url = "/api/instructor/assignments/" + assignmentId + "/score-amendments";
+  async function scores() {
+    return Promise.all(
+      attempts.map(async (a) => {
+        const row = await db
+          .prepare("SELECT total_score,max_score FROM attempt_results WHERE id=?")
+          .bind(a.resultId)
+          .first();
+        return [row?.total_score, row?.max_score];
+      }),
+    );
+  }
+  async function apply(body: object) {
+    const response = await postJson(url, body);
+    expect(response.status).toBe(201);
+    return response.json<CreateScoreAmendmentResponse>();
+  }
+  async function undo(id: string) {
+    const response = await postJson(url + "/" + id + "/deactivate", {
+      actor,
+      reason: "Faculty verified the previous rule",
+    });
+    expect(response.status).toBe(200);
+  }
+  return { db, url, scores, attempts, submit, apply, undo };
+}
+
+describe("single-choice corrections against pinned responses", () => {
+  it.each([
+    {
+      command: addChoice,
+      expected: [
+        [1, 2],
+        [1, 2],
+        [0, 2],
+        [0, 2],
+      ],
+    },
+    {
+      command: replaceKey,
+      expected: [
+        [0, 2],
+        [1, 2],
+        [0, 2],
+        [0, 2],
+      ],
+    },
+    {
+      command: everyone,
+      expected: [
+        [1, 2],
+        [1, 2],
+        [1, 2],
+        [1, 2],
+      ],
+    },
+    {
+      command: exclude,
+      expected: [
+        [0, 1],
+        [0, 1],
+        [0, 1],
+        [0, 1],
+      ],
+    },
+  ])(
+    "previews, applies and reverses $command.action for original, alternate, other and omitted answers",
+    async ({ command, expected }) => {
+      const { url, scores, attempts, apply, undo, db } = await examWithResponses();
+      const original = [
+        [1, 2],
+        [0, 2],
+        [0, 2],
+        [0, 2],
+      ];
+      const response = await postJson(url + "/preview", command);
+      expect(response.status).toBe(200);
+      const preview = await response.json<ScoreAmendmentPreviewResponse>();
+      expect(
+        attempts.map(({ attemptId }) => {
+          const row = preview.attempts.find((a) => a.attemptId === attemptId);
+          return [row?.amendedTotalScore, row?.amendedMaxScore];
+        }),
+      ).toEqual(expected);
+      expect(await scores()).toEqual(original);
+      expect(await db.prepare("SELECT COUNT(*) FROM score_amendments").first("COUNT(*)")).toBe(0);
+      const { amendment } = await apply(command);
+      expect(await scores()).toEqual(expected);
+      await undo(amendment.id);
+      expect(await scores()).toEqual(original);
+    },
+  );
+
+  it("unwinds one rule at a time and keeps corrections on other questions, including for makeup attempts", async () => {
+    const { url, apply, undo, submit, db, scores } = await examWithResponses();
+    const first = await apply(addChoice);
+    const second = await apply({ ...everyone, itemId: "item-2" });
+    const replacement = await apply(replaceKey);
+    expect(await scores()).toEqual([
+      [1, 2],
+      [2, 2],
+      [1, 2],
+      [1, 2],
+    ]);
+    const preview = await (
+      await postJson(url + "/preview?reverseId=" + replacement.amendment.id, replaceKey)
+    ).json<ScoreAmendmentPreviewResponse>();
+    expect(preview.attempts.find((a) => a.learnerName === "Original")?.amendedTotalScore).toBe(2);
+    await undo(replacement.amendment.id);
+    expect(await scores()).toEqual([
+      [2, 2],
+      [2, 2],
+      [1, 2],
+      [1, 2],
+    ]);
+    const makeup = await submit(4, "choice-c", 0);
+    await applyActiveScoreAmendmentsForAttemptResult({ db, attemptResultId: makeup.resultId });
+    expect(
+      await db
+        .prepare("SELECT total_score FROM attempt_results WHERE id=?")
+        .bind(makeup.resultId)
+        .first("total_score"),
+    ).toBe(2);
+    await undo(first.amendment.id);
+    expect(await scores()).toEqual([
+      [2, 2],
+      [1, 2],
+      [1, 2],
+      [1, 2],
+    ]);
+    await undo(second.amendment.id);
+    expect(await scores()).toEqual([
+      [1, 2],
+      [0, 2],
+      [0, 2],
+      [0, 2],
+    ]);
+  });
+
+  it("rejects invalid requests and incomplete evidence before mutating even the first attempt", async () => {
+    const { db, url, scores, attempts } = await examWithResponses();
+    for (const invalid of [
+      { responseMatchText: "same label" },
+      { responseMatchText: "CHOICE-C" },
+      { responseMatchText: "choice-a" },
+      { reason: "  " },
+      { responseMatchText: null },
+    ]) {
+      expect((await postJson(url, { ...addChoice, ...invalid })).status).toBe(400);
+    }
+    const id = attempts[2].resultId;
+    await db.prepare("UPDATE attempt_results SET passed=1 WHERE id=?").bind(id).run();
+    expect((await postJson(url, addChoice)).status).toBe(409);
+    await db
+      .prepare("UPDATE attempt_results SET passed=NULL,total_score=7 WHERE id=?")
+      .bind(id)
+      .run();
+    expect((await postJson(url, addChoice)).status).toBe(409);
+    await db.prepare("UPDATE attempt_results SET total_score=0 WHERE id=?").bind(id).run();
+    await db
+      .prepare(
+        "UPDATE attempt_result_items SET response_variables_json='[]' WHERE attempt_result_id=? AND item_id='item-1'",
+      )
+      .bind(id)
+      .run();
+    expect((await postJson(url, addChoice)).status).toBe(409);
+    expect(await scores()).toEqual([
+      [1, 2],
+      [0, 2],
+      [0, 2],
+      [0, 2],
+    ]);
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM score_amendments").first("n")).toBe(0);
+  });
+
+  it("refuses weighted and summary-only results even when the displayed choice looks correct", async () => {
+    const { db, attempts, url } = await examWithResponses();
+    const id = attempts[1].resultId;
+    await db
+      .prepare(
+        "UPDATE attempt_result_items SET max_score=2 WHERE attempt_result_id=? AND item_id='item-1'",
+      )
+      .bind(id)
+      .run();
+    await db.prepare("UPDATE attempt_results SET max_score=3 WHERE id=?").bind(id).run();
+    expect((await postJson(url, everyone)).status).toBe(409);
+    await db
+      .prepare(
+        "UPDATE attempt_result_items SET max_score=1 WHERE attempt_result_id=? AND item_id='item-1'",
+      )
+      .bind(id)
+      .run();
+    await db
+      .prepare(
+        "UPDATE attempt_results SET max_score=2, summary_source='submission-summary' WHERE id=?",
+      )
+      .bind(id)
+      .run();
+    expect((await postJson(url, replaceKey)).status).toBe(409);
+    expect(await db.prepare("SELECT COUNT(*) AS n FROM result_score_revisions").first("n")).toBe(0);
+  });
+
+  it("keeps a positive denominator and the previous exclusion when the last item is removed", async () => {
+    const { url, apply, scores } = await examWithResponses();
+    await apply(exclude);
+    const last = { ...exclude, itemId: "item-2" };
+    expect((await postJson(url + "/preview", last)).status).toBe(409);
+    expect((await postJson(url, last)).status).toBe(409);
+    expect(await scores()).toEqual([
+      [0, 1],
+      [0, 1],
+      [0, 1],
+      [0, 1],
+    ]);
+  });
+});
+
+it("reconciles all 80 attempts in the 40-point exam example, including learners losing credit", async () => {
+  const db = getTestEnv().HARBOR_DB;
+  const groups = [
+    { choice: "choice-a", count: 36, credit: 1 },
+    { choice: "choice-c", count: 32, credit: 0 },
+    { choice: "B", count: 6, credit: 0 },
+    { choice: "D", count: 6, credit: 0 },
+  ];
+  const cohort = groups.flatMap((group) => Array.from({ length: group.count }, () => group));
+  const learners = await Promise.all(
+    cohort.map((_, i) => createLearner("cohort-" + i, "Candidate " + i)),
+  );
+  const { assignmentId, published } = await createExam(learners, 40);
+  const url = "/api/instructor/assignments/" + assignmentId + "/score-amendments";
+  // Everyone starts with 30/40. The other 39 items contain either 29 or 30 earned points.
+  for (const [i, { choice, credit }] of cohort.entries()) {
+    const attempt = {
+      assignmentId,
+      assessmentVersionId: published.assessmentVersionId,
+      learnerId: learners[i].id,
+      displayName: learners[i].displayName,
+    };
+    const { attemptId } = await createAssignedAttempt(attempt);
+    const { resultId } = await seedScoredResult({
+      ...attempt,
+      attemptId,
+      responseSummary: choice,
+      score: credit,
+      maxScore: 1,
+    });
+    await db.batch([
+      db
+        .prepare(`WITH RECURSIVE seq(n) AS (SELECT 2 UNION ALL SELECT n+1 FROM seq WHERE n<40)
+      INSERT INTO attempt_result_items (id,attempt_result_id,item_position,item_id,item_identifier,item_title,answered,score,max_score,outcome_variables_json,created_at)
+      SELECT ?||'-'||n,?,n-1,'item-'||n,'item-'||n,'Question '||n,1,n<=?,1,'[]',? FROM seq`)
+        .bind(resultId, resultId, credit ? 30 : 31, new Date().toISOString()),
+      db
+        .prepare("UPDATE attempt_results SET total_score=30,max_score=40 WHERE id=?")
+        .bind(resultId),
+    ]);
+  }
+  for (const [command, distribution] of [
+    [addChoice, { "30/40": 48, "31/40": 32 }],
+    [replaceKey, { "29/40": 36, "30/40": 12, "31/40": 32 }],
+    [everyone, { "30/40": 36, "31/40": 44 }],
+    [exclude, { "29/39": 36, "30/39": 44 }],
+  ] as const) {
+    const response = await postJson(url + "/preview", command);
+    expect(response.status).toBe(200);
+    const { attempts } = await response.json<ScoreAmendmentPreviewResponse>();
+    expect(attempts).toHaveLength(80);
+    const counts: Record<string, number> = {};
+    for (const a of attempts) {
+      const key = a.amendedTotalScore + "/" + a.amendedMaxScore;
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    expect(counts).toEqual(distribution);
+  }
+  expect((await postJson(url, addChoice)).status).toBe(201);
+  expect(
+    await db
+      .prepare(
+        "SELECT AVG(total_score)*100/40 AS mean,COUNT(*) AS n FROM attempt_results WHERE status='rescored'",
+      )
+      .first(),
+  ).toEqual({ mean: 76, n: 80 });
+  const reporting = "/api/instructor/assignments/" + assignmentId + "/reporting";
+  const report = await (await getJson(reporting)).json<InstructorAssignmentReportingResponse>();
+  expect(report.itemAnalysis.find((row) => row.itemId === "item-1")).toMatchObject({
+    scoredCount: 80,
+    fullCreditCount: 68,
+    averagePercent: 85,
+    amendedCount: 80,
+  });
+  expect(report.itemAnalysis.find((row) => row.itemId === "item-2")?.amendedCount).toBe(0);
+  const csv = await (await getJson(reporting + "?format=csv&type=items")).text();
+  const [header, ...rows] = csv.trim().split(/\r?\n/);
+  const item = rows.find((row) => row.startsWith("item-1,"))?.split(",");
+  expect(item?.[header.split(",").indexOf("full_credit_count")]).toBe("68");
+}, 30000);

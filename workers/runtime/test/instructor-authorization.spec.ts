@@ -392,6 +392,21 @@ describe("staff authorization boundary", () => {
         })
       ).status,
     ).toBe(403);
+    const corrections = `/api/instructor/assignments/${a.assignmentId}/score-amendments`;
+    expect(
+      (await request(corrections + "/options?itemId=item-1", { cookie: staff.cookie })).status,
+    ).toBe(403);
+    for (const operation of ["preview", "amendment/deactivate"]) {
+      expect(
+        (
+          await request(corrections + "/" + operation, {
+            method: "POST",
+            cookie: staff.cookie,
+            body: {},
+          })
+        ).status,
+      ).toBe(403);
+    }
     expect(
       (
         await request(`/api/instructor/assignments/${a.assignmentId}/score-amendments`, {

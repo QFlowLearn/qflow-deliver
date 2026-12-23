@@ -1,3 +1,4 @@
+import { ScoreCorrections } from "./ScoreCorrections";
 import { computed, onMounted, ref, useSetup, watch } from "@/lib/preact-reactivity";
 import type { HarborPage } from "@/App";
 import { useHarborRuntime } from "@/lib/harbor-runtime";
@@ -428,9 +429,14 @@ export default function HarborInstructorAnalyticsPage(props: {
             <article class="analytics-panel">
               <div class="panel-heading">
                 <div>
-                  <h2>Item engagement</h2>
+                  <h2>Item analysis</h2>
                   <p>Answered share across submitted attempts.</p>
                 </div>
+                <ScoreCorrections
+                  key={selectedInstructorAssignmentId.value}
+                  assignmentId={selectedInstructorAssignmentId.value}
+                  items={state.selectedReport.value?.itemAnalysis ?? []}
+                />
               </div>
 
               <div class="engagement-list">

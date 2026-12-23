@@ -8,6 +8,7 @@ import {
   handleInstructorLearnerReportBundle,
   handleInstructorReportDataDictionary,
   handleInstructorReportExportCatalog,
+  handleInstructorScoreAmendmentOptions,
   handleInstructorScoreAmendmentCreate,
   handleInstructorScoreAmendmentDeactivate,
   handleInstructorScoreAmendmentExport,
@@ -46,6 +47,10 @@ export function registerReportingRoutes(instructor: Hono<InstructorRouteEnv>): v
   instructor.post(
     "/assignments/:assignmentId/score-amendments/:amendmentId/deactivate",
     handleInstructorScoreAmendmentDeactivate,
+  );
+  instructor.get(
+    "/assignments/:assignmentId/score-amendments/options",
+    handleInstructorScoreAmendmentOptions,
   );
   instructor.get("/assignments/:assignmentId/score-amendments", handleInstructorScoreAmendmentList);
   instructor.post(

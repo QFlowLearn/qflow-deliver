@@ -804,12 +804,19 @@ export async function createScoreAmendment(input: {
   );
 }
 
+export function loadScoreOptions(assignmentId: string, itemId: string) {
+  return getJson<import("@harbor/attempt-protocol").ScoreAmendmentOptions>(
+    `/api/instructor/assignments/${encodeURIComponent(assignmentId)}/score-amendments/options?itemId=${encodeURIComponent(itemId)}`,
+  );
+}
+
 export async function previewScoreAmendment(input: {
+  reverseId?: string;
   assignmentId: string;
   request: CreateScoreAmendmentRequest;
 }): Promise<RuntimeScoreAmendmentPreview> {
   return postJson<RuntimeScoreAmendmentPreview>(
-    `/api/instructor/assignments/${encodeURIComponent(input.assignmentId)}/score-amendments/preview`,
+    `/api/instructor/assignments/${encodeURIComponent(input.assignmentId)}/score-amendments/preview${input.reverseId ? "?reverseId=" + encodeURIComponent(input.reverseId) : ""}`,
     input.request,
   );
 }

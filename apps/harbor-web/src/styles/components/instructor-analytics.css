@@ -653,3 +653,103 @@
     display: none;
   }
 }
+
+.score-dialog {
+  width: min(38rem, 94vw);
+  max-height: 90dvh;
+  padding: 1.35rem;
+  border: 1px solid var(--harbor-line);
+  border-radius: var(--harbor-radius-lg);
+  background: var(--harbor-surface);
+  color: var(--harbor-copy);
+  overflow-wrap: anywhere;
+}
+.score-dialog::backdrop {
+  background: rgb(10 22 37 / 52%);
+}
+.score-dialog :is(header, footer) {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.score-dialog h2 {
+  margin: 0;
+}
+.score-dialog form,
+.score-dialog fieldset,
+.score-impact {
+  display: grid;
+  gap: 0.85rem;
+  border: none;
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+}
+.score-dialog form {
+  margin-top: 1rem;
+}
+.score-dialog label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 600;
+  min-width: 0;
+}
+.score-dialog :is(select, textarea) {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-weight: 400;
+  color: inherit;
+  background: var(--harbor-surface-soft);
+  border: 1px solid var(--harbor-line);
+  border-radius: 0.4rem;
+  padding: 0.65rem;
+}
+.score-dialog table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.score-dialog :is(th, td) {
+  padding: 0.35rem;
+  border-bottom: 1px solid var(--harbor-line);
+}
+.score-dialog :is(td, th):last-child {
+  text-align: right;
+}
+.score-dialog summary {
+  cursor: pointer;
+}
+.score-dialog [role="alert"] {
+  color: var(--harbor-danger-ink);
+  background: var(--harbor-danger-bg);
+  padding: 0.5rem;
+  font-weight: 600;
+}
+.score-impact {
+  background: var(--harbor-surface-soft);
+  padding: 1rem;
+  border-radius: 0.5rem;
+}
+
+.score-dialog [tabindex="-1"] {
+  scroll-margin-block: 5rem;
+}
+.score-dialog .score-impact details {
+  overflow-x: auto;
+}
+.score-dialog .score-impact table {
+  min-width: 25rem;
+}
+.score-dialog .score-impact th:last-child {
+  width: 27%;
+}
+@media (max-width: 520px) {
+  .score-dialog {
+    padding: 1rem;
+    font-size: 0.875rem;
+  }
+}

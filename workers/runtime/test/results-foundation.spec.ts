@@ -81,6 +81,7 @@ describe("authoritative result contracts", () => {
     expect(SCORE_AMENDMENT_ACTIONS).toEqual([
       "exclude-from-score",
       "set-correct-response",
+      "accept-additional-response",
       "award-full-credit",
     ]);
     expect(SCORE_AMENDMENT_STATUSES).toEqual(["active", "superseded", "inactive"]);

@@ -34,6 +34,7 @@ export async function publishLtiOutcomeForAttemptResult(input: {
   attemptId: string;
   attemptResultId: string;
   resultFinalizationId: string;
+  scoredAt?: string;
 }): Promise<void> {
   const intent = await ensurePendingLtiOutcomeDeliveryForAttemptResult(input);
   if (!intent) {
@@ -96,7 +97,7 @@ export async function publishLtiOutcomeForAttemptResult(input: {
       userId: ltiSession.user.id,
       scoreGiven: result.total_score,
       scoreMaximum: result.max_score,
-      timestamp: result.finalized_at,
+      timestamp: input.scoredAt ?? result.finalized_at,
       activityProgress: "Completed",
       gradingProgress: result.status === "failed" ? "Failed" : "FullyGraded",
     });

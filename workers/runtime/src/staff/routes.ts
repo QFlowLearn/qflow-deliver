@@ -81,6 +81,12 @@ export const STAFF_ROUTES: readonly StaffRoute[] = [
     "score-amendments",
   ].map((path) => route("GET", `/assignments/:assignmentId/${path}`, "results.read", "assignment")),
   route(
+    "GET",
+    "/assignments/:assignmentId/score-amendments/options",
+    "results.score",
+    "assignment",
+  ),
+  route(
     "POST",
     "/assignments/:assignmentId/score-amendments/preview",
     "results.score",

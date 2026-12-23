@@ -49,6 +49,19 @@ Each attempt uses a fixed published assessment version. Later authoring changes 
 
 The learner and instructor interfaces support accommodations, timing policies, manual scoring, and reporting. LMS connections use Learning Tools Interoperability (LTI) 1.3 for Deep Linking, grade return, and roster access. OneRoster supports roster provisioning. Deliver records integration processing and audit events separately from learner responses.
 
+### Correct an exam after submission
+
+Select an assignment and open **Analytics → Item analysis → Adjust scoring**. Staff with scoring permission can choose a question, enter a reason and preview the change. The preview counts scored attempts, including retakes. Expand **Individual changes** to review decreases before confirming.
+
+- **Accept an additional answer** keeps the original key and credits one other choice.
+- **Replace the key** credits only the selected choice. Learners who selected the original key lose credit.
+- **Give everyone full credit** includes omitted responses.
+- **Exclude from score** removes the earned point, if any, and one possible point. The exam must retain a positive denominator.
+
+Each decision replaces the active rule for that question. **Reverse correction** restores the preceding rule. Corrections apply to this assignment, including subsequent submissions. The published content and original responses remain intact. Check the assignment grade return counts separately for LMS delivery failures.
+
+Supported questions use one-point single-choice QTI match-correct scoring with a recorded response identifier on an additive exam. Deliver blocks corrections when it cannot verify the key, response evidence or scoring basis, including adaptive tests and custom pass rules.
+
 ## Architecture
 
 | Component            | Responsibility                                                                                                               |

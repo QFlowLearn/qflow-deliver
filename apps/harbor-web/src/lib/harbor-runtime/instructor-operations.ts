@@ -371,6 +371,7 @@ export function createInstructorOperationsActions(input: {
   }
 
   async function previewScoreAmendment(input: {
+    reverseId?: string;
     assignmentId?: string;
     itemId: string;
     action: CreateScoreAmendmentRequest["action"];
@@ -388,6 +389,7 @@ export function createInstructorOperationsActions(input: {
       formatError,
       run: async () =>
         previewScoreAmendmentRequest({
+          reverseId: input.reverseId,
           assignmentId,
           request: {
             actor: state.buildInstructorAssignmentActor(),

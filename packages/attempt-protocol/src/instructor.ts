@@ -515,6 +515,7 @@ export interface InstructorLearnerHistoryResponse extends AssignmentHistoryRespo
 export const SCORE_AMENDMENT_ACTIONS = [
   "exclude-from-score",
   "set-correct-response",
+  "accept-additional-response",
   "award-full-credit",
 ] as const;
 
@@ -522,6 +523,14 @@ export const SCORE_AMENDMENT_STATUSES = ["active", "superseded", "inactive"] as 
 
 export type ScoreAmendmentAction = (typeof SCORE_AMENDMENT_ACTIONS)[number];
 export type ScoreAmendmentStatus = (typeof SCORE_AMENDMENT_STATUSES)[number];
+
+export interface ScoreAmendmentOptions {
+  versionId: string;
+  originalKey: string;
+  choices: { id: string; label: string; count: number }[];
+  omitted: number;
+  gradeReturns: { status: string; count: number }[];
+}
 
 export interface ScoreAmendmentRecord {
   id: string;
@@ -587,6 +596,7 @@ export interface ScoreAmendmentPreviewApplication {
 }
 
 export interface ScoreAmendmentPreviewAttempt {
+  learnerName: string | null;
   attemptResultId: string;
   attemptId: string;
   currentTotalScore: number | null;

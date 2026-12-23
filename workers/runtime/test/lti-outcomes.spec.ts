@@ -1,3 +1,4 @@
+import scoredQuestion from "../../../tests/fixtures/qti/presidents-sampler-demo/items/item-1.xml?raw";
 import { http } from "msw/http";
 import { network } from "./network";
 import { exports as workerExports } from "cloudflare:workers";
@@ -397,6 +398,82 @@ describe("lti outcome delivery", () => {
     expect(delivery?.score_maximum).toBe(10);
     expect(delivery?.delivered_at).toBeTruthy();
     expect(delivery?.error_message).toBeNull();
+  });
+
+  it("leaves the LMS untouched during preview, posts corrections and reversals, and exposes failed delivery", async () => {
+    const seeded = await seedLtiResult({ totalScore: 0, maxScore: 1 });
+    const { HARBOR_DB: db, CONTENT_BUCKET: bucket } = getTestEnv();
+    await bucket.put(
+      "manifests/lti-outcome.json",
+      JSON.stringify({
+        assessmentVersionId: "vers_lti_outcome",
+        items: { "item-1": { id: "item-1", identifier: "item-1", objectKey: "lti/question.xml" } },
+      }),
+    );
+    await bucket.put("lti/question.xml", scoredQuestion);
+    await db.batch([
+      db
+        .prepare("UPDATE attempt_entries SET assignment_id='assign_lti_outcome' WHERE id=?")
+        .bind(seeded.attemptId),
+      db
+        .prepare("UPDATE attempt_results SET assignment_id='assign_lti_outcome' WHERE id=?")
+        .bind(seeded.attemptResultId),
+      db
+        .prepare(`INSERT INTO attempt_result_items (id,attempt_result_id,item_id,item_position,answered,response_variables_json,score,max_score,outcome_variables_json,created_at)
+        VALUES ('lti-item',?,'item-1',0,1,'[{"identifier":"RESPONSE","value":"C"}]',0,1,'[]',?)`)
+        .bind(seeded.attemptResultId, new Date().toISOString()),
+    ]);
+    const posts: unknown[] = [];
+    network.use(
+      http.post("https://platform.harbor.test/token", () =>
+        Response.json({ access_token: "mock-token", token_type: "Bearer", expires_in: 300 }),
+      ),
+      http.post(
+        "https://platform.harbor.test/ags/lineitems/lineitem-1/scores",
+        async ({ request }) => {
+          posts.push(await request.json());
+          return new Response(null, { status: posts.length === 1 ? 201 : 400 });
+        },
+      ),
+    );
+    const url =
+      "https://harbor.local/api/instructor/assignments/assign_lti_outcome/score-amendments";
+    const post = (path: string) =>
+      workerExports.default.fetch(
+        new Request(url + path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            actor: { role: "instructor", actorId: "lead", displayName: "Lead" },
+            itemId: "item-1",
+            action: "accept-additional-response",
+            responseMatchText: "C",
+            reason: "Reviewed key",
+          }),
+        }),
+      );
+    expect((await post("/preview")).status).toBe(200);
+    expect(posts).toEqual([]);
+    expect(await countRows("lti_outcome_deliveries")).toBe(0);
+    const applied = await post("");
+    expect(applied.status).toBe(201);
+    const { amendment } = await applied.json<{ amendment: { id: string } }>();
+    expect(posts).toEqual([
+      expect.objectContaining({ scoreGiven: 1, scoreMaximum: 1, userId: "student-lti" }),
+    ]);
+    const status = async () =>
+      (await workerExports.default.fetch(new Request(url + "/options?itemId=item-1"))).json();
+    expect(await status()).toMatchObject({ gradeReturns: [{ status: "complete", count: 1 }] });
+    expect((await post("/" + amendment.id + "/deactivate")).status).toBe(200);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toMatchObject({ scoreGiven: 0, scoreMaximum: 1, userId: "student-lti" });
+    expect(await status()).toMatchObject({ gradeReturns: [{ status: "failed", count: 1 }] });
+    expect(
+      await db
+        .prepare("SELECT total_score FROM attempt_results WHERE id=?")
+        .bind(seeded.attemptResultId)
+        .first("total_score"),
+    ).toBe(0);
   });
 
   it("records safe structured AGS score failures and retries idempotently", async () => {
