@@ -7,7 +7,7 @@ import {
   readTimerMilestoneAnnouncement,
 } from "./session-page-helpers";
 
-export function useSessionTimerAnnouncements(input: {
+export function createSessionTimerAnnouncements(input: {
   attemptId: Signal<string>;
   deliveryState: Signal<string>;
   remainingTimeSeconds: Signal<number | null>;

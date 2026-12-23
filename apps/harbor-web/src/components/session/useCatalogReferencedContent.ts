@@ -1,5 +1,5 @@
 import { fetchCatalogReferencedText, isAbortError } from "./catalog-dialog-helpers";
-import type { CatalogDialogContentRequest } from "./useCatalogRequestDialog";
+import type { CatalogDialogContentRequest } from "./createCatalogRequestDialog";
 
 export async function loadCatalogReferencedText(input: {
   lifecycle: {

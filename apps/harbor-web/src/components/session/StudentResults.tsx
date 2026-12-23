@@ -24,6 +24,7 @@ function ResultsHeader({ navigateTo }: Navigation) {
         </div>
         <nav class="assessment-topbar__actions" aria-label="Student">
           <button
+            type="button"
             class="text-action session-utility-action"
             data-testid="session-home-button"
             onClick={() => navigateTo("home")}
@@ -32,6 +33,7 @@ function ResultsHeader({ navigateTo }: Navigation) {
           </button>
           {bootstrappedSession.value && (
             <button
+              type="button"
               class="text-action session-utility-action"
               data-testid="nav-link-details"
               onClick={() => navigateTo("details")}
@@ -112,7 +114,7 @@ function HistoryError() {
   return historyErrorMessage.value ? (
     <div class="review-error" role="alert">
       We couldn’t load your results.{" "}
-      <button class="text-action" onClick={() => void refreshAssessmentHistory()}>
+      <button type="button" class="text-action" onClick={() => void refreshAssessmentHistory()}>
         Try again
       </button>
     </div>
@@ -135,7 +137,7 @@ export function Completion(props: Navigation) {
         <h1>Assessment submitted</h1>
         {attempt && <p class="result-meta">{submitted(attempt)}</p>}
         {historyErrorMessage.value ? <HistoryError /> : <Score attempt={attempt} />}
-        <button class="primary-action" onClick={() => props.navigateTo("history")}>
+        <button type="button" class="primary-action" onClick={() => props.navigateTo("history")}>
           View results <span aria-hidden="true">→</span>
         </button>
         {receipt.status === "confirmed" && (
@@ -197,7 +199,7 @@ export default function StudentResults(props: Navigation) {
         )}
         {entryMode.value === "access-code" && accessCodeForm.accessCode.trim() && (
           <footer>
-            <button class="secondary-action" onClick={() => void launchAccessCode()}>
+            <button type="button" class="secondary-action" onClick={() => void launchAccessCode()}>
               Retake assessment
             </button>
           </footer>
@@ -262,7 +264,7 @@ function AttemptReview({ attempt }: { attempt: Attempt }) {
       {error ? (
         <div role="alert" class="review-error">
           Answer feedback is unavailable.{" "}
-          <button class="text-action" onClick={() => setReload((n) => n + 1)}>
+          <button type="button" class="text-action" onClick={() => setReload((n) => n + 1)}>
             Try again
           </button>
         </div>

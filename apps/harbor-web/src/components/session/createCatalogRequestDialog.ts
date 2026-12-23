@@ -11,7 +11,7 @@ export interface CatalogDialogContentRequest {
 }
 
 /** Owns the renderer subscription, request cancellation, and focus lifetime for a catalog dialog. */
-export function useCatalogRequestDialog(input: {
+export function createCatalogRequestDialog(input: {
   rendererElement: Signal<QtiRendererHost | null>;
   acceptsRequest: (detail: RendererCatalogRequestEventDetail) => boolean;
   openRequest: (detail: RendererCatalogRequestEventDetail) => Promise<void>;

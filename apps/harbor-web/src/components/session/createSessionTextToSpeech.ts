@@ -15,7 +15,7 @@ import {
 
 type TtsPlaybackState = "idle" | "playing" | "paused" | "unsupported";
 
-export function useSessionTextToSpeech(input: {
+export function createSessionTextToSpeech(input: {
   activation: Signal<HarborAfaPnpSupportActivation>;
   traversal: Signal<RendererTextToSpeechTraversal | null>;
   rendererHost: Signal<unknown>;

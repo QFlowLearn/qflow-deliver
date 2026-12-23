@@ -363,7 +363,7 @@ function NotepadPanel(props: NotepadPanelProps) {
       <textarea
         value={props.text.value}
         rows={4}
-        spellcheck={true}
+        spellcheck
         aria-label="Student notes"
         onInput={(event) => {
           props.text.value = event.currentTarget.value;

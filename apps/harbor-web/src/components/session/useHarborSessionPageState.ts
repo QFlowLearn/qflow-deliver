@@ -14,12 +14,12 @@ import {
 } from "@harbor/attempt-protocol";
 import type { HarborRuntimeController } from "@/lib/harbor-runtime";
 import { buildSessionRendererShellProps } from "./session-renderer-shell-props";
-import { useSessionItemNavigator } from "./useSessionItemNavigator";
-import { useSessionCatalogSupports } from "./useSessionCatalogSupports";
+import { createSessionItemNavigator } from "./createSessionItemNavigator";
+import { createSessionCatalogSupports } from "./createSessionCatalogSupports";
 import { resolveSessionCatalogEntries } from "./session-catalog-entries";
-import { useSessionSupportEvidence } from "./useSessionSupportEvidence";
-import { useSessionTextToSpeech } from "./useSessionTextToSpeech";
-import { useSessionTimerAnnouncements } from "./useSessionTimerAnnouncements";
+import { createSessionSupportEvidence } from "./createSessionSupportEvidence";
+import { createSessionTextToSpeech } from "./createSessionTextToSpeech";
+import { createSessionTimerAnnouncements } from "./createSessionTimerAnnouncements";
 import { readNavigatorLanguages, uniqueStringList } from "./session-page-helpers";
 import { resolveSessionCatalogSupportResolution } from "./session-catalog-entries";
 import { previewNeedsRestart } from "@/lib/preview-restore";
@@ -107,7 +107,7 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
     );
 
     const { recordAccommodationSupportEvidence, recordMediaAlternativePanelEvidence } =
-      useSessionSupportEvidence({
+      createSessionSupportEvidence({
         bootstrappedSession,
         attemptClient,
         currentItemPayload,
@@ -118,7 +118,7 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
         supportActivation,
       });
 
-    const catalogSupports = useSessionCatalogSupports({
+    const catalogSupports = createSessionCatalogSupports({
       runtime,
       rendererElement,
       catalogSupportFilters,
@@ -249,7 +249,7 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
       resume: resumeTextToSpeech,
       start: startTextToSpeech,
       stop: stopTextToSpeech,
-    } = useSessionTextToSpeech({
+    } = createSessionTextToSpeech({
       activation: textToSpeechActivation,
       traversal: textToSpeechTraversal,
       rendererHost,
@@ -424,7 +424,7 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
       timerIsBounded,
       timerLabel,
       timerPoliteAnnouncement,
-    } = useSessionTimerAnnouncements({
+    } = createSessionTimerAnnouncements({
       attemptId: computed(() => bootstrappedSession.value?.payload.attemptId ?? ""),
       deliveryState: computed(() => deliveryState.value),
       remainingTimeSeconds: computed(() => deliveryTiming.value.remainingTimeSeconds),
@@ -464,7 +464,7 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
       itemNavigatorFeedback,
       rovingItemStepId,
       setItemStepRef,
-    } = useSessionItemNavigator({
+    } = createSessionItemNavigator({
       runtimeManifest,
       currentItemId,
       currentItemOrdinal,

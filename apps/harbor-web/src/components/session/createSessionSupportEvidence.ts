@@ -35,7 +35,7 @@ export interface AccommodationSupportEvidenceInput {
   language?: string | null;
 }
 
-export function useSessionSupportEvidence(input: {
+export function createSessionSupportEvidence(input: {
   bootstrappedSession: Signal<BootstrappedSession | null>;
   attemptClient: Signal<AttemptClient | null>;
   currentItemPayload: Signal<RuntimeItemPayload | null>;

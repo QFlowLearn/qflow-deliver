@@ -12,7 +12,7 @@ import {
   type ItemNavigatorFeedback,
 } from "./session-page-helpers";
 
-export function useSessionItemNavigator(input: {
+export function createSessionItemNavigator(input: {
   runtimeManifest: Signal<RuntimeManifestSummary | null>;
   currentItemId: Signal<string | null>;
   currentItemOrdinal: Signal<number>;

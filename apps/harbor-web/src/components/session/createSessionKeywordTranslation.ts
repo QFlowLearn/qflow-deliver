@@ -12,13 +12,13 @@ import {
   type RendererCatalogRequestEventDetail,
 } from "@harbor/renderer-adapter";
 import { computed, ref } from "@/lib/preact-reactivity";
-import { useCatalogRequestDialog } from "./useCatalogRequestDialog";
+import { createCatalogRequestDialog } from "./createCatalogRequestDialog";
 import { loadCatalogReferencedText } from "./useCatalogReferencedContent";
 import type {
   KeywordTranslationDialogProps,
   KeywordTranslationMedia,
 } from "./KeywordTranslationDialog";
-import type { AccommodationSupportEvidenceInput } from "./useSessionSupportEvidence";
+import type { AccommodationSupportEvidenceInput } from "./createSessionSupportEvidence";
 
 type TranslationRemoteContent =
   | { readonly status: "none" }
@@ -44,7 +44,7 @@ export interface ResolvedKeywordTranslationDelivery {
 type KeywordTranslationRuntime = Pick<HarborRuntimeController, "currentItemPayload" | "pnpPolicy">;
 
 /** Coordinates language-aware keyword translation requests and presentation. */
-export function useSessionKeywordTranslation(input: {
+export function createSessionKeywordTranslation(input: {
   runtime: KeywordTranslationRuntime;
   rendererElement: Signal<QtiRendererHost | null>;
   catalogLanguages: Signal<readonly string[]>;
@@ -58,7 +58,7 @@ export function useSessionKeywordTranslation(input: {
   const languages = computed(() => input.runtime.pnpPolicy.value.languages);
 
   const state = ref<KeywordTranslationState>({ status: "closed" });
-  const lifecycle = useCatalogRequestDialog({
+  const lifecycle = createCatalogRequestDialog({
     rendererElement: input.rendererElement,
     acceptsRequest: (detail) =>
       entitled.value && detail.delivery.availableSupports.includes("keyword-translation"),

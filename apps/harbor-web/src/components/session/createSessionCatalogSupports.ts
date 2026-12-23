@@ -17,9 +17,9 @@ import {
 import { computed, ref, watch } from "@/lib/preact-reactivity";
 import { buildTextToSpeechSegments } from "./session-page-helpers";
 import { resolveSessionCatalogEntries } from "./session-catalog-entries";
-import { useSessionGlossary } from "./useSessionGlossary";
-import { useSessionKeywordTranslation } from "./useSessionKeywordTranslation";
-import type { AccommodationSupportEvidenceInput } from "./useSessionSupportEvidence";
+import { createSessionGlossary } from "./createSessionGlossary";
+import { createSessionKeywordTranslation } from "./createSessionKeywordTranslation";
+import type { AccommodationSupportEvidenceInput } from "./createSessionSupportEvidence";
 
 type CatalogRuntime = Pick<
   HarborRuntimeController,
@@ -33,7 +33,7 @@ type CatalogRuntime = Pick<
   | "policyState"
 >;
 
-export function useSessionCatalogSupports(input: {
+export function createSessionCatalogSupports(input: {
   runtime: CatalogRuntime;
   rendererElement: Signal<QtiRendererHost | null>;
   catalogSupportFilters: Signal<readonly string[]>;
@@ -175,7 +175,7 @@ export function useSessionCatalogSupports(input: {
     }
   }
 
-  const { glossary, dismissGlossary } = useSessionGlossary({
+  const { glossary, dismissGlossary } = createSessionGlossary({
     glossaryEntitled,
     rendererElement: input.rendererElement,
     currentItemPayload: runtime.currentItemPayload,
@@ -183,7 +183,7 @@ export function useSessionCatalogSupports(input: {
     recordEvidence: input.recordEvidence,
   });
 
-  const { dialog: keywordTranslation, dismissTranslation } = useSessionKeywordTranslation({
+  const { dialog: keywordTranslation, dismissTranslation } = createSessionKeywordTranslation({
     runtime,
     rendererElement: input.rendererElement,
     catalogLanguages,

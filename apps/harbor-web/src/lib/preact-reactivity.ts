@@ -1,6 +1,6 @@
 import { reportUiError } from "./ui-errors";
 import { computed as computedSignal, effect, signal, type Signal } from "@preact/signals";
-import { useEffect, useMemo } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 
 type WatchSource<T> = Signal<T> | (() => T);
 type WatchSourceValue<T> =
@@ -95,7 +95,7 @@ export function onBeforeUnmount(callback: () => void): void {
 }
 
 export function useSetup<T>(factory: () => T): T {
-  const setup = useMemo(() => {
+  const [setup] = useState(() => {
     const lifecycle: SetupLifecycle = {
       mountedCallbacks: [],
       cleanupCallbacks: [],
@@ -110,7 +110,7 @@ export function useSetup<T>(factory: () => T): T {
     } finally {
       activeSetupLifecycle = previousLifecycle;
     }
-  }, []);
+  });
 
   useEffect(() => {
     let active = true;

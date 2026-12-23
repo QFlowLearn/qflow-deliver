@@ -13,14 +13,14 @@ import {
 } from "@harbor/renderer-adapter";
 import { computed, ref } from "@/lib/preact-reactivity";
 import type { RuntimeItemPayload } from "@/lib/runtime-session";
-import { useCatalogRequestDialog } from "./useCatalogRequestDialog";
+import { createCatalogRequestDialog } from "./createCatalogRequestDialog";
 import { loadCatalogReferencedText } from "./useCatalogReferencedContent";
 import type {
   GlossaryDialogProps,
   GlossaryDialogState,
   GlossaryRemoteContent,
 } from "./GlossaryDialog";
-import type { AccommodationSupportEvidenceInput } from "./useSessionSupportEvidence";
+import type { AccommodationSupportEvidenceInput } from "./createSessionSupportEvidence";
 
 type GlossaryState =
   | { readonly status: "closed" }
@@ -31,7 +31,7 @@ type GlossaryState =
       readonly remoteContent: GlossaryRemoteContent;
     };
 
-export function useSessionGlossary(input: {
+export function createSessionGlossary(input: {
   glossaryEntitled: Signal<boolean>;
   rendererElement: Signal<QtiRendererHost | null>;
   currentItemPayload: Signal<RuntimeItemPayload | null>;
@@ -39,7 +39,7 @@ export function useSessionGlossary(input: {
   recordEvidence: (evidence: AccommodationSupportEvidenceInput) => Promise<void>;
 }) {
   const state = ref<GlossaryState>({ status: "closed" });
-  const lifecycle = useCatalogRequestDialog({
+  const lifecycle = createCatalogRequestDialog({
     rendererElement: input.rendererElement,
     acceptsRequest: (detail) =>
       input.glossaryEntitled.value &&
