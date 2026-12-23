@@ -104,9 +104,21 @@ async function resetDb(): Promise<void> {
   } while (cursor);
 }
 
-async function createFixturePackage(itemCount: number): Promise<Uint8Array> {
+async function createFixturePackage(itemCount: number, editions = false): Promise<Uint8Array> {
   const zip = new JSZip();
   let manifest = manifestXml;
+  if (editions)
+    manifest = manifest.replace(
+      '<file href="items/item-1.xml"/>',
+      '<metadata xmlns:csm="http://www.imsglobal.org/xsd/qti/qtiv3p0/imscsmd_v1p1">' +
+        ["2026", "2027"]
+          .map(
+            (v) =>
+              `<csm:curriculumStandardsMetadataSet resourceLabel="qflow:edition:${v}"><csm:curriculumStandardsMetadata providerId="medicine"><csm:setOfGUIDs><csm:labelledGUID><csm:label>Interpretation</csm:label><csm:GUID>DATA-04</csm:GUID></csm:labelledGUID></csm:setOfGUIDs></csm:curriculumStandardsMetadata></csm:curriculumStandardsMetadataSet>`,
+          )
+          .join("") +
+        '</metadata><file href="items/item-1.xml"/>',
+    );
   for (let n = 2; n <= itemCount; n++) {
     const id = "item-" + n;
     manifest = manifest
@@ -1957,7 +1969,7 @@ it("shares only the authorized completed administration, suppresses small groups
       )
       .bind(crypto.randomUUID(), SCORE_AMENDMENTS_TENANT_ID, now, now, now),
   ]);
-  const bytes = await createFixturePackage(100);
+  const bytes = await createFixturePackage(100, true);
   const packageUrl = "https://qflow.local/api/assessments/" + assessment + "/package";
   network.use(
     http.get(
@@ -2054,6 +2066,21 @@ it("shares only the authorized completed administration, suppresses small groups
       .bind(resultId, resultId, n % 2, now, JSON.stringify(inventory.results.map((x) => x.id)))
       .run();
   }
+  const key = (edition: string) => JSON.stringify(["medicine", "DATA-04", edition, null]);
+  const program = {
+    scope: "program-evidence-v1",
+    competency: key("2027"),
+    policy: "latest",
+    from: "2000-01-01",
+    to: "2099-12-31",
+  };
+  const verified = await (await read(program)).json<{ items: { keys: string[] }[] }>();
+  expect(verified.items.flatMap((i) => i.keys).sort()).toEqual([key("2026"), key("2027")]);
+  expect(verified).toMatchObject({ evidence: { status: "Scored", counts: { learners: 6 } } });
+  expect(JSON.stringify(verified)).not.toMatch(/Private|Secret stem|actorId|responseVariables/);
+  expect(await (await read({ ...program, competency: key("2025") })).json()).toMatchObject({
+    evidence: null,
+  });
   const send = async (command: object) => {
     const res = await postJson(path, command);
     expect(res.status, await res.clone().text()).toBe(200);
@@ -2097,10 +2124,14 @@ it("shares only the authorized completed administration, suppresses small groups
   const withheld = await (
     await read()
   ).json<{ snapshot: { attempts: number | null; items: { statistics: unknown }[] } }>();
+  expect(await (await read(program)).json()).toMatchObject({
+    evidence: { status: "Suppressed", counts: null, items: [] },
+  });
   expect(withheld.snapshot.attempts).toBeNull();
   expect(withheld.snapshot.items.every((i) => i.statistics === null)).toBe(true);
   await send({ type: "flag", itemId: inventory.results[0].id, summary: "New issue" });
   expect(await (await read()).json()).toMatchObject({ snapshot: null });
   await grant(false);
+  expect((await read(program)).status).toBe(404);
   expect((await read()).status).toBe(404);
 }, 60000);

@@ -314,7 +314,12 @@ function toPreparedStandardAlignment(
     {
       standardId,
       identitySource: standard.identifier ? "identifier" : standard.targetUrl ? "uri" : "label",
-      standardVersion: standard.attributes?.standardVersion ?? standard.attributes?.version ?? null,
+      standardVersion:
+        standard.attributes?.standardVersion ??
+        standard.attributes?.version ??
+        (standard.resourceLabel?.startsWith("qflow:edition:")
+          ? standard.resourceLabel.slice(14) || null
+          : null),
       code: inferStandardCode(standard.text ?? null),
       label: standard.text ?? null,
       uri: standard.targetUrl ?? null,

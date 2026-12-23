@@ -1,3 +1,9 @@
+import { competencyKey } from "@harbor/attempt-protocol";
+import {
+  evidenceCatalog,
+  selectEvidence,
+  evidenceSnapshot,
+} from "../instructor/services/competency-evidence";
 import { LaunchRequestError } from "../../launch/create-preview-attempt";
 import { readExamReview } from "../instructor/services/exam-review";
 import type { ExamItemStatistics } from "@harbor/attempt-protocol";
@@ -77,6 +83,59 @@ export async function reviewEvidence(db: D1Database, input: Record<string, unkno
     (x) => x.assignment === input.assignment && x.publish === input.publish,
   );
   if (!source) throw new LaunchRequestError(404, "Review unavailable");
+  if (input.scope === "program-evidence-v1") {
+    const tenantId = await db
+      .prepare("SELECT tenant_id FROM qflow_publish_requests WHERE id=? AND qflow_tenant_id=?")
+      .bind(source.publish, tenant)
+      .first<string>("tenant_id");
+    if (!tenantId) throw new LaunchRequestError(404, "Publication unavailable");
+    const { catalog, inventories } = await evidenceCatalog(db, tenantId, [source.assignment]);
+    const inventory = inventories.get(source.version);
+    if (!inventory) throw new LaunchRequestError(404, "Inventory unavailable");
+    const resources = await db
+      .prepare(
+        "SELECT logical_id id,href FROM delivery_artifacts WHERE assessment_version_id=? AND artifact_type='item'",
+      )
+      .bind(source.version)
+      .all<{ id: string; href: string }>();
+    const files = new Map(resources.results.map((r) => [r.id, r.href]));
+    const items = [...inventory].map(([id, standards]) => ({
+      href: files.get(id) ?? null,
+      keys: standards.map(competencyKey),
+    }));
+    let evidence = null;
+    if (
+      typeof input.competency === "string" &&
+      items.some((i) => i.keys.includes(String(input.competency)))
+    ) {
+      const selection = selectEvidence(catalog, {
+        assignmentIds: [source.assignment],
+        section: null,
+        policy: input.policy,
+        from: input.from,
+        to: input.to,
+        competency: input.competency,
+      });
+      const snapshot = await evidenceSnapshot(db, selection, inventories);
+      const row = snapshot.rows[0];
+      // Exclude faculty notes, report authors and all per-learner fields.
+      evidence = {
+        at: snapshot.generatedAt,
+        status: row.status,
+        counts: row.counts,
+        items: row.items.map((i) => ({
+          href: items[i.number - 1].href,
+          learners: i.learners,
+          possible: i.possible,
+          earned: i.earned,
+          missing: i.missing,
+          excluded: i.excluded,
+          revisions: i.revisions,
+        })),
+      };
+    }
+    return json({ schema: "qflow.program-evidence.v1", source, items, evidence });
+  }
   const review = await readExamReview(db, source.assignment);
   if (review.versionId !== source.version)
     throw new LaunchRequestError(409, "Assignment version changed");
