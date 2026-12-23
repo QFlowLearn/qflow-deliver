@@ -10,8 +10,8 @@
   "dependencies": {
     "@harbor/attempt-protocol": "workspace:*",
     "@harbor/content-model": "workspace:*",
-    "@longsightgroup/qti3-core": "0.13.4",
-    "@longsightgroup/qti3-player-preact": "0.13.4",
+    "@longsightgroup/qti3-core": "0.15.0",
+    "@longsightgroup/qti3-player-preact": "0.15.0",
     "preact": "10.29.8"
   }
 }

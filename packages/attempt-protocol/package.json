@@ -8,6 +8,6 @@
   },
   "dependencies": {
     "@harbor/content-model": "workspace:*",
-    "@longsightgroup/qti3-core": "0.13.4"
+    "@longsightgroup/qti3-core": "0.15.0"
   }
 }

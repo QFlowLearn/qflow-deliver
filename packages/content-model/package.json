@@ -7,6 +7,6 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@longsightgroup/qti3-player": "0.13.4"
+    "@longsightgroup/qti3-player": "0.15.0"
   }
 }

@@ -284,11 +284,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/renderer-adapter
       '@longsightgroup/qti3-core':
-        specifier: 0.13.4
-        version: 0.13.4
+        specifier: 0.15.0
+        version: 0.15.0
       '@longsightgroup/qti3-player-preact':
-        specifier: 0.13.4
-        version: 0.13.4(preact@10.29.8)
+        specifier: 0.15.0
+        version: 0.15.0(preact@10.29.8)
       '@preact/signals':
         specifier: 2.12.0
         version: 2.12.0(preact@10.29.8)
@@ -306,14 +306,14 @@ importers:
         specifier: workspace:*
         version: link:../content-model
       '@longsightgroup/qti3-core':
-        specifier: 0.13.4
-        version: 0.13.4
+        specifier: 0.15.0
+        version: 0.15.0
 
   packages/content-model:
     dependencies:
       '@longsightgroup/qti3-player':
-        specifier: 0.13.4
-        version: 0.13.4
+        specifier: 0.15.0
+        version: 0.15.0
 
   packages/db: {}
 
@@ -326,11 +326,11 @@ importers:
         specifier: workspace:*
         version: link:../content-model
       '@longsightgroup/qti3-core':
-        specifier: 0.13.4
-        version: 0.13.4
+        specifier: 0.15.0
+        version: 0.15.0
       '@longsightgroup/qti3-player-preact':
-        specifier: 0.13.4
-        version: 0.13.4(preact@10.29.8)
+        specifier: 0.15.0
+        version: 0.15.0(preact@10.29.8)
       preact:
         specifier: 10.29.8
         version: 10.29.8
@@ -356,11 +356,11 @@ importers:
         specifier: 0.3.0
         version: 0.3.0
       '@longsightgroup/qti3-core':
-        specifier: 0.13.4
-        version: 0.13.4
+        specifier: 0.15.0
+        version: 0.15.0
       '@longsightgroup/qti3-player':
-        specifier: 0.13.4
-        version: 0.13.4
+        specifier: 0.15.0
+        version: 0.15.0
       css-tree:
         specifier: 3.2.1
         version: 3.2.1
@@ -903,16 +903,16 @@ packages:
     resolution: {integrity: sha512-+sNciDfn+PP4RBAWUk3sZKe5u7lEWcKjhHjegeLWCDOY2zNqg2J87TcDdeqJPvzevQwEWJD+pu46tYIpI7uBdA==}
     engines: {node: '>=24.0.0'}
 
-  '@longsightgroup/qti3-core@0.13.4':
-    resolution: {integrity: sha512-WclfRDVAO/ECGRqDsFYaEpg3zt/LGbFBRmODzuIWwxypkoDwaIFbHB4YDtmFJxRpatBS0CCNzR6k+lITO1eRWQ==}
+  '@longsightgroup/qti3-core@0.15.0':
+    resolution: {integrity: sha512-a4YHXcvttoKcQo7sMQ3GzdxWxiKgEh4lDf6kStu2cUEwF7xo8AfDm/BEOw28znlSYpfo13imhwFkzzWcG4Gr9A==}
 
-  '@longsightgroup/qti3-player-preact@0.13.4':
-    resolution: {integrity: sha512-AONPjaUJMfP7IolF8or6AZ7uUTb/v2gZ+fb6902XbhZTEk9CR/YwRVC80yqhiDewElJz040oZC0zynTN6HSpgA==}
+  '@longsightgroup/qti3-player-preact@0.15.0':
+    resolution: {integrity: sha512-OLkdVB8/4BJPqwmPcMrfvBcntY4AGDX/cnYzNH0v5bN7zW21YZxiW48ZZsuYi0O/R5Be0Bcrc6jRaHEbAPi+9w==}
     peerDependencies:
       preact: '>=10.26 <11'
 
-  '@longsightgroup/qti3-player@0.13.4':
-    resolution: {integrity: sha512-GwoAjrKRx+6Cdv4YSi3yw+xrKMmCLuaQeW6zOzCQcULBl5cC6x7aC1ALyeX0QP5jXtumlgok+dR1qo0pZpECKw==}
+  '@longsightgroup/qti3-player@0.15.0':
+    resolution: {integrity: sha512-JT7V3ZInQ+0qlFEmaRAp/BWekkAJhzdcDJE9p6g420cbpnvSDbNHDffptq/CayvPkQEpl/9X2JebktdoGu7coQ==}
 
   '@msw/cloudflare@0.2.0':
     resolution: {integrity: sha512-Df/0SfMVTRuNiFquyD1GtZcZJmSCo47V3MMOWEqFvFs6/Ik/XED7fjW3wjreY6wmS8hzOxlR7WoeCPU/J2yVEg==}
@@ -2921,16 +2921,16 @@ snapshots:
     dependencies:
       fflate: 0.8.4
 
-  '@longsightgroup/qti3-core@0.13.4': {}
+  '@longsightgroup/qti3-core@0.15.0': {}
 
-  '@longsightgroup/qti3-player-preact@0.13.4(preact@10.29.8)':
+  '@longsightgroup/qti3-player-preact@0.15.0(preact@10.29.8)':
     dependencies:
-      '@longsightgroup/qti3-player': 0.13.4
+      '@longsightgroup/qti3-player': 0.15.0
       preact: 10.29.8
 
-  '@longsightgroup/qti3-player@0.13.4':
+  '@longsightgroup/qti3-player@0.15.0':
     dependencies:
-      '@longsightgroup/qti3-core': 0.13.4
+      '@longsightgroup/qti3-core': 0.15.0
 
   '@msw/cloudflare@0.2.0(msw@3.0.10(@types/node@26.6.12)(supports-color@10.2.2)(typescript@7.0.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)))(supports-color@10.2.2)':
     dependencies:
