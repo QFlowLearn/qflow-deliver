@@ -291,7 +291,11 @@ export async function buildQtiPublicationPlan(
         providerId: standard.providerId,
         resourceLabel: standard.resourceLabel,
         weight: standard.weight,
-        metadataJson: JSON.stringify({ source: "qti-csm" }),
+        metadataJson: JSON.stringify({
+          source: "qti-csm",
+          identitySource: standard.identitySource,
+          standardVersion: standard.standardVersion,
+        }),
         createdAt: input.createdAt,
       })),
     ),

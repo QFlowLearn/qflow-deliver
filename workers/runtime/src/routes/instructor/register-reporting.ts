@@ -1,3 +1,4 @@
+import { handleCompetencyEvidence } from "./handlers/competency-evidence";
 import { handlePerformanceReport } from "./handlers/performance-report";
 import { handleExamReview } from "./handlers/exam-review";
 import type { Hono } from "hono";
@@ -19,6 +20,8 @@ import {
 } from "./handlers/reporting";
 
 export function registerReportingRoutes(instructor: Hono<InstructorRouteEnv>): void {
+  instructor.get("/competency-evidence", handleCompetencyEvidence);
+  instructor.post("/competency-evidence", handleCompetencyEvidence);
   instructor.get("/report-exports/catalog", handleInstructorReportExportCatalog);
   instructor.get("/report-exports/data-dictionary", handleInstructorReportDataDictionary);
   instructor.get(

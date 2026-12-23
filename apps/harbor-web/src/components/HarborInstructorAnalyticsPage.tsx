@@ -1,3 +1,4 @@
+import { CompetencyEvidence } from "./CompetencyEvidence";
 import { ExamReviewButton } from "./ExamReview";
 import { ScoreCorrections } from "./ScoreCorrections";
 import { computed, onMounted, ref, useSetup, watch } from "@/lib/preact-reactivity";
@@ -350,6 +351,7 @@ export default function HarborInstructorAnalyticsPage(props: {
         </div>
 
         <div class="analytics-actions">
+          <CompetencyEvidence assignmentId={selectedInstructorAssignmentId.value ?? ""} />
           {selectedInstructorAssignmentId.value && (
             <ExamReviewButton
               key={selectedInstructorAssignmentId.value}

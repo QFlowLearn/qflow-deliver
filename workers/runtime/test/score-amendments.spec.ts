@@ -1,4 +1,10 @@
 import { applyActiveScoreAmendmentsForAttemptResult } from "../src/results/score-amendments";
+import {
+  competencyKey,
+  observed,
+  comparison,
+  type EvidenceWorkspace,
+} from "@harbor/attempt-protocol";
 import JSZip from "jszip";
 import { applyD1Migrations } from "cloudflare:test";
 import { env, exports as workerExports } from "cloudflare:workers";
@@ -41,6 +47,12 @@ async function resetDb(): Promise<void> {
   await applyD1Migrations(HARBOR_DB, TEST_MIGRATIONS);
 
   const knownTables = [
+    "competency_actions",
+    "competency_packets",
+    "competency_reporting_policy",
+    "assignment_section_targets",
+    "section_memberships",
+    "sections",
     "score_amendment_applications",
     "result_score_revisions",
     "score_amendments",
@@ -402,9 +414,12 @@ beforeEach(async () => {
   await resetDb();
 });
 
-async function createExam(learners: { id: string }[], itemCount = 2) {
+async function createExam(
+  learners: { id: string }[],
+  itemCount = 2,
+  assignmentId = "assign_score_amendments_01",
+) {
   const published = await publishFixture(itemCount);
-  const assignmentId = "assign_score_amendments_01";
   const createAssignment = await postJson("/api/instructor/assignments", {
     assignmentId,
     assessmentId: published.assessmentId,
@@ -1585,5 +1600,331 @@ describe("faculty exam review with real score revisions", () => {
     }
     expect((await postJson(path, { ...flag, itemId: "unknown" })).status).toBe(404);
     expect((await review()).history).toEqual([]);
+  });
+});
+
+describe("cross-exam competency evidence", () => {
+  const path = "/api/instructor/competency-evidence";
+  const standard = {
+    provider: "school",
+    id: "DATA-04",
+    label: "Interpret data",
+    version: "2026",
+    uri: null,
+  };
+  const filters = {
+    operation: "compare",
+    section: null,
+    from: "2020-01-01",
+    to: "2099-12-31",
+    policy: "latest",
+    competency: competencyKey(standard),
+  };
+  async function align(version: string, n: number, id = "DATA-04", edition = "2026") {
+    await getTestEnv()
+      .HARBOR_DB.prepare(`INSERT INTO assessment_item_standard_alignments(id,assessment_version_id,item_id,standard_id,standard_label,provider_id,metadata_json,created_at)
+    VALUES(?,?,?,?,'Interpret data','school',?,datetime('now'))`)
+      .bind(
+        crypto.randomUUID(),
+        version,
+        "item-" + n,
+        id,
+        JSON.stringify({ standardVersion: edition }),
+      )
+      .run();
+  }
+  async function compare(body: object) {
+    const res = await postJson(path, { ...filters, ...body });
+    expect(res.status, await res.clone().text()).toBe(200);
+    return res.json<EvidenceWorkspace>();
+  }
+  async function smallExam() {
+    const exam = await examWithResponses();
+    const { db, assignmentId } = exam;
+    const version = await db
+      .prepare("SELECT assessment_version_id FROM assignments WHERE id=?")
+      .bind(assignmentId)
+      .first<string>("assessment_version_id");
+    await align(version!, 1);
+    const body = { ...filters, assignmentIds: [assignmentId] };
+    const policy = async (n: number) =>
+      db
+        .prepare("INSERT OR REPLACE INTO competency_reporting_policy VALUES(?,?)")
+        .bind(SCORE_AMENDMENTS_TENANT_ID, n)
+        .run();
+    await policy(1);
+    return { ...exam, body, policy, version: version! };
+  }
+  it("reconciles 152 submissions to individual item aggregates and the private-data-free committee packet", async () => {
+    const db = getTestEnv().HARBOR_DB;
+    const learners = await Promise.all(
+      Array.from({ length: 80 }, (_, i) => createLearner("program-" + i, "Private learner " + i)),
+    );
+    const assignmentIds = ["block1", "block2", "block3", "old"];
+    for (const [block, id] of assignmentIds.entries()) {
+      const count = block + 2;
+      const { published } = await createExam(learners, count, id);
+      const version = published.assessmentVersionId;
+      await db
+        .prepare("UPDATE assignments SET title=? WHERE id=?")
+        .bind("Block " + (block + 1), id)
+        .run();
+      if (block === 2) continue;
+      if (block === 3) {
+        await align(version, 1, "DATA-04", "2023");
+        continue;
+      }
+      for (let n = 1; n <= count; n++) await align(version, n);
+      await align(version, 1, "ANOTHER");
+      for (const [i, learner] of learners.slice(0, block === 0 ? 80 : 72).entries()) {
+        const attempt = {
+          assignmentId: id,
+          assessmentVersionId: version,
+          learnerId: learner.id,
+          displayName: learner.displayName,
+        };
+        const { attemptId } = await createAssignedAttempt(attempt);
+        // Block 1 has 56 and 40 correct. Block 2 has 60, 54 and 48.
+        const credits = (block === 0 ? [56, 40] : [60, 54, 48]).map((limit) => (i < limit ? 1 : 0));
+        const { resultId } = await seedScoredResult({
+          ...attempt,
+          attemptId,
+          responseSummary: "Protected answer",
+          score: credits[0],
+          maxScore: 1,
+        });
+        await db.batch([
+          ...credits.slice(1).map((credit, j) =>
+            db
+              .prepare(`INSERT INTO attempt_result_items(id,attempt_result_id,item_position,item_id,item_title,answered,score,max_score,created_at)
+        VALUES(?,?,?,?,'Secure stem',1,?,1,datetime('now'))`)
+              .bind(crypto.randomUUID(), resultId, j + 1, "item-" + (j + 2), credit),
+          ),
+          db
+            .prepare("UPDATE attempt_results SET total_score=?,max_score=? WHERE id=?")
+            .bind(credits.filter(Boolean).length, count, resultId),
+        ]);
+      }
+    }
+    const body = { ...filters, assignmentIds };
+    const { rows } = await compare(body);
+    expect(rows.map((r) => r.status)).toEqual([
+      "Scored",
+      "Scored",
+      "No aligned items",
+      "Incompatible version",
+    ]);
+    expect(rows[0].counts).toEqual({
+      learners: 80,
+      observations: 160,
+      earned: 96,
+      possible: 160,
+      missing: 0,
+      excluded: 0,
+    });
+    expect(rows[1].counts).toEqual({
+      learners: 72,
+      observations: 216,
+      earned: 162,
+      possible: 216,
+      missing: 0,
+      excluded: 0,
+    });
+    expect(rows.map((r) => observed(r.counts))).toEqual([60, 75, null, null]);
+    expect(comparison(rows)).toContain("+15 percentage points");
+    expect(rows[2].unmapped).toBe(4);
+    expect(rows[3].incompatible).toBe(1);
+    const second = await compare({
+      ...body,
+      competency: competencyKey({ ...standard, id: "ANOTHER" }),
+    });
+    expect(second.rows[0].counts).toMatchObject({ earned: 56, possible: 80 });
+    const zip = await JSZip.loadAsync(
+      await (await postJson(path, { ...body, operation: "export" })).arrayBuffer(),
+    );
+    const csv = await zip.file("items.csv")!.async("string");
+    expect(
+      csv
+        .split("\n")
+        .slice(1)
+        .map((row) => row.split(",").slice(2, 7).join("/")),
+    ).toEqual([
+      "1/80/80/56/80",
+      "2/80/80/40/80",
+      "1/72/72/60/72",
+      "2/72/72/54/72",
+      "3/72/72/48/72",
+    ]);
+    expect(await zip.file("assessments.csv")!.async("string")).toContain(",72,216,162,216,75,");
+    expect(await zip.file("summary.html")!.async("string")).toContain("+15 percentage points");
+    for (const file of Object.values(zip.files))
+      expect(await file.async("string")).not.toMatch(
+        /Private learner|Protected answer|Secure stem|Example item|George Washington|learner_id/,
+      );
+  }, 30000);
+
+  it("uses first or latest submissions inside the window, including scored zero and missing evidence", async () => {
+    const { db, attempts, submit, body } = await smallExam();
+    await db.prepare("UPDATE attempt_results SET submitted_at='2026-01-10T00:00:00Z'").run();
+    const retake = await submit(0, "B", 0);
+    await db
+      .prepare("UPDATE attempt_results SET submitted_at='2026-02-01T23:59:00Z' WHERE id=?")
+      .bind(retake.resultId)
+      .run();
+    expect((await compare({ ...body, policy: "first" })).rows[0].counts).toMatchObject({
+      learners: 4,
+      earned: 1,
+      possible: 4,
+    });
+    expect((await compare({ ...body, to: "2026-01-31" })).rows[0].counts?.earned).toBe(1);
+    expect(observed((await compare(body)).rows[0].counts)).toBe(0);
+    expect((await compare({ ...body, from: "2026-02-02" })).rows[0].status).toBe("No results");
+    await db.prepare("UPDATE attempt_result_items SET score=NULL WHERE item_id='item-1'").run();
+    expect((await compare(body)).rows[0]).toMatchObject({
+      status: "Missing scores",
+      counts: { missing: 4, possible: 0 },
+    });
+    const actor = await db
+      .prepare("SELECT actor_id FROM attempt_entries WHERE id=?")
+      .bind(attempts[0].attemptId)
+      .first<string>("actor_id");
+    await db
+      .prepare(
+        "INSERT INTO sections(id,tenant_id,source_kind,source_id,title,created_at,updated_at) VALUES('cohort',?,'local','A','Group A','now','now')",
+      )
+      .bind(SCORE_AMENDMENTS_TENANT_ID)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO assignment_section_targets(id,assignment_id,section_id,created_at) VALUES('target',?,'cohort','now')",
+      )
+      .bind(body.assignmentIds[0])
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO section_memberships VALUES('member','cohort',?,'student','active','now','now')",
+      )
+      .bind(actor)
+      .run();
+    expect((await compare({ ...body, section: "cohort" })).rows[0].counts?.missing).toBe(1);
+    expect((await postJson(path, { ...body, section: "unknown" })).status).toBe(403);
+    expect((await postJson(path, { ...body, policy: "best" })).status).toBe(400);
+  });
+  it("ignores label-only mappings and never credits a mapped question that was not delivered", async () => {
+    const { db, body, version } = await smallExam();
+    await align(version, 2, "Interpret data");
+    const catalog = await (
+      await getJson(path)
+    ).json<import("@harbor/attempt-protocol").EvidenceCatalog>();
+    expect(catalog.assignments[0].competencies).toEqual([standard]);
+    await db.prepare("DELETE FROM attempt_result_items WHERE item_id='item-1'").run();
+    const { rows } = await compare(body);
+    expect(rows[0]).toMatchObject({
+      status: "No results",
+      unmappedItems: [2],
+      counts: { observations: 0, possible: 0 },
+    });
+    expect(observed(rows[0].counts)).toBeNull();
+    expect(
+      (
+        await postJson(path, {
+          ...body,
+          operation: "action",
+          action: "Revise",
+          role: "Lead",
+          followUp: "unknown",
+        })
+      ).status,
+    ).toBe(403);
+  });
+  it("weights by available points, unlike assignment mastery, and suppresses sparse item cells", async () => {
+    const { db, body, version, assignmentId, policy, attempts } = await smallExam();
+    await align(version, 2);
+    await db.prepare("UPDATE attempt_result_items SET max_score=3 WHERE item_id='item-2'").run();
+    await db.prepare("UPDATE attempt_results SET max_score=4").run();
+    const report = await (
+      await getJson("/api/instructor/assignments/" + assignmentId + "/reporting")
+    ).json<InstructorAssignmentReportingResponse>();
+    expect(report.standardsMastery.rows[0].averagePercent).toBe(12.5);
+    expect(observed((await compare(body)).rows[0].counts)).toBe(6.25);
+    await db
+      .prepare(
+        "UPDATE attempt_result_items SET score=NULL WHERE item_id='item-2' AND attempt_result_id<>?",
+      )
+      .bind(attempts[0].resultId)
+      .run();
+    await policy(2);
+    expect((await compare(body)).rows[0]).toMatchObject({
+      status: "Suppressed",
+      counts: null,
+      items: [],
+    });
+  });
+  it("keeps the archived ZIP across exclusions and reversals and applies a raised minimum to old downloads", async () => {
+    const { db, body, assignmentId, apply, undo, scores, policy } = await smallExam();
+    const base = "/api/instructor/assignments/" + assignmentId;
+    await postJson(base + "/exam-review", {
+      type: "criteria",
+      criteria: { maxCorrectPercent: null, belowCorrelation: null },
+    });
+    await postJson(base + "/exam-review", { type: "finish" });
+    expect(
+      (await postJson(base + "/performance-report", { summary: "Private committee" })).status,
+    ).toBe(200);
+    const before = await scores();
+    const action = {
+      operation: "action",
+      action: "Review workshop",
+      role: "Block director",
+      followUp: assignmentId,
+    };
+    expect((await compare({ ...body, ...action })).actions[0]).toMatchObject({
+      action: action.action,
+      role: action.role,
+      followUp: assignmentId,
+    });
+    expect((await compare(body)).rows[0].report?.changed).toBe(false);
+    const packet = await (await postJson(path, { ...body, operation: "export" })).arrayBuffer();
+    expect(await scores()).toEqual(before);
+    const packetId = (await compare(body)).packets[0].id;
+    const download = { ...body, operation: "download", packetId };
+    const { amendment } = await apply(exclude);
+    const removed = (await compare(body)).rows[0];
+    expect(removed).toMatchObject({
+      status: "Excluded",
+      counts: { possible: 0, excluded: 4 },
+      report: { changed: true },
+    });
+    expect(removed.items[0]).toMatchObject({ originalEarned: 1, originalPossible: 4 });
+    expect(removed.items[0].revisions[0]).toMatchObject({
+      id: amendment.id,
+      action: exclude.action,
+    });
+    await undo(amendment.id);
+    expect((await compare(body)).rows[0].counts).toMatchObject({ earned: 1, possible: 4 });
+    expect(
+      Buffer.compare(
+        Buffer.from(await (await postJson(path, download)).arrayBuffer()),
+        Buffer.from(packet),
+      ),
+    ).toBe(0);
+    await policy(5);
+    const hidden = await compare({ ...body, minimum: 1 });
+    expect(hidden.rows[0]).toMatchObject({
+      status: "Suppressed",
+      counts: null,
+      report: null,
+      items: [],
+      first: null,
+      last: null,
+    });
+    expect(hidden.packets).toEqual([]);
+    expect((await postJson(path, download)).status).toBe(404);
+    const zip = await JSZip.loadAsync(
+      await (await postJson(path, { ...body, operation: "export" })).arrayBuffer(),
+    );
+    expect((await zip.file("items.csv")!.async("string")).split("\n")).toHaveLength(1);
+    expect(JSON.parse(await zip.file("evidence.json")!.async("string")).rows).toEqual(hidden.rows);
+    expect(await db.prepare("SELECT COUNT(*) n FROM competency_actions").first("n")).toBe(1);
   });
 });

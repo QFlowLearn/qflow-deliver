@@ -1502,3 +1502,37 @@ export async function downloadPerformanceReport(id: string, reportId: string) {
   if (!response.ok) throw await readRuntimeError(response);
   return response.blob();
 }
+
+const evidenceUrl = "/api/instructor/competency-evidence";
+export function loadEvidenceCatalog() {
+  return getJson<import("@harbor/attempt-protocol").EvidenceCatalog>(evidenceUrl);
+}
+export function compareEvidence(
+  filter: import("@harbor/attempt-protocol").EvidenceFilter,
+  action?: import("@harbor/attempt-protocol").EvidenceAction,
+) {
+  return postJson<import("@harbor/attempt-protocol").EvidenceWorkspace>(evidenceUrl, {
+    ...filter,
+    ...action,
+    operation: action ? "action" : "compare",
+  });
+}
+export async function exportEvidence(
+  filter: import("@harbor/attempt-protocol").EvidenceFilter,
+  packetId?: string,
+) {
+  const headers = await createRuntimeContextHeaders();
+  headers.set("content-type", "application/json");
+  const response = await fetch(evidenceUrl, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ ...filter, operation: packetId ? "download" : "export", packetId }),
+  });
+  if (!response.ok) throw await readRuntimeError(response);
+  return {
+    blob: await response.blob(),
+    filename:
+      response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] ??
+      "evidence.zip",
+  };
+}

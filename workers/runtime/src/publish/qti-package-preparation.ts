@@ -47,6 +47,8 @@ import { prepareAssessmentInstructions } from "./assessment-instructions";
 
 /** Reporting alignment projected from qti3 curriculum-standards metadata. */
 export interface PreparedQtiStandardAlignment {
+  readonly identitySource?: "identifier" | "uri" | "label";
+  readonly standardVersion?: string | null;
   readonly standardId: string;
   readonly code: string | null;
   readonly label: string | null;
@@ -311,10 +313,12 @@ function toPreparedStandardAlignment(
   return [
     {
       standardId,
+      identitySource: standard.identifier ? "identifier" : standard.targetUrl ? "uri" : "label",
+      standardVersion: standard.attributes?.standardVersion ?? standard.attributes?.version ?? null,
       code: inferStandardCode(standard.text ?? null),
       label: standard.text ?? null,
       uri: standard.targetUrl ?? null,
-      providerId: standard.providerIdentifier ?? null,
+      providerId: standard.providerIdentifier ?? standard.framework ?? null,
       resourceLabel: standard.resourceLabel ?? null,
       resourcePartId: standard.resourcePartIdentifier ?? null,
       weight: standard.weight ?? null,

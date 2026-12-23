@@ -23,3 +23,4 @@ export * from "./staff";
 export * from "./response-checkpoint";
 export * from "./validation";
 export * from "./performance-report";
+export * from "./competency-evidence";

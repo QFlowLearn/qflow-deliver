@@ -1177,6 +1177,8 @@ describe("immutable publish contracts and schema", () => {
     });
     expect(JSON.parse(standards.results[0]?.metadata_json ?? "{}")).toEqual({
       source: "qti-csm",
+      identitySource: "identifier",
+      standardVersion: null,
     });
   });
 

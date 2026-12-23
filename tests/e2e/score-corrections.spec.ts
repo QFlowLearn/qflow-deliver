@@ -9,7 +9,13 @@ const fixtureRoot = path.resolve(process.cwd(), "tests/fixtures/qti/presidents-s
 
 async function createFixturePackage(): Promise<Buffer> {
   const zip = new JSZip();
-  zip.file("imsmanifest.xml", readFileSync(path.join(fixtureRoot, "imsmanifest.xml"), "utf8"));
+  zip.file(
+    "imsmanifest.xml",
+    readFileSync(path.join(fixtureRoot, "imsmanifest.xml"), "utf8").replace(
+      '<file href="items/item-1.xml"/>',
+      `<metadata><standard-alignment standard-id="DATA-04" framework="School" version="2026">Interpret data</standard-alignment></metadata><file href="items/item-1.xml"/>`,
+    ),
+  );
   for (let i = 1; i <= 12; i++) {
     const name = "items/item-" + i + ".xml";
     zip.file(
@@ -103,7 +109,7 @@ async function submittedExam(page: Page, request: APIRequestContext, parallelInd
   const score = student.getByTestId("latest-submitted-score");
   await expect(score).toHaveText("0 / 12", { timeout: 45000 });
   await page.getByTestId("nav-link-analytics").click();
-  return { student, score };
+  return { student, score, assignmentTitle, assignmentId };
 }
 
 test("instructor previews, applies and reverses corrections to a submitted exam using the keyboard", async ({
@@ -309,4 +315,40 @@ test("faculty review survives a cancelled preview, an applied correction and reo
   expect(text).toContain("Page 1");
   expect(text + JSON.stringify(metadata) + metadata.metadata?.getRaw()).not.toMatch(privateText);
   await task.destroy();
+});
+
+test("a director selects a published competency, records follow-up and exports only released cells", async ({
+  page,
+  request,
+}, info) => {
+  const { assignmentTitle, assignmentId } = await submittedExam(page, request, info.parallelIndex);
+  await expect(page.getByRole("region", { name: "Analytics summary" })).toBeVisible();
+  await page.getByRole("button", { name: "Competency evidence" }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Competency evidence" });
+  const subject = dialog.getByRole("combobox", { name: "Competency", exact: true });
+  await expect(dialog.getByRole("checkbox", { name: new RegExp(assignmentTitle) })).toBeChecked();
+  await expect(subject).toContainText("DATA-04 · Interpret data · School · 2026");
+  await subject.selectOption({ index: 1 });
+  await dialog.getByRole("button", { name: "Compare assessments" }).press("Enter");
+  await expect(dialog.getByRole("cell", { name: "Suppressed" })).toBeVisible();
+  await dialog.getByText(/Program actions/).press("Enter");
+  await dialog.getByLabel("Program action", { exact: true }).fill("Revisit the workshop");
+  await dialog.getByLabel("Responsible role").fill("Block chair");
+  await dialog.getByLabel("Follow-up assessment").selectOption(assignmentId);
+  await dialog.getByRole("button", { name: "Record action" }).click();
+  await expect(dialog.getByText(/Block chair · Revisit/)).toBeVisible();
+  const event = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Export evidence packet" }).click();
+  const zip = await JSZip.loadAsync(readFileSync(await (await event).path()));
+  const summary = await zip.file("summary.html")!.async("string");
+  expect(summary).toContain("Suppressed");
+  expect(summary).not.toMatch(/Revisit the workshop|George Washington|Morgan Lee/);
+  const print = await page.context().newPage();
+  await print.setContent(summary);
+  await print.emulateMedia({ media: "print" });
+  await expect(print.getByRole("heading", { name: /DATA-04/ })).toBeVisible();
+  await expect(print.getByRole("row", { name: new RegExp(assignmentTitle) })).toContainText(
+    "Suppressed",
+  );
+  await expect(dialog.getByText("Saved packets (1)")).toBeVisible();
 });

@@ -440,6 +440,26 @@ describe("staff authorization boundary", () => {
     ).toBe(403);
     const scorer = await identity();
     await grant(scorer.learner.id, "scorer", a.assignmentId);
+    const evidence = "/api/instructor/competency-evidence";
+    expect((await request(evidence, { cookie: staff.cookie })).status).toBe(403);
+    const catalog = await request(evidence, { cookie: scorer.cookie });
+    expect(await catalog.json()).toMatchObject({ assignments: [{ id: a.assignmentId }] });
+    for (const operation of ["compare", "export", "action", "download"]) {
+      const response = await request(evidence, {
+        method: "POST",
+        cookie: scorer.cookie,
+        body: {
+          operation,
+          assignmentIds: [a.assignmentId, b.assignmentId],
+          section: null,
+          from: "2026-01-01",
+          to: "2026-12-31",
+          policy: "first",
+          competency: "fake",
+        },
+      });
+      expect(response.status).toBe(403);
+    }
     const scorerCapabilities = await request(
       `/api/instructor/assignments/${a.assignmentId}/capabilities`,
       { cookie: scorer.cookie },

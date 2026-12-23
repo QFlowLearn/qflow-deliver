@@ -78,6 +78,23 @@ The report uses each learner’s latest scored submission for the assigned versi
 
 A reopened review marks the old edition as superseded. Select an earlier edition to retrieve its original PDF. Draft summaries are local to the open dialog. The embedded fonts cover Latin text. Unsupported characters produce an error before approval.
 
+### Compare competency evidence
+
+From **Analytics**, open **Competency evidence**. Choose assignments in one institution, all participants or a targeted section, a UTC submission window, and the first or latest completed or rescored submission within that window. Select a published competency. The section filter uses current active memberships. Staff need results access for every selected assignment, including any follow-up. Program actions stay with this selection and never modify grades.
+
+A standard matches by provider or framework, ID, version and URI within the institution. Missing versions match only other missing versions. Label-only metadata cannot establish a match. Inventory numbers follow item ID order within the assessment version. Only delivered scores contribute. A scored zero counts and a zero-point exclusion does not. A learner contributes once to the learner count per exam and once per scored item to the observation count.
+
+The observed percentage divides earned by possible points. Assignment mastery in `reporting.ts` averages individual item percentages. For example, 1/1 and 0/3 give 25% of points and 50% mean item credit. Competencies can overlap, so never sum across them. A difference between assessments describes the selected observations and cannot demonstrate individual growth.
+
+The default minimum group size is five. Set the institution's positive integer threshold in D1 with a bound tenant ID and minimum, for example
+
+```sql
+INSERT INTO competency_reporting_policy (tenant_id, minimum_learners)
+VALUES (?, ?) ON CONFLICT(tenant_id) DO UPDATE SET minimum_learners=excluded.minimum_learners;
+```
+
+A small contributing group on any item suppresses the whole assessment row and its drill-down. The ZIP contains a printable HTML summary, assessment and item CSVs, definitions and the aggregate JSON snapshot. It excludes learner records, question text and private program actions. Reopen the same filters to retrieve stored editions. Current access is checked again and editions created under a lower minimum are withheld.
+
 ## Architecture
 
 | Component            | Responsibility                                                                                                               |

@@ -18,6 +18,8 @@ const route = (
 ): StaffRoute => ({ method, path, permission, resource, actor });
 /** Complete management allow-list. New routes are inaccessible until explicitly mapped here. */
 export const STAFF_ROUTES: readonly StaffRoute[] = [
+  route("GET", "/competency-evidence", "results.read", "assignment-list"),
+  route("POST", "/competency-evidence", "results.read", "assignment-list"),
   route("GET", "/assignments", "exam.read", "assignment-list"),
   route("POST", "/assignments", "assessment.manage", "tenant", true),
   route("GET", "/assessment-versions", "assessment.manage"),
