@@ -1483,3 +1483,22 @@ export async function loadAnswerFeedback(
   if (!parsed.ok) throw new RuntimeSessionError("Answer feedback could not be loaded.", 409);
   return parsed.value;
 }
+
+function performancePath(id: string) {
+  return "/api/instructor/assignments/" + encodeURIComponent(id) + "/performance-report";
+}
+export function requestPerformanceReport(
+  id: string,
+  approval?: { summary: string; summaries: string[] },
+) {
+  const path = performancePath(id);
+  type Workspace = import("@harbor/attempt-protocol").PerformanceWorkspace;
+  return approval ? postJson<Workspace>(path, approval) : getJson<Workspace>(path);
+}
+export async function downloadPerformanceReport(id: string, reportId: string) {
+  const response = await fetch(performancePath(id) + "?pdf=" + encodeURIComponent(reportId), {
+    headers: await createRuntimeContextHeaders(),
+  });
+  if (!response.ok) throw await readRuntimeError(response);
+  return response.blob();
+}

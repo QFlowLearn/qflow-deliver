@@ -884,3 +884,8 @@ function exampleValue(columnName: string): string {
 function formatCsvBoolean(value: boolean | undefined): string {
   return value === undefined ? "" : String(value);
 }
+export async function buildPerformancePdf(
+  report: import("@harbor/attempt-protocol").PerformanceReport,
+) {
+  return (await import("./performance-pdf")).renderReport(report);
+}

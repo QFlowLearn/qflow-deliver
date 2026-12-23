@@ -1,3 +1,4 @@
+import { PerformanceReportButton } from "./PerformanceReport";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
   NEXT_USE_ACTIONS,
@@ -134,6 +135,7 @@ function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
           <small>Version {review.versionId}</small>
         </div>
         <div>
+          <PerformanceReportButton assignmentId={assignmentId} />
           <strong>{open} open</strong>
           {review.completed ? (
             <span>Completed · {attribution(review.completed)}</span>

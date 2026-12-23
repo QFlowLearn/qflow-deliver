@@ -9,6 +9,8 @@
     "db:migrate": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local --dir ../../packages/db/migrations --persist-to .wrangler/state"
   },
   "dependencies": {
+    "@fontsource/source-sans-3": "^5.3.2",
+    "@fontsource/source-serif-4": "^5.3.2",
     "@harbor/attempt-protocol": "workspace:*",
     "@harbor/content-model": "workspace:*",
     "@longsightgroup/lti-tool": "0.1.8",
@@ -21,11 +23,13 @@
     "hono": "4.13.24",
     "jose": "^6.3.1",
     "jszip": "^3.10.2",
-    "oauth4webapi": "^3.8.9"
+    "oauth4webapi": "^3.8.9",
+    "pdfkit": "0.17.2"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.1.1",
     "@types/css-tree": "3.2.0",
+    "@types/pdfkit": "^0.17.7",
     "vite": "8.4.2"
   }
 }

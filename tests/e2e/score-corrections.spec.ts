@@ -245,4 +245,68 @@ test("faculty review survives a cancelled preview, an applied correction and reo
   await expect(review.getByText(/Completed ·/)).toBeVisible();
   await expect(review.getByText(/Two readings supported/)).toBeVisible();
   await expect(review.getByText(/Ambiguous wording/)).toBeVisible();
+  await review.getByRole("button", { name: "Performance report" }).click();
+  const dialog = page.getByRole("dialog", { name: "Assessment performance report" });
+  const proof = dialog.getByRole("article");
+  await dialog.getByLabel("Faculty summary").fill("Review completed by the block team.");
+  await dialog.getByLabel("Item 01 rationale").fill("Clarify wording before the next sitting.");
+  await expect(proof).toContainText("Clarify wording");
+  const privateText =
+    /Ambiguous wording|Two readings supported|Second interpretation|Morgan Lee|Thomas Jefferson|George Washington|Opening Warmup/;
+  await expect(proof).not.toContainText(privateText);
+  const approval = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/performance-report") && response.request().method() === "POST",
+  );
+  await dialog.getByRole("button", { name: "Approve and save edition" }).click();
+  const response = await approval;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { report } = (await response.json()).editions[0];
+  expect(report).toMatchObject({
+    submissions: 1,
+    increased: 1,
+    original: { mean: 0 },
+    final: { mean: expect.closeTo(8.333333, 5) },
+  });
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download PDF" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe(report.id + ".pdf");
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const task = getDocument({ data: new Uint8Array(readFileSync(await file.path())) });
+  const pdf = await task.promise;
+  const metadata = await pdf.getMetadata();
+  expect(metadata.info).toMatchObject({
+    Language: "en-US",
+    Title: "Assessment performance report - " + report.title,
+  });
+  expect(await pdf.getAttachments()).toBeNull();
+  expect((await pdf.getMarkInfo())?.get("Marked")).toBe(true);
+  const first = await pdf.getPage(1);
+  const tags = JSON.stringify(await first.getStructTree());
+  expect(tags).toMatch(/H1.*Table.*TR.*TH.*TD.*H2/);
+  const words = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const content = await (await pdf.getPage(i)).getTextContent();
+    words.push(...content.items.map((part) => ("str" in part ? part.str : "")));
+  }
+  const text = words.join(" ").replace(/\s+/g, " ");
+  const html = (await proof.innerText()).replace(/\s+/g, " ");
+  for (const phrase of [
+    report.title,
+    report.id,
+    "0%",
+    "8.33%",
+    "0/1",
+    "1/1",
+    report.summary,
+    report.decisions[0].summary,
+    "Fewer than two complete attempts",
+  ]) {
+    expect(text).toContain(phrase);
+    expect(html).toContain(phrase);
+  }
+  expect(text).toContain("Page 1");
+  expect(text + JSON.stringify(metadata) + metadata.metadata?.getRaw()).not.toMatch(privateText);
+  await task.destroy();
 });

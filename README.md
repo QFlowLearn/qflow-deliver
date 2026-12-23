@@ -70,6 +70,14 @@ The corrected point-biserial compares binary one-point credit with the remaining
 
 Record a rationale and a next-use decision for each open item. Use **Adjust scoring** for grade changes. Applying or reversing a correction requires a fresh review decision. Finish when no open items remain. Faculty notes stay in the staff review history.
 
+### Publish an assessment performance report
+
+In **Review exam**, open **Performance report** to see the distribution copy. Staff with scoring permission can approve an edition after finishing the review. Check the assignment title and enter only public summaries. The report uses item numbers and omits question content, answer choices, learner identities, challenges and internal rationales. Approval saves an edition for download without sending it or changing grades.
+
+The report uses each learner’s latest scored submission for the assigned version, including the same attempt in both columns. Means use individual percentages. Net changes compare the first revision’s previous score with the current result, accounting for exclusions that change the denominator. Missing score pairs are disclosed and omitted from both means and change counts. Item statistics use the same submission selection and their own scored denominators. Review flags still use all reviewed attempts.
+
+A reopened review marks the old edition as superseded. Select an earlier edition to retrieve its original PDF. Draft summaries are local to the open dialog. The embedded fonts cover Latin text. Unsupported characters produce an error before approval.
+
 ## Architecture
 
 | Component            | Responsibility                                                                                                               |

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type {
   AssignmentHistoryResponse,
   ExamReview,
+  PerformanceWorkspace,
   CreateScoreAmendmentResponse,
   DeactivateScoreAmendmentResponse,
   InstructorAssignmentReportingResponse,
@@ -1259,8 +1260,15 @@ it("reconciles all 80 attempts in the 40-point exam example, including learners 
       db
         .prepare(`WITH RECURSIVE seq(n) AS (SELECT 2 UNION ALL SELECT n+1 FROM seq WHERE n<40)
       INSERT INTO attempt_result_items (id,attempt_result_id,item_position,item_id,item_identifier,item_title,answered,score,max_score,outcome_variables_json,created_at)
-      SELECT ?||'-'||n,?,n-1,'item-'||n,'item-'||n,'Question '||n,1,n<=?,1,'[]',? FROM seq`)
-        .bind(resultId, resultId, credit ? 30 : 31, new Date().toISOString()),
+      SELECT ?||'-'||n,?,n-1,'item-'||n,'item-'||n,'Question '||n,1,CASE WHEN n=8 THEN ? WHEN n=32 THEN ? ELSE n<=? END,1,'[]',? FROM seq`)
+        .bind(
+          resultId,
+          resultId,
+          i < 28 ? 1 : 0,
+          i < 28 ? 0 : 1,
+          credit ? 30 : 31,
+          new Date().toISOString(),
+        ),
       db
         .prepare("UPDATE attempt_results SET total_score=30,max_score=40 WHERE id=?")
         .bind(resultId),
@@ -1324,6 +1332,42 @@ it("reconciles all 80 attempts in the 40-point exam example, including learners 
       current: { fullCredit: 68, pointBiserial: expect.closeTo(-0.37998029782867415, 12) },
     },
   });
+  const path = "/api/instructor/assignments/" + assignmentId + "/exam-review";
+  for (const command of [
+    { type: "criteria", criteria: { maxCorrectPercent: null, belowCorrelation: null } },
+    { type: "decision", itemId: "item-8", rationale: "Private key check", nextUse: "reteach" },
+    { type: "decision", itemId: "item-1", rationale: "Private wording", nextUse: "revise" },
+    { type: "finish" },
+  ])
+    expect((await postJson(path, command)).status).toBe(200);
+  const approved = await postJson(path.replace("exam-review", "performance-report"), {
+    summary: "Block 2",
+    summaries: ["Two readings were defensible.", "Review confidence intervals."],
+  });
+  expect(approved.status, await approved.clone().text()).toBe(200);
+  const { editions } = await approved.json<PerformanceWorkspace>();
+  expect(editions[0].report).toMatchObject({
+    submissions: 80,
+    original: { mean: 75, points: 40 },
+    final: { mean: expect.closeTo(76, 10), points: 40 },
+    increased: 32,
+    uniformGain: 1,
+    unchanged: 48,
+    decreased: 0,
+    decisions: [
+      {
+        original: { fullCredit: 36 },
+        final: { fullCredit: 68 },
+        summary: "Two readings were defensible.",
+      },
+      {
+        original: { fullCredit: 28 },
+        final: { fullCredit: 28 },
+        scoring: "Kept original scoring.",
+      },
+    ],
+  });
+  expect(JSON.stringify(editions)).not.toMatch(/Private|choice-c|Candidate|learnerId/);
 }, 30000);
 
 describe("faculty exam review with real score revisions", () => {
@@ -1423,6 +1467,110 @@ describe("faculty exam review with real score revisions", () => {
       analysis: { original: { fullCredit: 1 }, current: { fullCredit: 1 } },
     });
     expect(reversed.items[0].history.at(-1)?.amendmentId).toBe(amendment.id);
+  });
+  it("freezes distribution text and original PDF bytes across exclusion, reversal and a new approval", async () => {
+    const { base, review, apply, undo, scores } = await reviewExam();
+    const path = base + "/performance-report";
+    await review(disable);
+    await review(flag);
+    expect((await postJson(path, {})).status).toBe(409);
+    const read = async () => (await getJson(path)).json<PerformanceWorkspace>();
+    expect((await read()).draft.decisions[0].unresolved).toBe(true);
+    const { amendment } = await apply(exclude);
+    await review(keep);
+    await review(finish);
+    const before = await scores();
+    const response = await postJson(path, {
+      summary: "Committee copy",
+      role: "forged",
+      increased: 99,
+      private: "secret",
+    });
+    expect(response.status, await response.clone().text()).toBe(200);
+    const first = (await response.json<PerformanceWorkspace>()).editions[0];
+    expect(first.report).toMatchObject({
+      submissions: 4,
+      original: { mean: 12.5, points: 2 },
+      final: { mean: 0, points: 1 },
+      decreased: 1,
+      unchanged: 3,
+      increased: 0,
+      summary: "Committee copy",
+    });
+    expect(JSON.stringify(first)).not.toMatch(
+      /Verified denominator|Private challenge|same label|forged|secret/,
+    );
+    expect(await scores()).toEqual(before);
+    const pdf = path + "?pdf=" + first.report.id;
+    const file = await getJson(pdf);
+    expect(file.headers.get("content-type")).toBe("application/pdf");
+    const bytes = await file.arrayBuffer();
+    expect(bytes.byteLength).toBeGreaterThan(10000);
+    expect((await getJson(path + "?pdf=unknown")).status).toBe(404);
+    await undo(amendment.id);
+    expect((await read()).editions[0].superseded).toBe(true);
+    await review(keep);
+    await review(finish);
+    const { editions } = await (await postJson(path, {})).json<PerformanceWorkspace>();
+    expect(editions[0].report).toMatchObject({
+      edition: 2,
+      unchanged: 4,
+      final: { mean: 12.5, points: 2 },
+    });
+    expect(editions[1].report).toEqual(first.report);
+    expect(
+      Buffer.compare(Buffer.from(await (await getJson(pdf)).arrayBuffer()), Buffer.from(bytes)),
+    ).toBe(0);
+  });
+  it("reports unchanged grades, incomplete pairs and the latest retake without falling back to an earlier score", async () => {
+    const { base, db, review, attempts, submit } = await reviewExam();
+    const path = base + "/performance-report";
+    await review(disable);
+    await review(finish);
+    const approved = await (await postJson(path, {})).json<PerformanceWorkspace>();
+    expect(approved.editions[0].report).toMatchObject({
+      unchanged: 4,
+      decisions: [],
+      original: { mean: 12.5 },
+      final: { mean: 12.5 },
+    });
+    const later = await submit(0, "B", 0);
+    await db
+      .prepare("UPDATE attempt_results SET submitted_at='2027-01-01',total_score=NULL WHERE id=?")
+      .bind(later.resultId)
+      .run();
+    const { draft, editions } = await (await getJson(path)).json<PerformanceWorkspace>();
+    expect(editions[0].superseded).toBe(true);
+    expect(draft).toMatchObject({
+      submissions: 4,
+      missing: 1,
+      retakes: 1,
+      unchanged: 3,
+      original: { mean: 0 },
+      final: { mean: 0 },
+    });
+    expect(
+      await db
+        .prepare("SELECT total_score FROM attempt_results WHERE id=?")
+        .bind(attempts[0].resultId)
+        .first("total_score"),
+    ).toBe(1);
+  });
+  it("counts the net percentage once per learner across two item changes", async () => {
+    const { base, apply } = await reviewExam();
+    await apply(replaceKey);
+    await apply({ ...everyone, itemId: "item-2" });
+    const { draft } = await (
+      await getJson(base + "/performance-report")
+    ).json<PerformanceWorkspace>();
+    expect(draft).toMatchObject({
+      submissions: 4,
+      increased: 3,
+      decreased: 0,
+      unchanged: 1,
+      original: { mean: 12.5 },
+      final: { mean: 62.5 },
+    });
   });
   it("rejects invalid settings and unknown questions without recording partial decisions", async () => {
     const { path, review } = await reviewExam();
