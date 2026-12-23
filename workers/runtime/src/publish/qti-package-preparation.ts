@@ -134,7 +134,7 @@ export async function prepareQtiPackage(packageBytes: Uint8Array): Promise<Prepa
     const deliverySourceXml = inlineAssessmentStimuli({
       entriesByPath: entryBytesByPath,
       itemHref: sourceItem.href,
-      itemXml: sourceItem.xml,
+      itemXml: sourceItem.xml.replace(/<!--qflow-standard:[\s\S]*?-->/g, ""),
     });
     const deliveryXml = itemDocument.adaptive
       ? buildInitialAdaptiveDeliveryXml(deliverySourceXml)

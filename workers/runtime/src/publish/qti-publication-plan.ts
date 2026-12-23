@@ -1,3 +1,4 @@
+import { standardFromPackage } from "../results/standard";
 import {
   type AssessmentRecord,
   type AssessmentVersionRecord,
@@ -250,13 +251,17 @@ export async function buildQtiPublicationPlan(
     ),
   ];
 
+  const policy = standardFromPackage(
+    input.preparedPackage.items,
+    !!input.preparedPackage.testSequence,
+  );
   return {
     assessmentTarget: input.assessmentTarget,
     assessmentVersion,
     qtiTimingMetadataJson: JSON.stringify(input.preparedPackage.qtiTiming),
     objects,
     artifacts,
-    itemMetadata: input.preparedPackage.items.map((item) => ({
+    itemMetadata: input.preparedPackage.items.map((item, index) => ({
       id: input.generateId("aimeta"),
       assessmentVersionId: input.assessmentVersionId,
       itemId: item.id,
@@ -267,6 +272,7 @@ export async function buildQtiPublicationPlan(
       metadataJson: JSON.stringify({
         href: item.href,
         standardCount: item.standards.length,
+        ...(policy && index === 0 ? { passingStandard: policy } : {}),
         timeDependent: item.timeDependent,
         durationExpressionTypes: item.durationExpressionTypes,
       }),

@@ -289,6 +289,23 @@ async function loadAuthoritativeHistoryAttempts(
       score_amendment_ids_json: string;
       outcome_variables_json: string;
     }>();
+  const releases = new Map<string, NonNullable<AssignmentHistoryAttemptSummary["releases"]>>();
+  for (let i = 0; i < resultIds.length; i += 80) {
+    const ids = resultIds.slice(i, i + 80);
+    const rows = await db
+      .prepare(
+        "SELECT * FROM standard_releases WHERE result_id IN (" +
+          ids.map(() => "?").join(",") +
+          ") ORDER BY released_at DESC",
+      )
+      .bind(...ids)
+      .all<{ result_id: string; report_id: string; snapshot: string; released_at: string }>();
+    for (const row of rows.results)
+      releases.set(row.result_id, [
+        ...(releases.get(row.result_id) ?? []),
+        { at: row.released_at, report: row.report_id, decision: JSON.parse(row.snapshot) },
+      ]);
+  }
   const revisionByResultId = await readLatestScoreRevisionsByResultId(db, resultIds);
   const itemsByResultId = new Map<string, AttemptSubmissionSummary["items"]>();
 
@@ -333,6 +350,9 @@ async function loadAuthoritativeHistoryAttempts(
             submittedAt: row.submitted_at,
             totalScore: row.total_score,
             maxScore: row.max_score,
+            ...(row.attempt_result_id && releases.has(row.attempt_result_id)
+              ? { releases: releases.get(row.attempt_result_id) }
+              : {}),
             stagedAssessment: summarizeStagedAssessment(
               readVariables(row.test_outcome_variables_json),
               itemRows.results

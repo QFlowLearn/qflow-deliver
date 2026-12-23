@@ -1,3 +1,12 @@
+import amendedXml from "../../../tests/fixtures/qti/author-standard/amended.xml?raw";
+import { scoreSubmissionWithAuthoritativeQti } from "../src/results/qti-server-scoring";
+import type { DeliveryManifest } from "@harbor/content-model";
+import standard0 from "../../../tests/fixtures/qti/author-standard/assessment.xml?raw";
+import standard1 from "../../../tests/fixtures/qti/author-standard/imsmanifest.xml?raw";
+import standard2 from "../../../tests/fixtures/qti/author-standard/items/item-03388ab5-b028-42d4-b1a0-c493814443b9-r1.xml?raw";
+import standard3 from "../../../tests/fixtures/qti/author-standard/items/item-275fc332-c06c-4819-8f49-e0e7e34fe33d-r1.xml?raw";
+import standard4 from "../../../tests/fixtures/qti/author-standard/items/item-5ce76866-cd9c-46c9-b617-4f6eba356b78-r1.xml?raw";
+import standard5 from "../../../tests/fixtures/qti/author-standard/items/item-e9fa034d-bad3-455a-9a6a-5cb39e2780f1-r1.xml?raw";
 import weighted from "../../../tests/fixtures/qti/author-weighted-choice.xml?raw";
 import { network } from "./network";
 import { http } from "msw/http";
@@ -1445,6 +1454,264 @@ describe("faculty exam review with real score revisions", () => {
   };
   const flag = { type: "flag", itemId: "item-1", summary: "Private challenge about denominator" };
   const finish = { type: "finish" };
+  it("imports the approved Author form, releases Jo and Ren, excludes five points and reverses without rewriting committee copies", async () => {
+    const db = getTestEnv().HARBOR_DB,
+      zip = new JSZip();
+    zip.file("assessment.xml", standard0);
+    zip.file("imsmanifest.xml", standard1);
+    zip.file("items/item-03388ab5-b028-42d4-b1a0-c493814443b9-r1.xml", standard2);
+    zip.file("items/item-275fc332-c06c-4819-8f49-e0e7e34fe33d-r1.xml", standard3);
+    zip.file("items/item-5ce76866-cd9c-46c9-b617-4f6eba356b78-r1.xml", standard4);
+    zip.file("items/item-e9fa034d-bad3-455a-9a6a-5cb39e2780f1-r1.xml", standard5);
+
+    const secret = (env as unknown as { QFLOW_HANDOFF_SECRET: string }).QFLOW_HANDOFF_SECRET;
+    const reader = crypto.randomUUID(),
+      tenant = crypto.randomUUID(),
+      assessment = crypto.randomUUID();
+    const now = new Date().toISOString();
+    await db.batch([
+      db
+        .prepare("INSERT INTO qflow_tenant_links VALUES(?,?,?,'active',?,NULL,?,?)")
+        .bind(crypto.randomUUID(), tenant, SCORE_AMENDMENTS_TENANT_ID, now, now, now),
+      db
+        .prepare(
+          "INSERT OR IGNORE INTO tenant_feature_entitlements (id,tenant_id,feature_key,status,effective_at,expires_at,granted_by,reason,created_at,updated_at) VALUES(?,?,'qflow_publish','active',?,NULL,'test','test',?,?)",
+        )
+        .bind(crypto.randomUUID(), SCORE_AMENDMENTS_TENANT_ID, now, now, now),
+    ]);
+    const publish = async () => {
+      const bytes = await zip.generateAsync({ type: "uint8array" });
+      const publish = "qflow-" + crypto.randomUUID();
+      const packageUrl = "https://qflow.local/api/assessments/" + assessment + "/package";
+      network.use(
+        http.get(
+          packageUrl,
+          () =>
+            new Response(new Uint8Array(bytes), { headers: { "content-type": "application/zip" } }),
+        ),
+      );
+      async function signed(path: string, data: object) {
+        const body = JSON.stringify(data);
+        return new Request("https://harbor.local/internal/qflow/" + path, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-harbor-qflow-signature": await signHmacSha256Hex(secret, body),
+          },
+          body,
+        });
+      }
+      const request = await signed("publish", {
+        publishId: publish,
+        qflowTenantId: tenant,
+        qflowAssessmentId: assessment,
+        packageUrl,
+        actorId: reader,
+        issuedAt: now,
+      });
+      const publishedResponse = await qflowPublish({
+        request,
+        url: new URL(request.url),
+        env: { ...getTestEnv(), QFLOW_HANDOFF_SECRET: secret, QFLOW_RUNNER_KEY: "runner-test-key" },
+      });
+      return publishedResponse;
+    };
+    const response = await publish();
+    expect(response.status, await response.clone().text()).toBe(201);
+    const learners = await Promise.all(["Jo", "Ren"].map((name) => createLearner(name, name)));
+    const { assignmentId, published } = await createExam(
+      learners,
+      4,
+      "standards",
+      (await response.json<QflowPublishResponse>()).version,
+    );
+    const assessmentVersionId = published.assessmentVersionId;
+    const inventory = await db
+      .prepare(
+        "SELECT item_id,max_score FROM assessment_item_metadata WHERE assessment_version_id=?",
+      )
+      .bind(assessmentVersionId)
+      .all<{ item_id: string; max_score: number }>();
+    const itemId = inventory.results.find((i) => i.max_score === 5)!.item_id;
+    const bucket = getTestEnv().CONTENT_BUCKET;
+    const manifestKey = await db
+      .prepare("SELECT manifest_object_key FROM assessment_versions WHERE id=?")
+      .bind(assessmentVersionId)
+      .first<string>("manifest_object_key");
+    const manifest = await (await bucket.get(manifestKey!))!.json<DeliveryManifest>();
+    expect(JSON.stringify(manifest)).not.toContain("qflow-standard");
+    for (const resource of Object.values(manifest.items)) {
+      const delivery = await bucket.get(resource.deliveryObjectKey!);
+      expect(await delivery!.text()).not.toContain("qflow-standard");
+    }
+
+    const attempts: string[] = [];
+    for (const [n, user] of learners.entries()) {
+      const { attemptId } = await createAssignedAttempt({
+        assignmentId,
+        assessmentVersionId,
+        learnerId: user.id,
+        displayName: user.displayName,
+      });
+      attempts.push(attemptId);
+      const scored = await scoreSubmissionWithAuthoritativeQti({
+        bucket,
+        manifest,
+        scoredAt: now,
+        materialization: {
+          itemOrder: manifest.itemOrder,
+          testState: null,
+          partStates: {},
+          sectionStates: {},
+          items: Object.fromEntries(
+            inventory.results.map(({ item_id: id, max_score }) => [
+              id,
+              {
+                itemId: id,
+                itemIdentifier: id,
+                itemTitle: id,
+                capturedAt: now,
+                responseVariables: [
+                  {
+                    identifier: "RESPONSE",
+                    value: [65, n ? 5 : 4].includes(max_score) ? "a" : "b",
+                  },
+                ],
+                outcomeVariables: [],
+                validationMessages: [],
+              },
+            ]),
+          ),
+        },
+      });
+      const credit = (id: string) =>
+        Number(scored.items[id].outcomeVariables.find((v) => v.identifier === "SCORE")?.value);
+      const total = manifest.itemOrder.reduce((a, id) => a + credit(id), 0);
+      expect(total).toBe(n ? 70 : 69);
+      const { resultId } = await seedScoredResult({
+        assignmentId,
+        assessmentVersionId,
+        attemptId,
+        responseSummary: "",
+        score: total,
+        maxScore: 100,
+      });
+      await db
+        .prepare("DELETE FROM attempt_result_items WHERE attempt_result_id=?")
+        .bind(resultId)
+        .run();
+      // Learner order differs. Both earn 65, Jo earns another four, Ren another five.
+      for (const [position, item] of (n
+        ? inventory.results.reverse()
+        : inventory.results
+      ).entries()) {
+        await db
+          .prepare(
+            "INSERT INTO attempt_result_items(id,attempt_result_id,item_position,item_id,item_identifier,item_title,answered,response_variables_json,score,max_score,outcome_variables_json,created_at) VALUES(?,?,?,?,?,'Question',1,?,?,?,'[]',?)",
+          )
+          .bind(
+            resultId + position,
+            resultId,
+            position,
+            item.item_id,
+            item.item_id,
+            JSON.stringify(scored.items[item.item_id].responseVariables),
+            credit(item.item_id),
+            item.max_score,
+            new Date().toISOString(),
+          )
+          .run();
+      }
+      await applyActiveScoreAmendmentsForAttemptResult({ db, attemptResultId: resultId });
+    }
+    const base = "/api/instructor/assignments/" + assignmentId,
+      review = base + "/exam-review",
+      report = base + "/performance-report",
+      corrections = base + "/score-amendments";
+    const history = async (n: number) =>
+      (
+        await (
+          await getJson("/api/attempts/" + attempts[n] + "/history")
+        ).json<AssignmentHistoryResponse>()
+      ).attempts[0];
+    const post = async (path: string, body: object, status = 200) => {
+      const response = await postJson(path, body);
+      expect(response.status, await response.clone().text()).toBe(status);
+      return response;
+    };
+    expect((await history(0)).releases).toBeUndefined();
+    expect((await (await getJson(report)).json<PerformanceWorkspace>()).draft.passing).toContain(
+      "suppressed",
+    );
+    await db
+      .prepare("INSERT INTO competency_reporting_policy VALUES (?,2)")
+      .bind(SCORE_AMENDMENTS_TENANT_ID)
+      .run();
+    await post(review, disable);
+    await post(review, finish);
+    const first = (await (await post(report, { release: true })).json<PerformanceWorkspace>())
+      .editions[0].report;
+    expect((await history(0)).releases?.[0].decision.state).toBe("Below");
+    const preview = await (
+      await post(corrections + "/preview", { ...exclude, itemId })
+    ).json<ScoreAmendmentPreviewResponse>();
+    expect(
+      preview.attempts
+        .map((a) => [
+          a.decision?.before.state,
+          a.decision?.after.state,
+          a.decision?.after.requirements[0].boundary,
+        ])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+    ).toEqual([
+      ["Below", "Meets", "66.5"],
+      ["Meets", "Below", "66.5"],
+    ]);
+    expect((await history(1)).releases).toHaveLength(1);
+    const { amendment } = await (
+      await post(corrections, { ...exclude, itemId }, 201)
+    ).json<CreateScoreAmendmentResponse>();
+    expect((await history(0)).releases?.[0].decision.state).toBe("Below");
+    await post(review, { ...keep, itemId });
+    await post(review, finish);
+    const second = (await (await post(report, { release: true })).json<PerformanceWorkspace>())
+      .editions[0].report;
+    expect(second.passing).toContain("to meets 1, to below 1");
+    expect((await history(1)).releases?.map((x) => x.decision.state)).toEqual(["Below", "Meets"]);
+    expect((await getJson(report + "?pdf=" + second.id)).headers.get("content-type")).toBe(
+      "application/pdf",
+    );
+    expect(await (await getJson(corrections + "/export?format=csv")).text()).toContain(
+      "69/95 requires 66.5",
+    );
+    await post(corrections + "/" + amendment.id + "/deactivate", {
+      actor,
+      reason: "Original question restored",
+    });
+    const workspace = await (await getJson(report)).json<PerformanceWorkspace>();
+    expect(workspace.editions[1].report).toEqual(first);
+    expect(workspace.draft.passing).toContain("to meets 0, to below 0");
+    expect((await history(0)).releases).toHaveLength(2);
+    await db.prepare("UPDATE competency_reporting_policy SET minimum_learners=5").run();
+    expect((await getJson(report + "?pdf=" + second.id)).status).toBe(403);
+    expect(await db.prepare("SELECT count(*) n FROM standard_decisions").first("n")).toBe(6);
+    zip.file("items/item-5ce76866-cd9c-46c9-b617-4f6eba356b78-r1.xml", amendedXml);
+    const update = await publish();
+    expect(update.status, await update.clone().text()).toBe(201);
+    const plan = (await (await getJson(report)).json<PerformanceWorkspace>()).amendment;
+    expect(plan).toMatchObject({ attempts: 2, from: "Overall 70%", to: "Overall 69%" });
+    const amendmentBody = { action: "amend", ...plan };
+    await post(report, amendmentBody, 400);
+    const result = await (
+      await post(report, { ...amendmentBody, reason: "Apply faculty decision to this intake" })
+    ).json<PerformanceWorkspace>();
+    expect(result.amendment).toBeUndefined();
+    expect(result.policyHistory?.[0].edition).toBe(plan?.edition);
+    expect(result.draft.standardEdition).toBe(plan?.edition);
+    expect((await history(0)).releases).toHaveLength(2);
+    expect((await history(0)).totalScore).toBe(69);
+    expect(await db.prepare("SELECT count(*) n FROM standard_decisions").first("n")).toBe(8);
+  }, 30000);
   async function reviewExam() {
     const exam = await examWithResponses();
     const base = "/api/instructor/assignments/" + exam.assignmentId;

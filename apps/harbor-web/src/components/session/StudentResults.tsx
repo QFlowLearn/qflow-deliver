@@ -1,3 +1,4 @@
+import { explainDecision } from "@harbor/attempt-protocol";
 import { useEffect, useState } from "preact/hooks";
 import type { AssignmentHistoryAttemptSummary as Attempt } from "@harbor/attempt-protocol";
 import type { AnswerFeedbackResponse } from "@harbor/content-model";
@@ -100,6 +101,15 @@ function Score({ attempt, latest = false }: { attempt?: Attempt | null; latest?:
           </>
         )}
       </strong>
+      {attempt?.releases?.map(({ decision, at, report }, i) => (
+        <p key={report}>
+          <b>{i ? "Previous decision" : "Released decision"}</b> ·{" "}
+          {new Date(at).toLocaleDateString()} · {report}
+          <br />
+          {explainDecision(decision)}
+          {!i && decision.state === "Below" && " Contact your instructor to discuss the next step."}
+        </p>
+      ))}
       {failed && (
         <p>Your submission is saved. Contact your instructor if your score remains unavailable.</p>
       )}
@@ -221,6 +231,7 @@ function PreviousAttempt({ attempt }: { attempt: Attempt }) {
             ? attempt.totalScore
             : attempt.totalScore + " / " + attempt.maxScore}
       </summary>
+      {expanded && attempt.releases?.length && <Score attempt={attempt} />}
       {expanded && <AttemptReview attempt={attempt} />}
     </details>
   );

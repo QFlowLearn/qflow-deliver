@@ -142,6 +142,7 @@ export interface ScoreRevisionApplicationSnapshot {
 }
 
 export interface ScoreRevisionSnapshot {
+  decision?: import("./standard").DecisionChange;
   revisionId: string;
   attemptResultId: string;
   attemptId: string;
@@ -178,6 +179,7 @@ export interface AuthoritativeAttemptResultRecord {
 }
 
 export interface AssignmentHistoryAttemptSummary {
+  releases?: { decision: import("./standard").Decision; at: string; report: string }[];
   stagedAssessment?: import("./staged-results").StagedAssessmentSummary | null;
   attemptId: string;
   assignmentId: string | null;

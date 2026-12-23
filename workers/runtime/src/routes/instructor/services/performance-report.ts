@@ -1,3 +1,5 @@
+import { decisionImpact, type DecisionChange } from "@harbor/attempt-protocol";
+import { readStandard } from "../../../results/standard";
 import type {
   AssignmentActorSnapshot,
   PerformanceReport,
@@ -78,6 +80,16 @@ function text(value: unknown, limit: number) {
   return value.replace(/\s+/g, " ").trim();
 }
 
+export async function committeeMinimum(db: D1Database, id: string) {
+  return (
+    (await db
+      .prepare(
+        "SELECT p.minimum_learners FROM assignments a JOIN assessments s ON s.id=a.assessment_id JOIN competency_reporting_policy p ON p.tenant_id=s.tenant_id WHERE a.id=?",
+      )
+      .bind(id)
+      .first<number>("minimum_learners")) ?? 5
+  );
+}
 export async function performanceWorkspace(
   db: D1Database,
   id: string,
@@ -123,17 +135,66 @@ export async function performanceWorkspace(
     )
     .bind(id)
     .all<{ snapshot: string; review_event_id: number }>();
+  const minimum = await committeeMinimum(db, id);
   const editions = history.results.map((row, i) => ({
     report: JSON.parse(row.snapshot) as PerformanceReport,
     superseded: i > 0 || row.review_event_id !== event?.id,
   }));
+  for (const { report } of editions)
+    if (report.passing && report.submissions < minimum)
+      report.passing = "Passing outcomes suppressed for this cohort.";
   const summaries = approval?.summaries;
   if (summaries !== undefined && !Array.isArray(summaries))
     throw new LaunchRequestError(400, "Invalid decision summaries.");
   const reviewed = review.items
     .map((item, index) => ({ item, number: String(index + 1).padStart(2, "0") }))
     .filter(({ item }) => item.state !== "unflagged");
+  const policy = await readStandard(db, review.versionId, id);
+  for (const e of editions)
+    if (policy && e.report.standardEdition !== policy.edition) e.superseded = true;
+  const changes = new Map<string, DecisionChange>();
+  if (policy) {
+    const records = await db
+      .prepare(
+        "SELECT d.* FROM standard_decisions d JOIN attempt_results r ON r.id=d.result_id WHERE r.assignment_id=? AND r.assessment_version_id=? ORDER BY d.rowid",
+      )
+      .bind(id, review.versionId)
+      .all<{ result_id: string; snapshot: string }>();
+    const population = new Set(results.map((r) => r.id));
+    for (const row of records.results) {
+      if (!population.has(row.result_id)) continue;
+      const after = JSON.parse(row.snapshot);
+      changes.set(row.result_id, { before: changes.get(row.result_id)?.before ?? after, after });
+    }
+    if (changes.size !== results.length)
+      throw new LaunchRequestError(
+        409,
+        "Missing decision records. Recheck scoring before approval.",
+      );
+  }
+  const ungraded = policy
+    ? await db
+        .prepare(
+          "WITH ranked AS (SELECT r.status,ROW_NUMBER() OVER(PARTITION BY e.actor_kind,e.actor_id ORDER BY r.submitted_at DESC,r.finalized_at DESC,r.id DESC) AS position FROM attempt_results r JOIN attempt_entries e ON e.id=r.attempt_id WHERE r.assignment_id=? AND r.assessment_version_id=? AND r.status IN ('pending','complete','rescored') AND e.actor_id IS NOT NULL) SELECT COUNT(*) AS ungraded FROM ranked WHERE position=1 AND status='pending'",
+        )
+        .bind(id, review.versionId)
+        .first<number>("ungraded")
+    : 0;
+  const release = !!policy && approval?.release === true;
+  if (release && (ungraded || [...changes.values()].some((c) => c.after.state === "Pending")))
+    throw new LaunchRequestError(409, "Resolve pending decisions before release.");
   const draft: PerformanceReport = {
+    ...(policy
+      ? {
+          standardEdition: policy.edition,
+          passing:
+            results.length < minimum
+              ? "Passing outcomes suppressed for this cohort."
+              : decisionImpact([...changes.values()]) +
+                (ungraded ? " Awaiting grading on " + ungraded + " latest submissions." : ""),
+          released: release,
+        }
+      : {}),
     id: approval ? "APR-" + crypto.randomUUID().slice(0, 8).toUpperCase() : "Draft",
     edition: editions.length + 1,
     title: assignment!.title,
@@ -174,12 +235,22 @@ export async function performanceWorkspace(
   if (approval && event) {
     if (!results.length) throw new LaunchRequestError(409, "No submissions to report.");
     const pdf = await buildPerformancePdf(draft);
-    await db
-      .prepare(
-        "INSERT INTO performance_reports(id,assignment_id,edition,review_event_id,approved_by,snapshot,pdf) VALUES(?,?,?,?,?,?,?)",
-      )
-      .bind(draft.id, id, draft.edition, event.id, actor.actorId, JSON.stringify(draft), pdf)
-      .run();
+    await db.batch([
+      db
+        .prepare(
+          "INSERT INTO performance_reports(id,assignment_id,edition,review_event_id,approved_by,snapshot,pdf) VALUES(?,?,?,?,?,?,?)",
+        )
+        .bind(draft.id, id, draft.edition, event.id, actor.actorId, JSON.stringify(draft), pdf),
+      ...(release
+        ? [...changes].map(([result, change]) =>
+            db
+              .prepare(
+                "INSERT INTO standard_releases(report_id,result_id,snapshot,released_at) VALUES(?,?,?,?)",
+              )
+              .bind(draft.id, result, JSON.stringify(change.after), draft.approvedAt),
+          )
+        : []),
+    ]);
     return {
       editions: [
         { report: draft, superseded: false },
@@ -189,6 +260,7 @@ export async function performanceWorkspace(
         ...draft,
         id: "Draft",
         edition: draft.edition + 1,
+        ...(policy ? { released: false } : {}),
         approvedAt: null,
         summary: "",
         decisions: draft.decisions.map((d) => ({ ...d, summary: "" })),

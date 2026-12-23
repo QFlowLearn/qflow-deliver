@@ -330,6 +330,7 @@ export interface InstructorLearnerReportEvidenceEvent {
 }
 
 export interface InstructorLearnerReportAttemptRow {
+  standardHistory?: { decision: import("./standard").Decision; at: string; releases: string[] }[];
   attemptId: string;
   status: AttemptStatus;
   launchedAt: string;
@@ -598,6 +599,7 @@ export interface ScoreAmendmentPreviewApplication {
 }
 
 export interface ScoreAmendmentPreviewAttempt {
+  decision?: import("./standard").DecisionChange;
   learnerName: string | null;
   attemptResultId: string;
   attemptId: string;

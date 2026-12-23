@@ -1,3 +1,4 @@
+import { explainDecision, decisionImpact } from "@harbor/attempt-protocol";
 import { useId, useEffect, useRef, useState } from "preact/hooks";
 import type {
   InstructorAssignmentReportingItemRow,
@@ -348,6 +349,9 @@ function Impact({ preview }: { preview: ScoreAmendmentPreviewResponse }) {
           {possible("amendedMaxScore")}
         </div>
       </div>
+      {rows.some((a) => a.decision) && (
+        <p>{decisionImpact(rows.flatMap((a) => (a.decision ? [a.decision] : [])))}</p>
+      )}
       {down > 0 && (
         <strong role="alert">
           This will lower {down} {down === 1 ? "score" : "scores"}.
@@ -379,9 +383,11 @@ function Impact({ preview }: { preview: ScoreAmendmentPreviewResponse }) {
                 </td>
                 <td>
                   {a.currentTotalScore}/{a.currentMaxScore}
+                  {a.decision && <p>{explainDecision(a.decision.before)}</p>}
                 </td>
                 <td>
                   {a.amendedTotalScore}/{a.amendedMaxScore}
+                  {a.decision && <p>{explainDecision(a.decision.after)}</p>}
                 </td>
                 <td>{((a.after - a.before) * 100).toFixed(2)}</td>
               </tr>

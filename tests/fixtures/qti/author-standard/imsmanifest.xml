@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest xmlns="http://www.imsglobal.org/xsd/qti/qtiv3p0/imscp_v1p1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.imsglobal.org/xsd/qti/qtiv3p0/imscp_v1p1 https://purl.imsglobal.org/spec/qti/v3p0/schema/xsd/imsqtiv3p0_imscpv1p2_v1p0.xsd"
+  identifier="pkg-63d69dde-86bb-4208-9c36-fa06eeec6c86">
+  <metadata>
+    <schema>QTI Package</schema>
+    <schemaversion>3.0.0</schemaversion>
+
+  </metadata>
+  <organizations/>
+  <resources>
+    <resource identifier="test-1" type="imsqti_test_xmlv3p0" href="assessment.xml">
+      <file href="assessment.xml"/>
+      <dependency identifierref="item-5ce76866-cd9c-46c9-b617-4f6eba356b78-r1"/>
+      <dependency identifierref="item-275fc332-c06c-4819-8f49-e0e7e34fe33d-r1"/>
+      <dependency identifierref="item-e9fa034d-bad3-455a-9a6a-5cb39e2780f1-r1"/>
+      <dependency identifierref="item-03388ab5-b028-42d4-b1a0-c493814443b9-r1"/>
+    </resource>
+    <resource identifier="item-5ce76866-cd9c-46c9-b617-4f6eba356b78-r1" type="imsqti_item_xmlv3p0" href="items/item-5ce76866-cd9c-46c9-b617-4f6eba356b78-r1.xml">
+      <file href="items/item-5ce76866-cd9c-46c9-b617-4f6eba356b78-r1.xml"/>
+    </resource>
+    <resource identifier="item-275fc332-c06c-4819-8f49-e0e7e34fe33d-r1" type="imsqti_item_xmlv3p0" href="items/item-275fc332-c06c-4819-8f49-e0e7e34fe33d-r1.xml">
+      <file href="items/item-275fc332-c06c-4819-8f49-e0e7e34fe33d-r1.xml"/>
+    </resource>
+    <resource identifier="item-e9fa034d-bad3-455a-9a6a-5cb39e2780f1-r1" type="imsqti_item_xmlv3p0" href="items/item-e9fa034d-bad3-455a-9a6a-5cb39e2780f1-r1.xml">
+      <file href="items/item-e9fa034d-bad3-455a-9a6a-5cb39e2780f1-r1.xml"/>
+    </resource>
+    <resource identifier="item-03388ab5-b028-42d4-b1a0-c493814443b9-r1" type="imsqti_item_xmlv3p0" href="items/item-03388ab5-b028-42d4-b1a0-c493814443b9-r1.xml">
+      <file href="items/item-03388ab5-b028-42d4-b1a0-c493814443b9-r1.xml"/>
+    </resource>
+
+  </resources>
+</manifest>

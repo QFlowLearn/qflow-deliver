@@ -1,3 +1,4 @@
+import { explainDecision } from "@harbor/attempt-protocol";
 import { RuntimeSessionError } from "@/lib/runtime-session";
 import { reportUiError } from "@/lib/ui-errors";
 import StagedAssessmentSummary from "./session/StagedAssessmentSummary";
@@ -678,6 +679,26 @@ export default function HarborInstructorRosterPage(props: {
               </span>
             </section>
 
+            {instructorLearnerReport.value?.learner.id ===
+              state.selectedLearnerRow.value.learner.id &&
+              instructorLearnerReport.value.attempts.map(
+                (a) =>
+                  a.standardHistory && (
+                    <details key={a.attemptId}>
+                      <summary>Passing decisions · {formatTimestamp(a.submittedAt)}</summary>
+                      {a.standardHistory.map((h) => (
+                        <p key={h.decision.revision}>
+                          {explainDecision(h.decision)} · {h.decision.edition}
+                          <br />
+                          {h.releases.length
+                            ? "Released " + h.releases.join(", ")
+                            : "Withheld"} ·{" "}
+                          {formatTimestamp(h.at)}
+                        </p>
+                      ))}
+                    </details>
+                  ),
+              )}
             {instructorLearnerReport.value?.learner.id ===
               state.selectedLearnerRow.value.learner.id &&
               instructorLearnerReport.value.stagedAssessment && (

@@ -75,6 +75,18 @@ export async function readInstructorLearnerReport(input: {
     attemptIds,
   );
   const evidenceSummaryByAttempt = await readEvidenceSummariesByAttempt(input.db, attemptIds);
+  const ledger = await input.db
+    .prepare(
+      "SELECT * FROM standard_decisions WHERE result_id IN (SELECT value FROM json_each(?)) ORDER BY rowid DESC",
+    )
+    .bind(JSON.stringify(resultIds))
+    .all<{ result_id: string; recorded_at: string; snapshot: string }>();
+  const releases = await input.db
+    .prepare(
+      "SELECT * FROM standard_releases WHERE result_id IN (SELECT value FROM json_each(?)) ORDER BY released_at DESC",
+    )
+    .bind(JSON.stringify(resultIds))
+    .all<{ result_id: string; released_at: string; report_id: string; snapshot: string }>();
   const scoreHistory = await readScoreRevisionsByResultId(input.db, resultIds);
   const overrideByLearner = await readOverridesByLearner(input.db, input.assignmentId, [
     input.learnerId,
@@ -132,6 +144,19 @@ export async function readInstructorLearnerReport(input: {
         liveStatuses.get(attempt.attempt_id),
       );
       return {
+        ...(result && ledger.results.some((d) => d.result_id === result.attempt_result_id)
+          ? {
+              standardHistory: ledger.results
+                .filter((d) => d.result_id === result.attempt_result_id)
+                .map((d) => ({
+                  decision: JSON.parse(d.snapshot),
+                  at: d.recorded_at,
+                  releases: releases.results
+                    .filter((r) => r.result_id === d.result_id && r.snapshot === d.snapshot)
+                    .map((r) => r.report_id + " · " + r.released_at),
+                })),
+            }
+          : {}),
         attemptId: attempt.attempt_id,
         status: attemptProjection.status === "not-started" ? "active" : attemptProjection.status,
         launchedAt: attempt.created_at,

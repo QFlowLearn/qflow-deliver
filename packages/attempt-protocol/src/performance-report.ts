@@ -11,6 +11,9 @@ export interface ReportDecision {
 }
 
 export interface PerformanceReport {
+  standardEdition?: string;
+  passing?: string;
+  released?: boolean;
   title: string;
   id: string;
   edition: number;
@@ -36,6 +39,15 @@ export interface PerformanceReport {
 }
 
 export interface PerformanceWorkspace {
+  amendment?: {
+    edition: string;
+    previous: string;
+    from: string;
+    to: string;
+    attempts: number;
+    impact: string;
+  };
+  policyHistory?: { actor: string; approved_at: string; reason: string; edition: string }[];
   draft: PerformanceReport;
   editions: { report: PerformanceReport; superseded: boolean }[];
 }
@@ -97,7 +109,9 @@ export function reportContent(r: PerformanceReport) {
         ? "Faculty reviewed " +
           r.decisions.length +
           (r.decisions.length === 1 ? " item. " : " items. ")
-        : "") + impact,
+        : "") +
+      impact +
+      (r.passing ? " " + r.passing : ""),
     scope:
       "Latest scored submission per learner, compared by percentage." +
       (r.retakes ? " Earlier submissions omitted: " + r.retakes + "." : "") +

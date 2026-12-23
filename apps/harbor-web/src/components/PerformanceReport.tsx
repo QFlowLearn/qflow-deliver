@@ -10,6 +10,8 @@ import { downloadBlobFile } from "@/lib/harbor-runtime/downloads";
 export function PerformanceReportButton({ assignmentId }: { assignmentId: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [data, setData] = useState<PerformanceWorkspace>();
+  const [reason, setReason] = useState("");
+  const [release, setRelease] = useState(false);
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -30,6 +32,8 @@ export function PerformanceReportButton({ assignmentId }: { assignmentId: string
   async function open() {
     dialog.current?.showModal();
     setData(undefined);
+    setReason("");
+    setRelease(false);
     setSelected("");
     await run(async () => {
       const result = await requestPerformanceReport(assignmentId);
@@ -42,10 +46,12 @@ export function PerformanceReportButton({ assignmentId }: { assignmentId: string
     if (!data) return;
     await run(async () => {
       const result = await requestPerformanceReport(assignmentId, {
+        release,
         summary: data.draft.summary,
         summaries: data.draft.decisions.map((d) => d.summary),
       });
       setData(result);
+      setRelease(false);
       setSelected(result.editions[0].report.id);
       dialog.current?.scrollTo(0, 0);
     });
@@ -107,6 +113,51 @@ export function PerformanceReportButton({ assignmentId }: { assignmentId: string
                 </button>
               )}
             </div>
+            {data.policyHistory?.map((h) => (
+              <details key={h.edition}>
+                <summary>Standard approved {h.approved_at}</summary>
+                {h.actor} · {h.edition} · {h.reason}
+              </details>
+            ))}
+            {data.amendment && (
+              <details>
+                <summary>Review new Author standard</summary>
+                <p>
+                  {data.amendment.from} → {data.amendment.to} · {data.draft.title} · All{" "}
+                  {data.amendment.attempts} completed attempts and future submissions for this
+                  assignment.
+                </p>
+                <p>{data.amendment.impact}</p>
+                <label>
+                  Reason for amendment
+                  <textarea value={reason} onInput={(e) => setReason(e.currentTarget.value)} />
+                </label>
+                <button
+                  type="button"
+                  disabled={busy || !reason.trim()}
+                  onClick={() =>
+                    void run(async () => {
+                      if (!data.amendment) return;
+                      const { previous, edition, impact } = data.amendment;
+                      setData(
+                        await requestPerformanceReport(assignmentId, {
+                          action: "amend",
+                          previous,
+                          edition,
+                          impact,
+                          reason,
+                        }),
+                      );
+                      setReason("");
+                      setSelected("");
+                      setRelease(false);
+                    })
+                  }
+                >
+                  Approve amendment and withhold new decisions
+                </button>
+              </details>
+            )}
             {!edition && (
               <>
                 {!report.reviewedAt && (
@@ -114,6 +165,16 @@ export function PerformanceReportButton({ assignmentId }: { assignmentId: string
                     Finish the exam review before approval.{" "}
                     {report.decisions.filter((d) => d.unresolved).length} decisions pending.
                   </p>
+                )}
+                {report.passing && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={release}
+                      onChange={(e) => setRelease(e.currentTarget.checked)}
+                    />{" "}
+                    Release decisions to these learners on approval
+                  </label>
                 )}
                 <details class="report-editor" open={report.decisions.length <= 3}>
                   <summary>Text for distribution</summary>
@@ -196,6 +257,7 @@ function ReportProof({ report: r }: { report: PerformanceReport }) {
           <strong>{c.warning}</strong>
         </p>
       )}
+      {r.released && <p>Decisions released with this edition.</p>}
       {r.summary && <p>{r.summary}</p>}
       <p>{c.scope}</p>
       {r.decisions.length ? (

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<qti-assessment-item
+  xmlns="http://www.imsglobal.org/xsd/imsqtiasi_v3p0"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqtiasi_v3p0
+    https://purl.imsglobal.org/spec/qti/v3p0/schema/xsd/imsqti_asiv3p0p1_v1p0.xsd"
+  identifier="enrichment-3" title="Cell question 3" time-dependent="false" xml:lang="en-US">
+  <qti-response-declaration identifier="RESPONSE" cardinality="single" base-type="identifier">
+    <qti-correct-response>
+      <qti-value>a</qti-value>
+    </qti-correct-response>
+  </qti-response-declaration>
+  <qti-outcome-declaration identifier="SCORE" cardinality="single" base-type="float" normal-maximum="26"/>
+  <qti-outcome-declaration identifier="MAXSCORE" cardinality="single" base-type="float">
+    <qti-default-value><qti-value>26</qti-value></qti-default-value>
+  </qti-outcome-declaration>
+
+  <qti-item-body>
+    <p>Provide the question context.</p>
+    <qti-choice-interaction response-identifier="RESPONSE" shuffle="false" min-choices="1" max-choices="1">
+      <qti-prompt><p>Which structure contains DNA?</p><p>Case d64a38c0-eccf-4be2-ab9b-6df73220d5fe-3.</p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p></qti-prompt>
+      <qti-simple-choice identifier="a">Nucleus</qti-simple-choice>
+      <qti-simple-choice identifier="b">Membrane</qti-simple-choice>
+    </qti-choice-interaction>
+  </qti-item-body>
+  <qti-response-processing>
+    <qti-response-condition>
+      <qti-response-if>
+        <qti-match>
+          <qti-variable identifier="RESPONSE"/>
+          <qti-correct identifier="RESPONSE"/>
+        </qti-match>
+        <qti-set-outcome-value identifier="SCORE">
+          <qti-base-value base-type="float">26</qti-base-value>
+        </qti-set-outcome-value>
+      </qti-response-if>
+      <qti-response-else>
+        <qti-set-outcome-value identifier="SCORE">
+          <qti-base-value base-type="float">0</qti-base-value>
+        </qti-set-outcome-value>
+      </qti-response-else>
+    </qti-response-condition>
+  </qti-response-processing>
+
+</qti-assessment-item>

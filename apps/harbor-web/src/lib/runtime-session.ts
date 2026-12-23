@@ -1500,7 +1500,9 @@ function performancePath(id: string) {
 }
 export function requestPerformanceReport(
   id: string,
-  approval?: { summary: string; summaries: string[] },
+  approval?:
+    | { action: "amend"; previous: string; edition: string; reason: string; impact: string }
+    | { release?: boolean; summary: string; summaries: string[] },
 ) {
   const path = performancePath(id);
   type Workspace = import("@harbor/attempt-protocol").PerformanceWorkspace;

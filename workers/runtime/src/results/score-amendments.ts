@@ -1,3 +1,5 @@
+import { evaluate, firstDecision, recordDecision, readStandard, type Standard } from "./standard";
+import { explainDecision, type DecisionChange } from "@harbor/attempt-protocol";
 import type { Env } from "../env";
 import { publishLtiOutcomeForAttemptResult } from "../lti/outcomes";
 import { readScoreAmendmentOptions, selectedChoice } from "./score-amendment-options";
@@ -96,6 +98,7 @@ interface PlannedCorrection {
 }
 
 interface ScoreAmendmentResultProjection {
+  decision?: DecisionChange;
   appliedItems: AppliedItemProjection[];
   amendedTotalScore: number | null;
   amendedMaxScore: number | null;
@@ -256,10 +259,12 @@ async function planCorrection(input: CorrectionInput) {
   const rows = await readCompletedAttemptResultsForAssignment(input.db, input.assignmentId);
   const plans: PlannedCorrection[] = [];
 
+  const policy = await readStandard(input.db, assignment.assessment_version_id, input.assignmentId);
   for (const result of rows) {
     const projection = await projectScoreAmendmentsToResult({
       db: input.db,
       result,
+      policy,
       amendments: prospectiveAmendments,
       revertAmendment,
     });
@@ -287,6 +292,7 @@ export async function previewScoreAmendment(
   const { plans, request, supersededAmendmentIds, totalScoredAttemptCount } =
     await planCorrection(input);
   const attempts = plans.map(({ result, projection }) => ({
+    ...(projection.decision ? { decision: projection.decision } : {}),
     learnerName: result.learner_name,
     attemptResultId: result.id,
     attemptId: result.attempt_id,
@@ -483,6 +489,7 @@ export async function readScoreAmendmentEvidenceExport(input: {
 export function buildScoreAmendmentEvidenceCsv(
   evidence: ScoreAmendmentEvidenceExportResponse,
 ): string {
+  const decisions = evidence.revisions.some((r) => r.decision);
   const amendmentById = new Map(evidence.amendments.map((amendment) => [amendment.id, amendment]));
   const applicationRows = evidence.revisions.flatMap((revision) =>
     revision.applications.map((application) => {
@@ -511,6 +518,15 @@ export function buildScoreAmendmentEvidenceCsv(
         revision.createdBy.displayName ?? revision.createdBy.actorId,
         revision.createdAt,
         application.appliedAt,
+        ...(decisions
+          ? revision.decision
+            ? [
+                revision.decision.after.edition,
+                explainDecision(revision.decision.before),
+                explainDecision(revision.decision.after),
+              ]
+            : ["", "", ""]
+          : []),
       ];
     }),
   );
@@ -545,10 +561,14 @@ export function buildScoreAmendmentEvidenceCsv(
       amendment.createdBy.displayName ?? amendment.createdBy.actorId,
       amendment.createdAt,
       "",
+      ...(decisions ? ["", "", ""] : []),
     ]);
 
   return buildCsv([
-    [...SCORE_AMENDMENT_EVIDENCE_CSV_HEADERS],
+    [
+      ...SCORE_AMENDMENT_EVIDENCE_CSV_HEADERS,
+      ...(decisions ? ["standard_edition", "decision_before", "decision_after"] : []),
+    ],
     ...applicationRows,
     ...unappliedRows,
   ]);
@@ -636,6 +656,7 @@ export async function applyActiveScoreAmendmentsForAttemptResult(input: {
     )
     .bind(input.attemptResultId)
     .first<AttemptResultRow>();
+  await firstDecision(input.db, input.attemptResultId);
   if (!result?.assignment_id) {
     return {
       appliedAttemptCount: 0,
@@ -654,7 +675,16 @@ export async function applyActiveScoreAmendmentsForAttemptResult(input: {
   return applyScoreAmendmentsToResult({
     db: input.db,
     result,
-    projection: await projectScoreAmendmentsToResult({ db: input.db, result, amendments }),
+    projection: await projectScoreAmendmentsToResult({
+      db: input.db,
+      result,
+      amendments,
+      policy: await readStandard(
+        input.db,
+        amendments[0].assessment_version_id,
+        result.assignment_id,
+      ),
+    }),
     actor: SYSTEM_RESCORE_ACTOR,
     reason: "Active score amendments applied during result finalization",
   });
@@ -722,6 +752,11 @@ async function applyScoreAmendmentsToResult(input: {
       ),
   ];
 
+  if (projection.decision)
+    statements.push(
+      recordDecision(input.db, input.result.id, projection.decision.before, now),
+      recordDecision(input.db, input.result.id, projection.decision.after, now),
+    );
   for (const applied of projection.appliedItems) {
     const outcomeVariables = replaceScoreOutcomeVariables(
       parseOutcomeVariables(applied.item.outcome_variables_json),
@@ -791,6 +826,7 @@ async function applyScoreAmendmentsToResult(input: {
 }
 
 async function projectScoreAmendmentsToResult(input: {
+  policy?: Standard;
   db: D1Database;
   result: AttemptResultRow;
   amendments: ScoreAmendmentRow[];
@@ -910,7 +946,24 @@ async function projectScoreAmendmentsToResult(input: {
     if (!projectedItems.some((i) => i.maxScore !== null && i.maxScore > 0))
       throw new LaunchRequestError(409, "The exam must retain at least one scored point.");
   }
+  const revision = input.policy ? await readNextRevisionNumber(input.db, input.result.id) : 0;
   return {
+    ...(input.policy
+      ? {
+          decision: {
+            before: evaluate(input.policy, items.results, revision - 1),
+            after: evaluate(
+              input.policy,
+              projectedItems.map((i) => ({
+                item_id: i.item.item_id,
+                score: i.score,
+                max_score: i.maxScore,
+              })),
+              revision,
+            ),
+          },
+        }
+      : {}),
     appliedItems,
     amendedTotalScore: sumNullableNumbers(projectedItems.map((entry) => entry.score)),
     amendedMaxScore: sumNullableNumbers(projectedItems.map((entry) => entry.maxScore)),
@@ -978,9 +1031,29 @@ async function readScoreRevisionsForAssignment(
     revisions.map((revision) => revision.id),
   );
 
-  return revisions.map((revision) =>
-    mapScoreRevisionRow(revision, applicationsByRevisionId.get(revision.id) ?? []),
-  );
+  const records = await db
+    .prepare(
+      "SELECT d.* FROM standard_decisions d JOIN attempt_results r ON r.id=d.result_id WHERE r.assignment_id=? ORDER BY d.rowid",
+    )
+    .bind(assignmentId)
+    .all<{ result_id: string; revision: number; snapshot: string }>();
+  const ledger = new Map<string, DecisionChange["before"]>(),
+    initial = new Map<string, DecisionChange["after"]>();
+  for (const d of records.results) {
+    const key = d.result_id + "/" + d.revision;
+    const value = JSON.parse(d.snapshot);
+    if (!initial.has(key)) initial.set(key, value);
+    ledger.set(key, value);
+  }
+  return revisions.map((revision) => {
+    const key = revision.attempt_result_id + "/";
+    const before = ledger.get(key + (revision.revision_number - 1)),
+      after = initial.get(key + revision.revision_number);
+    return {
+      ...mapScoreRevisionRow(revision, applicationsByRevisionId.get(revision.id) ?? []),
+      ...(before && after ? { decision: { before, after } } : {}),
+    };
+  });
 }
 
 async function readScoreRevisionRows(
