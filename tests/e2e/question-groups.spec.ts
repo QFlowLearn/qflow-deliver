@@ -67,8 +67,10 @@ for (const mode of ["shared", "staged"]) {
     const next = page.getByTestId("next-item-button");
     if (mode === "staged") {
       await expect(next).toHaveText("Submit answer and continue");
-      page.once("dialog", (dialog) => dialog.dismiss());
-      await next.press("Enter");
+      await Promise.all([
+        page.waitForEvent("dialog").then((dialog) => dialog.dismiss()),
+        next.press("Enter"),
+      ]);
       await expect(answer).toBeChecked();
       await expect(page.getByTestId("current-item-id")).toHaveText("A");
       page.once("dialog", (dialog) => dialog.accept());

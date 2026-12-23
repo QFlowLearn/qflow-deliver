@@ -4,6 +4,9 @@ import path from "node:path";
 import JSZip from "jszip";
 import { type APIRequestContext, type Page, expect, test } from "@playwright/test";
 
+// All three workflows create assignments in the same instructor and learner workspace.
+test.describe.configure({ mode: "default" });
+
 const workerOrigin = "http://127.0.0.1:8787";
 const fixtureRoot = path.resolve(process.cwd(), "tests/fixtures/qti/presidents-sampler-demo");
 
@@ -64,7 +67,7 @@ async function submittedExam(page: Page, request: APIRequestContext, parallelInd
     return body.learner.id as string;
   });
 
-  const assignmentTitle = `Scoring review ${Date.now()}`;
+  const assignmentTitle = `Scoring review ${parallelIndex}-${Date.now()}`;
 
   await page.getByTestId("nav-link-assessments").click();
   await expect(page).toHaveURL(/\/assessments$/);
