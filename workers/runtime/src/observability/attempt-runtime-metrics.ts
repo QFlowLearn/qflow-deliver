@@ -98,7 +98,7 @@ export function buildOverrideMetric(input: {
 
 export function buildSubmitFinalizationMetric(input: {
   attemptId: string;
-  outcome: "queued" | "consumed" | "failed";
+  outcome: "queued" | "consumed" | "retrying" | "failed";
   latencyMs: number;
   acceptedSequenceNumber: number;
 }): AttemptRuntimeMetric {

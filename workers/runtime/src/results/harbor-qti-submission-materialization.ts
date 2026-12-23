@@ -1,3 +1,4 @@
+import { ResultInputError } from "./result-failure";
 import type { AttemptItemQtiSnapshot, AttemptVariableSnapshot } from "@harbor/attempt-protocol";
 import {
   HARBOR_PENDING_MANUAL_SCORING_STATUS,
@@ -47,7 +48,8 @@ export function materializeHarborQtiItemSubmission(input: {
 }): HarborQtiItemSubmissionMaterialization {
   const parsed = parseQtiXml(input.itemXml);
   if (!parsed.ok || !parsed.document) {
-    throw new Error(
+    throw new ResultInputError(
+      "invalid-qti",
       `Authoritative QTI XML could not be parsed for item ${input.itemId}: ${formatQtiDiagnostics(
         parsed.diagnostics,
       )}`,
@@ -61,7 +63,8 @@ export function materializeHarborQtiItemSubmission(input: {
     allowIncompleteResponses: input.allowIncompleteResponses,
   });
   if (!validation.ok) {
-    throw new Error(
+    throw new ResultInputError(
+      "invalid-responses",
       `Submitted QTI responses failed authoritative validation: ${formatQtiResponseValidationDiagnostics(
         validation.diagnostics,
       )}`,
@@ -84,7 +87,8 @@ export function materializeHarborQtiItemSubmission(input: {
     allowedUndeclaredResponseIdentifiers: [...SERVER_ITEM_RESPONSE_VARIABLES],
   });
   if (!materialized.ok || !materialized.state) {
-    throw new Error(
+    throw new ResultInputError(
+      "scoring",
       `Submitted QTI responses failed authoritative materialization for item ${input.itemId}: ${formatQtiDiagnostics(
         materialized.diagnostics,
       )}`,
@@ -100,7 +104,8 @@ export function materializeHarborQtiItemSubmission(input: {
     scoringDisposition: materialized.scoringDisposition,
   });
   if (shouldRequireNumericScore(parsed.document.item) && materialized.score === null) {
-    throw new Error(
+    throw new ResultInputError(
+      "scoring",
       `Authoritative QTI XML did not produce a numeric SCORE for item ${input.itemId}.`,
     );
   }

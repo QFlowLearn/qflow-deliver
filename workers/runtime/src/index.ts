@@ -1,3 +1,4 @@
+import { reportProcessingHealth } from "./observability/result-health";
 import { AttemptDurableObject } from "./attempts/attempt-durable-object";
 import { createApp } from "./app";
 import type { Env } from "./env";
@@ -5,14 +6,10 @@ import { createOneRosterPreview } from "./provisioning/oneroster-rest-preview";
 import { runDueLtiNrpsSyncSchedules } from "./lti/nrps-sync";
 import {
   consumeSubmitFinalizationBatch,
+  SUBMIT_FINALIZATION_QUEUE_NAME,
   runPendingSubmitFinalizationRequeues,
-  type SubmitFinalizationEnvelope,
 } from "./queues/submit-finalization";
-import {
-  consumeResultExportBatch,
-  RESULT_EXPORT_QUEUE_NAME,
-  type ResultExportEnvelope,
-} from "./queues/result-export";
+import { consumeResultExportBatch, RESULT_EXPORT_QUEUE_NAME } from "./queues/result-export";
 import { ResultRemediationWorkflow } from "./workflows/result-remediation";
 
 export type { Env } from "./env";
@@ -24,20 +21,18 @@ const app = createApp({
 
 export default {
   fetch: app.fetch,
-  async queue(
-    this: void,
-    batch: MessageBatch<SubmitFinalizationEnvelope | ResultExportEnvelope>,
-    env: Env,
-  ): Promise<void> {
+  async queue(this: void, batch: MessageBatch<unknown>, env: Env): Promise<void> {
     if (batch.queue === RESULT_EXPORT_QUEUE_NAME) {
-      await consumeResultExportBatch(batch as MessageBatch<ResultExportEnvelope>, env);
+      await consumeResultExportBatch(batch, env);
       return;
     }
 
-    await consumeSubmitFinalizationBatch(batch as MessageBatch<SubmitFinalizationEnvelope>, env);
+    if (batch.queue !== SUBMIT_FINALIZATION_QUEUE_NAME) throw new Error("Unknown result queue");
+    await consumeSubmitFinalizationBatch(batch, env);
   },
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const now = new Date(controller.scheduledTime).toISOString();
+    ctx.waitUntil(reportProcessingHealth(env.HARBOR_DB, controller.scheduledTime));
     ctx.waitUntil(
       runPendingSubmitFinalizationRequeues({
         env,

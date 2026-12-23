@@ -1,3 +1,4 @@
+import { isNonemptyString } from "@harbor/attempt-protocol";
 import {
   formatLtiServiceError,
   resolveLtiNrpsRoster,
@@ -138,6 +139,18 @@ export async function syncLtiNrpsMembersForAttempt(input: {
     }
 
     const members = membersResult.data;
+    // Check the whole roster before reconciliation can change existing memberships.
+    if (
+      !Array.isArray(members) ||
+      !members.every(
+        (member) =>
+          isNonemptyString(member?.userId) &&
+          Array.isArray(member.roles) &&
+          member.roles.every(isNonemptyString),
+      )
+    ) {
+      throw new Error("LTI roster contains an invalid member identifier or role.");
+    }
     const counts = await upsertLearnerMembershipsFromNrps({
       db: input.env.HARBOR_DB,
       ltiSession,

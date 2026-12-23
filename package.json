@@ -22,7 +22,7 @@
     "test:workers": "pnpm vitest run",
     "test:e2e": "pnpm playwright test --config playwright.config.ts",
     "test:e2e:staff": "pnpm playwright test --config playwright.staff.config.ts",
-    "test:e2e:delivery": "pnpm playwright test --config playwright.config.ts tests/e2e/phase1-renderer.spec.ts tests/e2e/pnp-a11y-support-ui.spec.ts tests/e2e/theme-visuals.spec.ts",
+    "test:e2e:delivery": "pnpm playwright test --config playwright.config.ts tests/e2e/phase1-renderer.spec.ts tests/e2e/pnp-a11y-support-ui.spec.ts tests/e2e/theme-visuals.spec.ts tests/e2e/phase4-chaos.spec.ts tests/e2e/phase8-results-ops.spec.ts",
     "build:worker": "pnpm --dir workers/runtime build"
   },
   "devDependencies": {

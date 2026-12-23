@@ -3,6 +3,7 @@ import {
   applyD1Migrations,
   createExecutionContext,
   createMessageBatch,
+  getQueueResult,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env, exports as workerExports } from "cloudflare:workers";
@@ -717,7 +718,7 @@ describe("result export queue flow", () => {
     });
   });
 
-  it("captures export failures as durable failed status instead of leaving them as console-only errors", async () => {
+  it("retries R2 failures before persisting an exhausted export failure", async () => {
     const payload = await launchPreviewAttempt();
     const queuedSubmits: SubmitFinalizationEnvelope[] = [];
     const queuedExports: ResultExportEnvelope[] = [];
@@ -751,22 +752,41 @@ describe("result export queue flow", () => {
       RESULT_EXPORT_QUEUE: runtimeEnv.RESULT_EXPORT_QUEUE,
     });
 
-    const exportBatch = createMessageBatch(RESULT_EXPORT_QUEUE_NAME, [
-      {
-        id: "msg_result_export_02",
-        timestamp: new Date(receipt.serverTimestamp),
-        attempts: 1,
-        body: queuedExports[0],
-      },
-    ]);
-
-    await consumeResultExportBatch(exportBatch, {
+    const delivery = (attempts: number) =>
+      createMessageBatch(RESULT_EXPORT_QUEUE_NAME, [
+        {
+          id: "msg_result_export_02",
+          timestamp: new Date(receipt.serverTimestamp),
+          attempts,
+          body: queuedExports[0],
+        },
+      ]);
+    const unavailable = {
       HARBOR_DB: getBaseEnv().HARBOR_DB,
       CONTENT_BUCKET: {
         async put() {
           throw new Error("R2 export write failed");
         },
       } as unknown as R2Bucket,
+    };
+    for (const attempt of [1, 2]) {
+      const batch = delivery(attempt);
+      await consumeResultExportBatch(batch, unavailable);
+      expect(await getQueueResult(batch, createExecutionContext())).toMatchObject({
+        explicitAcks: [],
+        retryMessages: [{ msgId: "msg_result_export_02" }],
+      });
+      expect(
+        await unavailable.HARBOR_DB.prepare("SELECT status FROM result_exports WHERE id = ?")
+          .bind(queuedExports[0].exportId)
+          .first("status"),
+      ).toBe("pending");
+    }
+    const last = delivery(3);
+    await consumeResultExportBatch(last, unavailable);
+    expect(await getQueueResult(last, createExecutionContext())).toMatchObject({
+      explicitAcks: ["msg_result_export_02"],
+      retryMessages: [],
     });
 
     const failed = await getBaseEnv()
@@ -784,6 +804,22 @@ describe("result export queue flow", () => {
       status: "failed",
       error_message: "R2 export write failed",
       artifact_path: null,
+    });
+  });
+
+  it("leaves an export without a durable failure record to queue recovery", async () => {
+    const batch = createMessageBatch(RESULT_EXPORT_QUEUE_NAME, [
+      {
+        id: "missing",
+        attempts: 1,
+        timestamp: new Date(),
+        body: { exportId: "missing", attemptId: "unknown", sourceReceiptId: "unknown" },
+      },
+    ]);
+    await consumeResultExportBatch(batch, getBaseEnv());
+    expect(await getQueueResult(batch, createExecutionContext())).toMatchObject({
+      explicitAcks: [],
+      retryMessages: [{ msgId: "missing" }],
     });
   });
 });

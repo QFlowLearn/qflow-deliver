@@ -1,5 +1,6 @@
+import { RESULT_OVERDUE_MS } from "@harbor/attempt-protocol";
 import { reportUiError } from "@/lib/ui-errors";
-import { computed, onMounted, ref, useSetup } from "@/lib/preact-reactivity";
+import { computed, onBeforeUnmount, onMounted, ref, useSetup } from "@/lib/preact-reactivity";
 import type { HarborPage } from "@/App";
 import { useHarborRuntime } from "@/lib/harbor-runtime";
 import type { RuntimeResultsOpsRow } from "@/lib/runtime-session";
@@ -19,7 +20,18 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
   const state = useSetup(() => {
     const selectedTenantId = ref("");
     const selectedAssignmentId = ref("");
-    const selectedStatus = ref<"all" | "pending" | "failed">("all");
+    const selectedStatus = ref<"all" | "pending" | "failed" | "overdue">("all");
+    const checkedAt = ref(Date.now());
+    const overdue = (row: RuntimeResultsOpsRow) =>
+      waitMs(row, checkedAt.value) >= RESULT_OVERDUE_MS;
+    const failedCount = computed(() => resultsOpsRows.value.filter(isFailed).length);
+    const overdueCount = computed(() => resultsOpsRows.value.filter(overdue).length);
+    const scoresWaiting = computed(
+      () => resultsOpsRows.value.filter((row) => row.finalization.status === "pending").length,
+    );
+    const exportsWaiting = computed(
+      () => resultsOpsRows.value.filter((row) => row.export?.status === "pending").length,
+    );
 
     const assignmentOptions = computed(() =>
       resultsOpsFilterOptions.value.assignments.filter(
@@ -27,52 +39,44 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
       ),
     );
 
-    const scopedRows = computed(() =>
-      resultsOpsRows.value.filter((row) => {
-        if (selectedStatus.value === "failed") {
-          return row.finalization.status === "failed" || row.export?.status === "failed";
-        }
-        if (selectedStatus.value === "pending") {
-          return row.finalization.status === "pending" || row.export?.status === "pending";
-        }
-
-        return true;
-      }),
-    );
-
     const prioritizedRows = computed(() =>
-      [...scopedRows.value].sort((left, right) => {
-        const leftSeverity =
-          left.finalization.status === "failed" || left.export?.status === "failed";
-        const rightSeverity =
-          right.finalization.status === "failed" || right.export?.status === "failed";
-
-        if (leftSeverity !== rightSeverity) return leftSeverity ? -1 : 1;
-        return right.finalization.updatedAt.localeCompare(left.finalization.updatedAt);
-      }),
+      resultsOpsRows.value
+        .filter((row) => {
+          switch (selectedStatus.value) {
+            case "failed":
+              return isFailed(row);
+            case "pending":
+              return row.finalization.status === "pending" || row.export?.status === "pending";
+            case "overdue":
+              return overdue(row);
+            default:
+              return true;
+          }
+        })
+        .sort(
+          (a, b) =>
+            Number(isFailed(b)) - Number(isFailed(a)) ||
+            waitMs(b, checkedAt.value) - waitMs(a, checkedAt.value),
+        ),
     );
 
-    const failedRowCount = computed(
-      () =>
-        scopedRows.value.filter(
-          (row) => row.finalization.status === "failed" || row.export?.status === "failed",
-        ).length,
-    );
-
-    const pendingRowCount = computed(
-      () =>
-        scopedRows.value.filter(
-          (row) => row.finalization.status === "pending" || row.export?.status === "pending",
-        ).length,
-    );
-
-    onMounted(refreshFilteredResults);
+    let timer: ReturnType<typeof setInterval>;
+    onMounted(() => {
+      timer = setInterval(() => {
+        if (!document.hidden && !resultsOpsLoading.value && !resultsOpsBusyAttemptId.value) {
+          refreshFilteredResults().catch(reportUiError);
+        }
+      }, 60_000);
+      return refreshFilteredResults();
+    });
+    onBeforeUnmount(() => clearInterval(timer));
 
     async function refreshFilteredResults(): Promise<void> {
       await refreshResultsOps({
         tenantId: selectedTenantId.value || undefined,
         assignmentId: selectedAssignmentId.value || undefined,
       });
+      checkedAt.value = Date.now();
     }
 
     async function selectTenant(): Promise<void> {
@@ -90,8 +94,12 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
     return {
       assignmentOptions,
       clearFilters,
-      failedRowCount,
-      pendingRowCount,
+      failedCount,
+      overdueCount,
+      scoresWaiting,
+      exportsWaiting,
+      overdue,
+      checkedAt,
       prioritizedRows,
       refreshFilteredResults,
       selectTenant,
@@ -106,24 +114,20 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
       <section class="results-ops-hero">
         <div>
           <h1 data-testid="results-ops-page-title">Score processing</h1>
-          <div class="detail-summary">
-            <span class="summary-pill">
-              <strong>{state.pendingRowCount.value}</strong> pending
-            </span>
-            <span class="summary-pill">
-              <strong>{state.failedRowCount.value}</strong> failed
-            </span>
-            <span class="summary-pill">
-              <strong>{resultsOpsSummary.value.exports.pendingCount}</strong> pending exports
-            </span>
-            <span class="summary-pill">
-              <strong>{resultsOpsSummary.value.exports.failedCount}</strong> failed exports
-            </span>
-            <span class="summary-pill" data-testid="results-ops-resend-summary">
-              <strong>{resultsOpsSummary.value.exports.retryCompleteCount}</strong> completed retry
-              exports
-            </span>
-          </div>
+          {!resultsOpsError.value && (
+            <div class="detail-summary">
+              <span class="summary-pill">
+                <strong>{state.scoresWaiting.value}</strong> pending scores
+              </span>
+              <span class="summary-pill">
+                <strong>{state.exportsWaiting.value}</strong> pending exports
+              </span>
+              <span class="summary-pill" data-testid="results-ops-resend-summary">
+                <strong>{resultsOpsSummary.value.exports.retryCompleteCount}</strong> completed
+                retry exports
+              </span>
+            </div>
+          )}
         </div>
 
         <div class="hero-actions">
@@ -137,6 +141,15 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
             {resultsOpsLoading.value ? "Refreshing" : "Refresh"}
           </button>
         </div>
+
+        {!resultsOpsError.value &&
+          (state.failedCount.value > 0 || state.overdueCount.value > 0) && (
+            <div class="processing-alert" role="alert">
+              <strong>Needs attention</strong>
+              <span>{state.failedCount.value} failed</span>
+              <span>{state.overdueCount.value} waiting at least 1 minute</span>
+            </div>
+          )}
 
         <div class="results-ops-filters">
           <label class="filter-control">
@@ -186,12 +199,14 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
                 state.selectedStatus.value = event.currentTarget.value as
                   | "all"
                   | "pending"
+                  | "overdue"
                   | "failed";
               }}
             >
               <option value="all">All statuses</option>
               <option value="failed">Failed</option>
               <option value="pending">Pending</option>
+              <option value="overdue">Overdue</option>
             </select>
           </label>
 
@@ -217,7 +232,7 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
         </section>
       ) : state.prioritizedRows.value.length === 0 ? (
         <section class="results-ops-empty">
-          <strong>All clear</strong>
+          <strong>{resultsOpsRows.value.length ? "No matching results" : "All clear"}</strong>
         </section>
       ) : (
         <section class="results-ops-list">
@@ -240,6 +255,11 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
                   </div>
 
                   <div class="row-badges">
+                    {state.overdue(row) && (
+                      <span class="status-pill" data-tone="failed">
+                        Waiting {formatWait(waitMs(row, state.checkedAt.value))}
+                      </span>
+                    )}
                     <span class="status-pill" data-tone={row.finalization.status}>
                       Finalization {formatStatus(row.finalization.status)}
                     </span>
@@ -273,7 +293,11 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
                     </button>
                   ) : (
                     <p class="meta-line">
-                      {row.remediation.latestRequest ? "Retry in progress" : "No action needed"}
+                      {row.remediation.latestRequest?.status === "pending"
+                        ? "Retry in progress"
+                        : state.overdue(row)
+                          ? "Processing delayed"
+                          : "No action needed"}
                     </p>
                   )}
                 </div>
@@ -292,6 +316,27 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
       reason: buildRetryReason(row),
     });
   }
+}
+
+function isFailed(row: RuntimeResultsOpsRow) {
+  return row.finalization.status === "failed" || row.export?.status === "failed";
+}
+
+function waitMs(row: RuntimeResultsOpsRow, now: number) {
+  const since =
+    row.finalization.status === "pending"
+      ? row.finalization.submittedAt
+      : row.export?.status === "pending"
+        ? row.export.updatedAt
+        : null;
+  return since ? Math.max(0, now - Date.parse(since)) : 0;
+}
+
+function formatWait(ms: number) {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return minutes + " min";
+  if (minutes < 1440) return Math.floor(minutes / 60) + " h " + (minutes % 60) + " min";
+  return Math.floor(minutes / 1440) + " d " + (Math.floor(minutes / 60) % 24) + " h";
 }
 
 function readPrimaryScope(row: RuntimeResultsOpsRow): "result-finalization" | "result-export" {

@@ -8,7 +8,7 @@ import type {
   AuthoritativeAttemptSessionState,
   CurrentItemRef,
 } from "@harbor/attempt-protocol";
-import { applyOptimisticDeliveryPreferences } from "@harbor/attempt-protocol";
+import { applyOptimisticDeliveryPreferences, isCommitResponse } from "@harbor/attempt-protocol";
 import { isSubmissionEvent } from "./submission-state";
 
 import type {
@@ -411,7 +411,10 @@ export function createFetchAttemptTransport(
         throw await readAttemptClientError(response);
       }
 
-      return response.json() as Promise<AttemptEventCommitResponse>;
+      const result: unknown = await response.json();
+      if (!isCommitResponse(result, event))
+        throw new Error("The server did not confirm this change. Your work is still queued.");
+      return result;
     },
   };
 }
@@ -631,7 +634,7 @@ function parseAttemptClientAuthoritativeRejection(
     highestCommittedSequence < 0 ||
     !Number.isInteger(nextSequenceNumber) ||
     typeof nextSequenceNumber !== "number" ||
-    nextSequenceNumber < 1 ||
+    nextSequenceNumber !== highestCommittedSequence + 1 ||
     !rawDeliveryPreferences ||
     typeof rawDeliveryPreferences !== "object"
   ) {

@@ -1,5 +1,6 @@
 import type {
   AssignmentActorSnapshot,
+  AttemptResultStatus,
   ResultOpsFilterOptionsSnapshot,
   ResultOpsRowContextSnapshot,
   ResultOpsSummarySnapshot,
@@ -36,19 +37,36 @@ interface ResultFinalizationRow {
 }
 
 interface ResultFinalizationOpsRow extends ResultFinalizationRow {
+  score_status: AttemptResultStatus | null;
+  total_score: number | null;
+  max_score: number | null;
+  passed: number | null;
+  score_finalized_at: string | null;
+  export_id: string | null;
+  export_status: ResultExportRow["status"];
+  export_format: ResultExportRow["export_format"];
+  retry_of_export_id: string | null;
+  export_updated_at: string;
+  export_error: string | null;
+  exported_at: string | null;
+  artifact_path: string | null;
+  artifact_content_type: string | null;
+  artifact_size_bytes: number | null;
+  artifact_sha256: string | null;
+  pending_requests: number;
+  failed_requests: number;
+  request_id: string | null;
+  request_scope: ResultRemediationRequestRow["scope_kind"];
+  request_status: ResultRemediationRequestRow["status"];
+  retry_of_request_id: string | null;
+  requested_at: string;
+  completed_at: string | null;
+  request_error: string | null;
   assessment_id: string;
   assessment_slug: string;
   assessment_title: string;
   tenant_id: string;
   assignment_title: string | null;
-}
-
-interface AttemptResultRow {
-  status: "pending" | "complete" | "failed" | "rescored";
-  total_score: number | null;
-  max_score: number | null;
-  passed: number | null;
-  finalized_at: string | null;
 }
 
 interface ResultExportRow {
@@ -208,7 +226,16 @@ async function readResultsOpsRows(db: D1Database, tenantId: string): Promise<Res
               result_finalizations.error_message,
               result_finalizations.submitted_at,
               result_finalizations.finalized_at,
-              result_finalizations.updated_at
+              result_finalizations.updated_at,
+              ar.status AS score_status, ar.total_score, ar.max_score, ar.passed,
+              ar.finalized_at AS score_finalized_at,
+              e.id AS export_id, e.status AS export_status, e.export_format,
+              e.retry_of_export_id, e.updated_at AS export_updated_at, e.error_message AS export_error,
+              e.exported_at, e.artifact_path, e.artifact_content_type, e.artifact_size_bytes, e.artifact_sha256,
+              (SELECT COUNT(*) FROM result_remediation_requests WHERE attempt_id = result_finalizations.attempt_id AND status = 'pending') AS pending_requests,
+              (SELECT COUNT(*) FROM result_remediation_requests WHERE attempt_id = result_finalizations.attempt_id AND status = 'failed') AS failed_requests,
+              rr.id AS request_id, rr.scope_kind AS request_scope, rr.status AS request_status,
+              rr.retry_of_request_id, rr.created_at AS requested_at, rr.completed_at, rr.error_message AS request_error
          FROM result_finalizations
          INNER JOIN assessment_versions
            ON assessment_versions.id = result_finalizations.assessment_version_id
@@ -216,63 +243,76 @@ async function readResultsOpsRows(db: D1Database, tenantId: string): Promise<Res
            ON assessments.id = assessment_versions.assessment_id
          LEFT JOIN assignments
            ON assignments.id = result_finalizations.assignment_id
+         LEFT JOIN attempt_results ar ON ar.attempt_id = result_finalizations.attempt_id
+         LEFT JOIN result_exports e ON e.id = (
+           SELECT id FROM result_exports WHERE result_finalization_id = result_finalizations.id
+           ORDER BY created_at DESC, rowid DESC LIMIT 1)
+         LEFT JOIN result_remediation_requests rr ON rr.id = (
+           SELECT id FROM result_remediation_requests WHERE attempt_id = result_finalizations.attempt_id
+           ORDER BY created_at DESC, rowid DESC LIMIT 1)
         WHERE assessments.tenant_id = ?
+          AND (result_finalizations.status != 'complete' OR e.status IN ('pending', 'failed'))
         ORDER BY result_finalizations.updated_at DESC`,
     )
     .bind(tenantId)
     .all<ResultFinalizationOpsRow>();
 
-  const rows = await Promise.all(
-    finalizations.results.map(async (finalization) => {
-      const [attemptResult, latestExport, remediation] = await Promise.all([
-        readAttemptResult(db, finalization.attempt_id),
-        readLatestExport(db, finalization.id),
-        readRemediationStateSnapshot(db, finalization.attempt_id),
-      ]);
-
-      if (
-        finalization.status === "complete" &&
-        (!latestExport || latestExport.status === "complete")
-      ) {
-        return null;
-      }
-
-      return {
-        attemptId: finalization.attempt_id,
-        assignmentId: finalization.assignment_id,
-        assessmentVersionId: finalization.assessment_version_id,
-        sourceReceiptId: finalization.source_receipt_id,
-        context: {
-          tenantId: finalization.tenant_id,
-          assessmentId: finalization.assessment_id,
-          assessmentSlug: finalization.assessment_slug,
-          assessmentTitle: finalization.assessment_title,
-          assignmentTitle: finalization.assignment_title,
-        },
-        finalization: {
-          finalizationId: finalization.id,
-          status: finalization.status,
-          errorMessage: finalization.error_message,
-          submittedAt: finalization.submitted_at,
-          finalizedAt: finalization.finalized_at,
-          updatedAt: finalization.updated_at,
-        },
-        result: attemptResult
+  return finalizations.results.map((finalization) => {
+    return {
+      attemptId: finalization.attempt_id,
+      assignmentId: finalization.assignment_id,
+      assessmentVersionId: finalization.assessment_version_id,
+      sourceReceiptId: finalization.source_receipt_id,
+      context: {
+        tenantId: finalization.tenant_id,
+        assessmentId: finalization.assessment_id,
+        assessmentSlug: finalization.assessment_slug,
+        assessmentTitle: finalization.assessment_title,
+        assignmentTitle: finalization.assignment_title,
+      },
+      finalization: {
+        finalizationId: finalization.id,
+        status: finalization.status,
+        errorMessage: finalization.error_message,
+        submittedAt: finalization.submitted_at,
+        finalizedAt: finalization.finalized_at,
+        updatedAt: finalization.updated_at,
+      },
+      result: finalization.score_status
+        ? {
+            status: finalization.score_status,
+            totalScore: finalization.total_score,
+            maxScore: finalization.max_score,
+            passed: finalization.passed === null ? null : finalization.passed === 1,
+            finalizedAt: finalization.score_finalized_at,
+          }
+        : null,
+      export: finalization.export_id
+        ? toResultExportStateSnapshot({
+            ...finalization,
+            id: finalization.export_id,
+            status: finalization.export_status,
+            updated_at: finalization.export_updated_at,
+            error_message: finalization.export_error,
+          })
+        : null,
+      remediation: {
+        pendingCount: finalization.pending_requests,
+        failedCount: finalization.failed_requests,
+        latestRequest: finalization.request_id
           ? {
-              status: attemptResult.status,
-              totalScore: attemptResult.total_score,
-              maxScore: attemptResult.max_score,
-              passed: attemptResult.passed === null ? null : attemptResult.passed === 1,
-              finalizedAt: attemptResult.finalized_at,
+              requestId: finalization.request_id,
+              scope: finalization.request_scope,
+              status: finalization.request_status,
+              retryOfRequestId: finalization.retry_of_request_id,
+              requestedAt: finalization.requested_at,
+              completedAt: finalization.completed_at,
+              errorMessage: finalization.request_error,
             }
           : null,
-        export: latestExport ? toResultExportStateSnapshot(latestExport) : null,
-        remediation,
-      };
-    }),
-  );
-
-  return rows.filter((row): row is NonNullable<typeof row> => row !== null);
+      },
+    };
+  });
 }
 
 async function readResultsOpsSummary(
@@ -700,73 +740,16 @@ async function readLatestFinalization(
     .first<ResultFinalizationRow>();
 }
 
-async function readAttemptResult(
-  db: D1Database,
-  attemptId: string,
-): Promise<AttemptResultRow | null> {
-  return db
-    .prepare(
-      "SELECT status, total_score, max_score, passed, finalized_at FROM attempt_results WHERE attempt_id = ? ORDER BY updated_at DESC LIMIT 1",
-    )
-    .bind(attemptId)
-    .first<AttemptResultRow>();
-}
-
 async function readLatestExport(
   db: D1Database,
   resultFinalizationId: string,
 ): Promise<ResultExportRow | null> {
   return db
     .prepare(
-      "SELECT id, export_format, status, retry_of_export_id, artifact_path, artifact_content_type, artifact_sha256, artifact_size_bytes, exported_at, error_message, updated_at FROM result_exports WHERE result_finalization_id = ? ORDER BY created_at DESC LIMIT 1",
+      "SELECT id, export_format, status, retry_of_export_id, artifact_path, artifact_content_type, artifact_sha256, artifact_size_bytes, exported_at, error_message, updated_at FROM result_exports WHERE result_finalization_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
     )
     .bind(resultFinalizationId)
     .first<ResultExportRow>();
-}
-
-async function readRemediationStateSnapshot(
-  db: D1Database,
-  attemptId: string,
-): Promise<ResultRemediationStateSnapshot> {
-  const counts = await db
-    .prepare(
-      "SELECT SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_count, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_count FROM result_remediation_requests WHERE attempt_id = ?",
-    )
-    .bind(attemptId)
-    .first<{
-      pending_count: number | null;
-      failed_count: number | null;
-    }>();
-  const latest = await db
-    .prepare(
-      "SELECT id, scope_kind, status, retry_of_request_id, completed_at, error_message, created_at FROM result_remediation_requests WHERE attempt_id = ? ORDER BY created_at DESC LIMIT 1",
-    )
-    .bind(attemptId)
-    .first<{
-      id: string;
-      scope_kind: "result-finalization" | "result-export";
-      status: "pending" | "complete" | "failed";
-      retry_of_request_id: string | null;
-      completed_at: string | null;
-      error_message: string | null;
-      created_at: string;
-    }>();
-
-  return {
-    pendingCount: counts?.pending_count ?? 0,
-    failedCount: counts?.failed_count ?? 0,
-    latestRequest: latest
-      ? {
-          requestId: latest.id,
-          scope: latest.scope_kind,
-          status: latest.status,
-          retryOfRequestId: latest.retry_of_request_id,
-          requestedAt: latest.created_at,
-          completedAt: latest.completed_at,
-          errorMessage: latest.error_message,
-        }
-      : null,
-  };
 }
 
 async function readPendingRemediationRequest(

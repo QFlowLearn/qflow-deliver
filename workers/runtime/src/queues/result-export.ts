@@ -1,4 +1,7 @@
-import type { AttemptVariableSnapshot } from "@harbor/attempt-protocol";
+import { isExportEnvelope, InvalidResultEnvelope, rejectResultMessage } from "./result-validation";
+import { settleResultFailure } from "./result-recovery";
+import { ResultInputError, resultFailureLog, resultOperation } from "../results/result-failure";
+import { isRecord, isNonemptyString, type AttemptVariableSnapshot } from "@harbor/attempt-protocol";
 import {
   buildQtiResultsReport,
   QTI_RESULTS_REPORT_CONTENT_TYPE,
@@ -394,35 +397,47 @@ export async function enqueueResultExport(input: {
 }
 
 export async function consumeResultExportBatch(
-  batch: MessageBatch<ResultExportEnvelope>,
+  batch: MessageBatch<unknown>,
   env: ResultExportConsumerEnv,
 ): Promise<void> {
   for (const message of batch.messages) {
+    const body = message.body;
+    if (!isExportEnvelope(body)) {
+      rejectResultMessage(message, batch.queue);
+      continue;
+    }
     try {
-      await processResultExportEnvelope(message.body, env);
-      env.record?.({
-        exportId: message.body.exportId,
-        attemptId: message.body.attemptId,
-        outcome: "consumed",
-      });
+      await processResultExportEnvelope(body, env);
     } catch (error) {
-      await markResultExportFailed({
-        db: env.HARBOR_DB,
-        exportId: message.body.exportId,
-        error,
-      });
+      if (error instanceof InvalidResultEnvelope) {
+        rejectResultMessage(message, batch.queue);
+        continue;
+      }
+      const outcome = await settleResultFailure(message, error, () =>
+        markResultExportFailed({
+          db: env.HARBOR_DB,
+          exportId: body.exportId,
+          error,
+        }),
+      );
       console.error(
         JSON.stringify({
           queue: RESULT_EXPORT_QUEUE_NAME,
-          exportId: message.body.exportId,
-          attemptId: message.body.attemptId,
-          sourceReceiptId: message.body.sourceReceiptId,
-          error: error instanceof Error ? error.message : String(error),
+          exportId: body.exportId,
+          attemptId: body.attemptId,
+          sourceReceiptId: body.sourceReceiptId,
+          outcome,
+          ...resultFailureLog(error),
         }),
       );
-    } finally {
-      message.ack();
+      continue;
     }
+    message.ack();
+    env.record?.({
+      exportId: body.exportId,
+      attemptId: body.attemptId,
+      outcome: "consumed",
+    });
   }
 }
 
@@ -430,16 +445,26 @@ export async function processResultExportEnvelope(
   envelope: ResultExportEnvelope,
   env: ResultExportConsumerEnv,
 ): Promise<void> {
-  const context = await loadResultExportContext(env.HARBOR_DB, envelope.exportId);
+  const context = await resultOperation("d1-read", () =>
+    loadResultExportContext(env.HARBOR_DB, envelope.exportId),
+  );
   if (!context) {
-    throw new Error("Result export record not found");
+    throw new ResultInputError("missing-record", "Result export record not found");
   }
 
+  if (
+    context.attemptId !== envelope.attemptId ||
+    context.sourceReceiptId !== envelope.sourceReceiptId
+  ) {
+    throw new InvalidResultEnvelope("Export does not match its submission");
+  }
   if (context.status === "complete" || context.status === "failed") {
     return;
   }
 
-  const items = await loadResultExportItems(env.HARBOR_DB, context.attemptResultId);
+  const items = await resultOperation("d1-read", () =>
+    loadResultExportItems(env.HARBOR_DB, context.attemptResultId),
+  );
   const xml = buildQtiResultsReport({
     attemptId: context.attemptId,
     actorId: context.actorId,
@@ -449,27 +474,27 @@ export async function processResultExportEnvelope(
     totalScore: context.totalScore,
     maxScore: context.maxScore,
     passed: context.passed === null ? null : context.passed === 1,
-    testResponseVariables: parseJsonArray<AttemptVariableSnapshot>(
-      context.testResponseVariablesJson,
-    ),
-    testOutcomeVariables: parseJsonArray<AttemptVariableSnapshot>(context.testOutcomeVariablesJson),
+    testResponseVariables: parseResultVariables(context.testResponseVariablesJson),
+    testOutcomeVariables: parseResultVariables(context.testOutcomeVariablesJson),
     items: items.map((item) => ({
       itemId: item.item_id,
       itemIdentifier: item.item_identifier,
       score: item.score,
       maxScore: item.max_score,
-      responseVariables: parseJsonArray<AttemptVariableSnapshot>(item.response_variables_json),
-      outcomeVariables: parseJsonArray<AttemptVariableSnapshot>(item.outcome_variables_json),
+      responseVariables: parseResultVariables(item.response_variables_json),
+      outcomeVariables: parseResultVariables(item.outcome_variables_json),
     })),
   });
 
   const bytes = new TextEncoder().encode(xml);
   const artifactPath = `results/${context.assessmentVersionId}/${context.attemptId}/${context.id}.xml`;
-  await env.CONTENT_BUCKET.put(artifactPath, bytes, {
-    httpMetadata: {
-      contentType: QTI_RESULTS_REPORT_CONTENT_TYPE,
-    },
-  });
+  await resultOperation("r2-export", () =>
+    env.CONTENT_BUCKET.put(artifactPath, bytes, {
+      httpMetadata: {
+        contentType: QTI_RESULTS_REPORT_CONTENT_TYPE,
+      },
+    }),
+  );
 
   const exportedAt = new Date().toISOString();
   await env.HARBOR_DB.prepare(
@@ -552,7 +577,7 @@ async function markResultExportFailed(input: {
   error: unknown;
 }): Promise<void> {
   const updatedAt = new Date().toISOString();
-  await input.db
+  const result = await input.db
     .prepare(
       "UPDATE result_exports SET status = ?, artifact_path = NULL, artifact_content_type = NULL, artifact_sha256 = NULL, artifact_size_bytes = NULL, exported_at = NULL, error_message = ?, updated_at = ? WHERE id = ?",
     )
@@ -563,6 +588,7 @@ async function markResultExportFailed(input: {
       input.exportId,
     )
     .run();
+  if (!result.meta.changes) throw new Error("No matching result-export record for failure");
 }
 
 async function readPersistedResultExport(
@@ -577,17 +603,22 @@ async function readPersistedResultExport(
     .first<PersistedResultExport>();
 }
 
-function parseJsonArray<T>(value: string | null): T[] {
-  if (!value) {
-    return [];
-  }
-
+function parseResultVariables(value: string): AttemptVariableSnapshot[] {
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(value) as unknown;
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
+    parsed = JSON.parse(value);
   } catch {
-    return [];
+    throw new ResultInputError("invalid-snapshot", "Stored result variables are not valid JSON.");
   }
+  if (
+    !Array.isArray(parsed) ||
+    !parsed.every(
+      (entry) => isRecord(entry) && isNonemptyString(entry.identifier) && "value" in entry,
+    )
+  ) {
+    throw new ResultInputError("invalid-snapshot", "Invalid stored result variables.");
+  }
+  return parsed;
 }
 
 async function digestSha256Hex(bytes: Uint8Array): Promise<string> {

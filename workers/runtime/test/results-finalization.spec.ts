@@ -3,6 +3,7 @@ import {
   applyD1Migrations,
   createExecutionContext,
   createMessageBatch,
+  getQueueResult,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env, exports as workerExports } from "cloudflare:workers";
@@ -722,16 +723,7 @@ describe("authoritative result finalization", () => {
     expect(item.max_score).toBe(1);
   });
 
-  it("marks finalization failed when authoritative QTI has server-scoring diagnostics", async () => {
-    const payload = await launchPreviewAttempt();
-    await replaceAuthoritativeItemXml({
-      attemptId: payload.attemptId,
-      itemId: payload.session.currentItemRef.itemId,
-      xml: scoredItemXml.replace(
-        /  <qti-response-declaration[\s\S]*?<\/qti-response-declaration>\n/,
-        "",
-      ),
-    });
+  async function prepareDelivery(payload: BootstrapPayload) {
     const queued: SubmitFinalizationEnvelope[] = [];
     const runtimeEnv = buildRuntimeEnv({
       send: async (message) => {
@@ -744,8 +736,8 @@ describe("authoritative result finalization", () => {
       attemptId: payload.attemptId,
       body: {
         attemptId: payload.attemptId,
-        eventId: "evt_submit_bad_qti",
-        idempotencyKey: "idem_submit_bad_qti",
+        eventId: "evt_submit_recovery",
+        idempotencyKey: "idem_submit_recovery",
         sequenceNumber: 1,
         clientTimestamp: "2026-03-27T23:25:00.000Z",
         clientSessionId: "phase5_results_session",
@@ -759,22 +751,160 @@ describe("authoritative result finalization", () => {
     expect(submitResponse.status).toBe(200);
     const receipt = await submitResponse.json<CommitAttemptEventReceipt>();
 
-    await consumeSubmitFinalizationBatch(
+    const db = runtimeEnv.HARBOR_DB;
+    const delivery = (attempts: number) =>
       createMessageBatch(SUBMIT_FINALIZATION_QUEUE_NAME, [
         {
-          id: "msg_submit_bad_qti",
+          id: "recovery",
+          attempts,
           timestamp: new Date(receipt.serverTimestamp),
-          attempts: 1,
           body: queued[0],
         },
-      ]),
+      ]);
+    const status = () =>
+      db
+        .prepare("SELECT status FROM result_finalizations WHERE source_receipt_id = ?")
+        .bind(receipt.receiptId)
+        .first("status");
+    return { db, delivery, runtimeEnv, status, receipt };
+  }
+
+  it("rejects a mismatched queue receipt without changing its real submission", async () => {
+    const { runtimeEnv, status, receipt } = await prepareDelivery(await launchPreviewAttempt());
+    const valid = buildSubmitFinalizationEnvelope({ eventType: "submit.requested", receipt });
+    const batch = createMessageBatch(SUBMIT_FINALIZATION_QUEUE_NAME, [
+      { id: "malformed", attempts: 1, timestamp: new Date(), body: null },
       {
-        HARBOR_DB: getBaseEnv().HARBOR_DB,
-        CONTENT_BUCKET: getBaseEnv().CONTENT_BUCKET,
-        ATTEMPT_COORDINATOR: getBaseEnv().ATTEMPT_COORDINATOR,
-        ATTEMPT_RUNTIME_METRICS: getBaseEnv().ATTEMPT_RUNTIME_METRICS,
+        id: "mismatch",
+        attempts: 1,
+        timestamp: new Date(),
+        body: { ...valid, attemptId: "another" },
       },
+    ]);
+    await consumeSubmitFinalizationBatch(batch, runtimeEnv);
+    expect(await getQueueResult(batch, createExecutionContext())).toMatchObject({
+      explicitAcks: [],
+      retryMessages: [{ msgId: "malformed" }, { msgId: "mismatch" }],
+    });
+    expect(await status()).toBe("pending");
+  });
+
+  it("fails scoring before writing a result for a different assessment version", async () => {
+    const { db, delivery, runtimeEnv, status, receipt } = await prepareDelivery(
+      await launchPreviewAttempt(),
     );
+    const key = await db
+      .prepare("SELECT manifest_object_key FROM attempt_entries WHERE id = ?")
+      .bind(receipt.attemptId)
+      .first<string>("manifest_object_key");
+    const original = await runtimeEnv.CONTENT_BUCKET.get(key!);
+    const manifest = await original!.json<DeliveryManifest>();
+    await runtimeEnv.CONTENT_BUCKET.put(
+      key!,
+      JSON.stringify({ ...manifest, assessmentVersionId: "another" }),
+    );
+    await consumeSubmitFinalizationBatch(delivery(1), runtimeEnv);
+    expect(await status()).toBe("failed");
+    expect(
+      await db
+        .prepare("SELECT id FROM attempt_results WHERE attempt_id = ?")
+        .bind(receipt.attemptId)
+        .first(),
+    ).toBeNull();
+  });
+
+  it("finishes a pending submission when D1 recovers on redelivery", async () => {
+    const { db, delivery, runtimeEnv, status } = await prepareDelivery(
+      await launchPreviewAttempt(),
+    );
+    await db.exec(
+      "CREATE TRIGGER reject_handoff BEFORE INSERT ON attempt_results BEGIN SELECT RAISE(ABORT, 'unavailable'); END",
+    );
+    try {
+      const batch = delivery(1);
+      await consumeSubmitFinalizationBatch(batch, runtimeEnv);
+      expect(await getQueueResult(batch, createExecutionContext())).toMatchObject({
+        explicitAcks: [],
+        retryMessages: [{ msgId: "recovery" }],
+      });
+      expect(await status()).toBe("pending");
+    } finally {
+      await db.exec("DROP TRIGGER reject_handoff");
+    }
+
+    const recovered = delivery(2);
+    await consumeSubmitFinalizationBatch(recovered, runtimeEnv);
+    expect(await getQueueResult(recovered, createExecutionContext())).toMatchObject({
+      explicitAcks: ["recovery"],
+      retryMessages: [],
+    });
+    expect(await status()).toBe("complete");
+  });
+
+  it("rolls back the result header when an item cannot be inserted", async () => {
+    const payload = await launchPreviewAttempt();
+    const { db, delivery, runtimeEnv, status } = await prepareDelivery(payload);
+    await db.exec(
+      "CREATE TRIGGER reject_item BEFORE INSERT ON attempt_result_items BEGIN SELECT RAISE(ABORT, 'item rejected'); END",
+    );
+    try {
+      const batch = delivery(3);
+      await consumeSubmitFinalizationBatch(batch, runtimeEnv);
+      expect(await getQueueResult(batch, createExecutionContext())).toMatchObject({
+        explicitAcks: ["recovery"],
+        retryMessages: [],
+      });
+      expect(await status()).toBe("failed");
+      expect(
+        await db
+          .prepare("SELECT id FROM attempt_results WHERE attempt_id = ?")
+          .bind(payload.attemptId)
+          .first(),
+      ).toBeNull();
+    } finally {
+      await db.exec("DROP TRIGGER reject_item");
+    }
+  });
+
+  async function prepareInvalidQtiDelivery() {
+    const payload = await launchPreviewAttempt();
+    await replaceAuthoritativeItemXml({
+      attemptId: payload.attemptId,
+      itemId: payload.session.currentItemRef.itemId,
+      xml: scoredItemXml.replace(
+        /  <qti-response-declaration[\s\S]*?<\/qti-response-declaration>\n/,
+        "",
+      ),
+    });
+    return prepareDelivery(payload);
+  }
+
+  it("does not acknowledge invalid QTI when D1 rejects the failure update", async () => {
+    const { db, delivery, runtimeEnv, status } = await prepareInvalidQtiDelivery();
+    await db.exec(
+      "CREATE TRIGGER reject_failure BEFORE UPDATE ON result_finalizations WHEN NEW.status = 'failed' BEGIN SELECT RAISE(ABORT, 'unavailable'); END",
+    );
+    try {
+      const batch = delivery(1);
+      await consumeSubmitFinalizationBatch(batch, runtimeEnv);
+      expect(await getQueueResult(batch, createExecutionContext())).toMatchObject({
+        explicitAcks: [],
+        retryMessages: [{ msgId: "recovery" }],
+      });
+      expect(await status()).toBe("pending");
+    } finally {
+      await db.exec("DROP TRIGGER reject_failure");
+    }
+  });
+
+  it("marks finalization failed when authoritative QTI has server-scoring diagnostics", async () => {
+    const { delivery, runtimeEnv, receipt } = await prepareInvalidQtiDelivery();
+    const batch = delivery(1);
+    await consumeSubmitFinalizationBatch(batch, runtimeEnv);
+    expect(await getQueueResult(batch, createExecutionContext())).toMatchObject({
+      explicitAcks: ["recovery"],
+      retryMessages: [],
+    });
 
     const failed = await getBaseEnv()
       .HARBOR_DB.prepare(
@@ -794,7 +924,7 @@ describe("authoritative result finalization", () => {
 
     const resultCount = await getBaseEnv()
       .HARBOR_DB.prepare("SELECT COUNT(*) AS count FROM attempt_results WHERE attempt_id = ?")
-      .bind(payload.attemptId)
+      .bind(receipt.attemptId)
       .first<{ count: number }>();
     expect(resultCount?.count).toBe(0);
   });

@@ -22,7 +22,11 @@ declare module "cloudflare:test" {
   export function getQueueResult(
     batch: MessageBatch<unknown>,
     ctx: ExecutionContext,
-  ): Promise<{ outcome: string; explicitAcks: string[] }>;
+  ): Promise<{
+    outcome: string;
+    explicitAcks: string[];
+    retryMessages: Array<{ msgId: string; delaySeconds?: number }>;
+  }>;
   export function waitOnExecutionContext(ctx: ExecutionContext): Promise<void>;
   export function applyD1Migrations(
     db: D1Database,

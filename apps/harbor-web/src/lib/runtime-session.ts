@@ -1,6 +1,10 @@
 import { parseAnswerFeedbackResponse, type AnswerFeedbackResponse } from "@harbor/content-model";
 import {
   parseAssignmentStaffCapabilities,
+  isTimestamp,
+  isNonemptyString,
+  RESULT_FINALIZATION_STATUSES,
+  RESULT_EXPORT_STATUSES,
   type AssignmentStaffCapabilities,
 } from "@harbor/attempt-protocol";
 import type {
@@ -856,9 +860,30 @@ export async function loadResultsOpsRows(
   }
 
   const query = params.toString();
-  return getJson<RuntimeResultsOpsResponse>(
+  const response = await getJson<RuntimeResultsOpsResponse>(
     query ? `/api/instructor/results-ops?${query}` : "/api/instructor/results-ops",
   );
+  if (
+    !Array.isArray(response?.rows) ||
+    !Array.isArray(response.filters?.tenants) ||
+    !Array.isArray(response.filters.assignments) ||
+    !Number.isSafeInteger(response.summary?.exports?.retryCompleteCount) ||
+    !response.rows.every(
+      (row) =>
+        isNonemptyString(row?.attemptId) &&
+        isNonemptyString(row.context?.tenantId) &&
+        RESULT_FINALIZATION_STATUSES.includes(row.finalization?.status) &&
+        isTimestamp(row.finalization.submittedAt) &&
+        isTimestamp(row.finalization.updatedAt) &&
+        row.remediation &&
+        (row.export === null ||
+          (RESULT_EXPORT_STATUSES.includes(row.export?.status) &&
+            isTimestamp(row.export.updatedAt))),
+    )
+  ) {
+    throw new Error("Invalid score processing data. Refresh to check the current status.");
+  }
+  return response;
 }
 
 export async function requestResultsOpsRetry(input: {

@@ -1,3 +1,4 @@
+import { isNonemptyString } from "@harbor/attempt-protocol";
 import type {
   OneRosterV1p2AcademicSession,
   OneRosterV1p2Class,
@@ -460,6 +461,19 @@ async function streamEntityKind<TEntity extends RosterEntity>(
     }
     if (input.budget.pagesRemaining <= 0) {
       input.diagnostics.push(limitDiagnostic(input.entityKind, input.operationId, "maxPages"));
+      return "stop";
+    }
+    if (
+      !Array.isArray(result.value?.items) ||
+      !result.value.items.every((entity) => isNonemptyString(entity?.sourcedId))
+    ) {
+      input.diagnostics.push({
+        severity: "error",
+        code: "oneroster.rest.invalid_collection",
+        message: "Expected a collection of records with nonempty sourcedId values.",
+        entityKind: input.entityKind,
+        operationId: input.operationId,
+      });
       return "stop";
     }
     if (result.value.items.length > input.budget.itemsRemaining) {

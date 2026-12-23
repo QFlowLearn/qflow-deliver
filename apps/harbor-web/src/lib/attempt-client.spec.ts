@@ -1,7 +1,15 @@
 import { expect, it } from "vitest";
 import type { AuthoritativeAttemptSessionState } from "@harbor/attempt-protocol";
-import { AttemptClientRequestError, createAttemptClient } from "./attempt-client";
-import { createAttemptJournal, createMemoryAttemptJournalStore } from "./attempt-journal";
+import {
+  AttemptClientRequestError,
+  createAttemptClient,
+  createFetchAttemptTransport,
+} from "./attempt-client";
+import {
+  createAttemptJournal,
+  createMemoryAttemptJournalStore,
+  createBrowserAttemptJournalStore,
+} from "./attempt-journal";
 
 const initialSession: AuthoritativeAttemptSessionState = {
   currentItemRef: { itemId: "one", itemHref: "items/one.xml" },
@@ -118,3 +126,58 @@ it("retains the same Finish intent when an authoritative policy rejection requir
     { event: { type: "submit.requested", eventId: "frozen-finish", idempotencyKey: "frozen-key" } },
   ]);
 });
+
+it.each([
+  { attemptId: "other" },
+  { acceptedEventId: "other" },
+  { highestCommittedSequence: 99 },
+  { timing: null },
+])("retains local work on an invalid confirmation %j", async (invalid) => {
+  const journal = createAttemptJournal({ store: createMemoryAttemptJournalStore() });
+  const transport = createFetchAttemptTransport(async () =>
+    Response.json({
+      ...initialSession,
+      attemptId: "attempt",
+      outcome: "accepted",
+      receiptId: "receipt",
+      acceptedEventId: "edit",
+      acceptedSequenceNumber: 1,
+      highestCommittedSequence: 1,
+      serverTimestamp: "2026-11-01T12:00:00Z",
+      ...invalid,
+    }),
+  );
+  const client = createAttemptClient({
+    attemptId: "attempt",
+    clientSessionId: "session",
+    initialSession,
+    journal,
+    transport,
+  });
+  await expect(
+    client.queueAndSend({
+      type: "response.changed",
+      eventId: "edit",
+      idempotencyKey: "key",
+      payload: { responseKey: "one", responseState: { value: "draft" } },
+    }),
+  ).rejects.toThrow("still queued");
+  expect(await journal.list("attempt")).toMatchObject([{ event: { eventId: "edit" } }]);
+});
+
+it.each(["{broken", "{}", '[{"event":{"attemptId":"other"}}]'])(
+  "preserves unreadable journal data on recovery: %s",
+  async (raw) => {
+    const key = "harbor.attemptJournal.recovery";
+    sessionStorage.setItem(key, raw);
+    try {
+      const journal = createAttemptJournal({
+        store: createBrowserAttemptJournalStore(sessionStorage),
+      });
+      await expect(journal.list("recovery")).rejects.toThrow("Saved changes could not be read");
+      expect(sessionStorage.getItem(key)).toBe(raw);
+    } finally {
+      sessionStorage.removeItem(key);
+    }
+  },
+);

@@ -1,3 +1,12 @@
+import { isSubmitEnvelope, InvalidResultEnvelope, rejectResultMessage } from "./result-validation";
+import { settleResultFailure } from "./result-recovery";
+import {
+  ResultDependencyError,
+  ResultInputError,
+  resultFailureLog,
+  resultOperation,
+  readResultContent,
+} from "../results/result-failure";
 import type {
   AttemptEventType,
   AttemptItemScoreSummary,
@@ -8,12 +17,14 @@ import type {
 } from "@harbor/attempt-protocol";
 import { hasPendingManualScoringOutcome } from "@harbor/attempt-protocol";
 import type { AttemptPolicyReadResponse } from "@harbor/attempt-protocol";
-import type { DeliveryManifest } from "@harbor/content-model";
+import { isRecord, isNonemptyString } from "@harbor/attempt-protocol";
+import { DELIVERY_MANIFEST_SCHEMA_VERSION, type DeliveryManifest } from "@harbor/content-model";
 import {
   buildSubmitFinalizationEnvelope,
   ensurePendingSubmitFinalization,
   loadAttemptResultContext,
   readPendingSubmitFinalizationEnvelopes,
+  readResultFinalizationByReceipt,
   type PersistedResultFinalization,
   type SubmitFinalizationEnvelope,
 } from "./submit-finalization-outbox";
@@ -105,53 +116,64 @@ interface ComputedResultProjection {
 }
 
 export async function consumeSubmitFinalizationBatch(
-  batch: MessageBatch<SubmitFinalizationEnvelope>,
+  batch: MessageBatch<unknown>,
   env: SubmitFinalizationConsumerEnv,
 ): Promise<void> {
   for (const message of batch.messages) {
+    const body = message.body;
+    if (!isSubmitEnvelope(body)) {
+      rejectResultMessage(message, batch.queue);
+      continue;
+    }
     const startedAt = performance.now();
 
     try {
-      await processSubmitFinalizationEnvelope(message.body, env);
-      env.record?.({
-        attemptId: message.body.attemptId,
-        outcome: "consumed",
-        receiptId: message.body.receiptId,
-      });
-      recordAttemptRuntimeMetric(
-        env,
-        buildSubmitFinalizationMetric({
-          attemptId: message.body.attemptId,
-          outcome: "consumed",
-          latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
-          acceptedSequenceNumber: message.body.acceptedSequenceNumber,
+      await finalizeAttemptResult(body, env, "queue");
+    } catch (error) {
+      if (error instanceof InvalidResultEnvelope) {
+        rejectResultMessage(message, batch.queue);
+        continue;
+      }
+      const outcome = await settleResultFailure(message, error, () =>
+        markSubmitFinalizationFailed({
+          db: env.HARBOR_DB,
+          envelope: body,
+          error,
         }),
       );
-    } catch (error) {
-      await markSubmitFinalizationFailed({
-        db: env.HARBOR_DB,
-        envelope: message.body,
-        error,
-      });
       const metric = buildSubmitFinalizationMetric({
-        attemptId: message.body.attemptId,
-        outcome: "failed",
+        attemptId: body.attemptId,
+        outcome,
         latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
-        acceptedSequenceNumber: message.body.acceptedSequenceNumber,
+        acceptedSequenceNumber: body.acceptedSequenceNumber,
       });
       recordAttemptRuntimeMetric(env, metric);
       console.error(
         JSON.stringify({
           ...createAttemptRuntimeLog(metric),
           queue: SUBMIT_FINALIZATION_QUEUE_NAME,
-          receiptId: message.body.receiptId,
-          submittedAt: message.body.submittedAt,
-          error: error instanceof Error ? error.message : String(error),
+          receiptId: body.receiptId,
+          submittedAt: body.submittedAt,
+          ...resultFailureLog(error),
         }),
       );
-    } finally {
-      message.ack();
+      continue;
     }
+    message.ack();
+    env.record?.({
+      attemptId: body.attemptId,
+      outcome: "consumed",
+      receiptId: body.receiptId,
+    });
+    recordAttemptRuntimeMetric(
+      env,
+      buildSubmitFinalizationMetric({
+        attemptId: body.attemptId,
+        outcome: "consumed",
+        latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
+        acceptedSequenceNumber: body.acceptedSequenceNumber,
+      }),
+    );
   }
 }
 
@@ -159,7 +181,7 @@ export async function processSubmitFinalizationEnvelope(
   envelope: SubmitFinalizationEnvelope,
   env: SubmitFinalizationConsumerEnv,
 ): Promise<void> {
-  await finalizeAttemptResult(envelope, env);
+  await finalizeAttemptResult(envelope, env, "remediation");
 }
 
 export async function enqueueSubmitFinalization(input: {
@@ -248,22 +270,57 @@ export async function sendSubmitFinalizationEnvelope(
 async function finalizeAttemptResult(
   envelope: SubmitFinalizationEnvelope,
   env: SubmitFinalizationConsumerEnv,
+  source: "queue" | "remediation",
 ): Promise<void> {
+  const finalization =
+    source === "queue"
+      ? await readResultFinalizationByReceipt(env.HARBOR_DB, envelope.receiptId)
+      : await ensurePendingSubmitFinalization({ db: env.HARBOR_DB, envelope });
+  if (
+    finalization.attemptId !== envelope.attemptId ||
+    finalization.sourceSequenceNumber !== envelope.acceptedSequenceNumber ||
+    finalization.sourceEventType !== envelope.eventType ||
+    finalization.submittedAt !== envelope.submittedAt
+  ) {
+    throw new InvalidResultEnvelope("Finalization does not match its receipt");
+  }
+  if (source === "queue" && finalization.status !== "pending") return;
   const context = await loadAttemptResultContext(env.HARBOR_DB, envelope.attemptId);
-  const finalization = await ensurePendingSubmitFinalization({
-    db: env.HARBOR_DB,
-    envelope,
-    context,
-  });
-  const materialization = await readResultMaterialization({
+  const materialization = await readAttemptData<ResultMaterializationPayload>({
+    path: RESULT_MATERIALIZATION_PATH,
     coordinator: env.ATTEMPT_COORDINATOR,
     attemptId: envelope.attemptId,
   });
-  const policy = await readAttemptPolicy({
+  const policy = await readAttemptData<AttemptPolicyReadResponse>({
+    path: ATTEMPT_POLICY_PATH,
     coordinator: env.ATTEMPT_COORDINATOR,
     attemptId: envelope.attemptId,
   });
+  const snapshot = materialization?.submissionMaterialization;
+  if (
+    materialization?.attemptId !== envelope.attemptId ||
+    materialization.assessmentVersionId !== context.assessment_version_id ||
+    materialization.assignmentId !== context.assignment_id ||
+    !snapshot ||
+    !Array.isArray(snapshot.itemOrder) ||
+    !snapshot.itemOrder.every(isNonemptyString) ||
+    !isRecord(snapshot.items) ||
+    !isRecord(snapshot.sectionStates) ||
+    !isRecord(snapshot.partStates) ||
+    (snapshot.testState !== null && !isRecord(snapshot.testState))
+  ) {
+    throw new ResultInputError("invalid-snapshot", "Invalid submission snapshot for this attempt");
+  }
+  const control = policy?.policy?.accommodations?.sessionControl;
+  if (
+    policy?.attemptId !== envelope.attemptId ||
+    !isRecord(control) ||
+    (control.allow_skipping !== undefined && typeof control.allow_skipping !== "boolean")
+  ) {
+    throw new ResultInputError("invalid-snapshot", "Invalid attempt policy for finalization");
+  }
   const manifest = await loadDeliveryManifest({
+    version: context.assessment_version_id,
     bucket: env.CONTENT_BUCKET,
     manifestObjectKey: context.manifest_object_key,
   });
@@ -319,44 +376,25 @@ async function finalizeAttemptResult(
   }
 }
 
-async function readAttemptPolicy(input: {
+async function readAttemptData<T>(input: {
   coordinator: DurableObjectNamespace;
   attemptId: string;
-}): Promise<AttemptPolicyReadResponse> {
+  path: string;
+}): Promise<T> {
   const stub = input.coordinator.get(input.coordinator.idFromName(input.attemptId));
-  const response = await stub.fetch(ATTEMPT_POLICY_PATH, {
-    method: "GET",
-    headers: {
-      "x-harbor-attempt-id": input.attemptId,
-    },
-  });
-
+  const response = await resultOperation("attempt-read", () =>
+    stub.fetch(input.path, { headers: { "x-harbor-attempt-id": input.attemptId } }),
+  );
   if (!response.ok) {
     const payload = await response.json<{ error?: string }>().catch(() => ({ error: undefined }));
-    throw new Error(payload.error ?? "Attempt policy is unavailable during finalization");
+    const detail =
+      payload.error ?? `Attempt coordinator returned ${response.status} for ${input.path}`;
+    if (response.status === 429 || response.status >= 500) {
+      throw new ResultDependencyError("attempt-read", detail);
+    }
+    throw new Error(detail);
   }
-
-  return response.json<AttemptPolicyReadResponse>();
-}
-
-async function readResultMaterialization(input: {
-  coordinator: DurableObjectNamespace;
-  attemptId: string;
-}): Promise<ResultMaterializationPayload> {
-  const stub = input.coordinator.get(input.coordinator.idFromName(input.attemptId));
-  const response = await stub.fetch(RESULT_MATERIALIZATION_PATH, {
-    method: "GET",
-    headers: {
-      "x-harbor-attempt-id": input.attemptId,
-    },
-  });
-
-  if (!response.ok) {
-    const payload = await response.json<{ error?: string }>().catch(() => ({ error: undefined }));
-    throw new Error(payload.error ?? "Attempt result materialization payload is unavailable");
-  }
-
-  return response.json<ResultMaterializationPayload>();
+  return response.json<T>();
 }
 
 function computeResultProjection(
@@ -506,15 +544,38 @@ function buildAuthoritativeItems(
 }
 
 async function loadDeliveryManifest(input: {
+  version: string;
   bucket: R2Bucket;
   manifestObjectKey: string;
 }): Promise<DeliveryManifest> {
-  const manifestObject = await input.bucket.get(input.manifestObjectKey);
-  if (!manifestObject) {
-    throw new Error("Attempt delivery manifest object is missing during finalization.");
+  const manifestObject = await readResultContent(input.bucket, input.manifestObjectKey);
+  if (manifestObject === null) {
+    throw new ResultInputError(
+      "missing-content",
+      "Attempt delivery manifest object is missing during finalization.",
+    );
   }
 
-  return manifestObject.json<DeliveryManifest>();
+  const manifest: DeliveryManifest = JSON.parse(manifestObject);
+  if (
+    manifest?.schemaVersion !== DELIVERY_MANIFEST_SCHEMA_VERSION ||
+    manifest.assessmentVersionId !== input.version ||
+    !Array.isArray(manifest.itemOrder) ||
+    !manifest.itemOrder.length ||
+    !isRecord(manifest.items) ||
+    !manifest.itemOrder.every(
+      (id) =>
+        isNonemptyString(id) &&
+        manifest.items[id]?.id === id &&
+        isNonemptyString(manifest.items[id].objectKey),
+    )
+  ) {
+    throw new ResultInputError(
+      "invalid-snapshot",
+      "Invalid delivery manifest for this assessment version",
+    );
+  }
+  return manifest;
 }
 
 function buildManifestMaxScoreMap(manifest: DeliveryManifest): Map<string, number | null> {
@@ -532,7 +593,7 @@ async function persistAttemptResult(input: {
   const resultId = `ares_${input.envelope.attemptId.replaceAll("-", "")}`;
   const updatedAt = input.finalizedAt;
 
-  await input.db.batch([
+  const statements = [
     input.db
       .prepare(
         "INSERT INTO attempt_results (id, attempt_id, result_finalization_id, assessment_version_id, assignment_id, source_receipt_id, status, summary_source, total_score, max_score, passed, test_response_variables_json, test_outcome_variables_json, submitted_at, finalized_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(attempt_id) DO UPDATE SET result_finalization_id = excluded.result_finalization_id, assessment_version_id = excluded.assessment_version_id, assignment_id = excluded.assignment_id, source_receipt_id = excluded.source_receipt_id, status = excluded.status, summary_source = excluded.summary_source, total_score = excluded.total_score, max_score = excluded.max_score, passed = excluded.passed, test_response_variables_json = excluded.test_response_variables_json, test_outcome_variables_json = excluded.test_outcome_variables_json, submitted_at = excluded.submitted_at, finalized_at = excluded.finalized_at, updated_at = excluded.updated_at",
@@ -568,35 +629,32 @@ async function persistAttemptResult(input: {
         input.finalization.id,
       ),
     input.db.prepare("DELETE FROM attempt_result_items WHERE attempt_result_id = ?").bind(resultId),
-  ]);
-
-  if (input.projection.items.length > 0) {
-    await input.db.batch(
-      input.projection.items.map((item) =>
-        input.db
-          .prepare(
-            "INSERT INTO attempt_result_items (id, attempt_result_id, item_position, item_id, item_identifier, item_title, answered, response_summary_text, score, max_score, base_score, base_max_score, response_variables_json, outcome_variables_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          )
-          .bind(
-            createId("aresitm"),
-            resultId,
-            item.itemPosition,
-            item.itemId,
-            item.itemIdentifier,
-            item.itemTitle,
-            item.answered ? 1 : 0,
-            item.responseSummary,
-            item.score,
-            item.maxScore,
-            item.score,
-            item.maxScore,
-            JSON.stringify(item.responseVariables),
-            JSON.stringify(item.outcomeVariables),
-            input.finalizedAt,
-          ),
-      ),
-    );
-  }
+    ...input.projection.items.map((item) =>
+      input.db
+        .prepare(
+          "INSERT INTO attempt_result_items (id, attempt_result_id, item_position, item_id, item_identifier, item_title, answered, response_summary_text, score, max_score, base_score, base_max_score, response_variables_json, outcome_variables_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(
+          createId("aresitm"),
+          resultId,
+          item.itemPosition,
+          item.itemId,
+          item.itemIdentifier,
+          item.itemTitle,
+          item.answered ? 1 : 0,
+          item.responseSummary,
+          item.score,
+          item.maxScore,
+          item.score,
+          item.maxScore,
+          JSON.stringify(item.responseVariables),
+          JSON.stringify(item.outcomeVariables),
+          input.finalizedAt,
+        ),
+    ),
+  ];
+  // D1 rolls back the entire batch on failure. Never retry grade publication here.
+  await resultOperation("d1-finalize", () => input.db.batch(statements));
 
   return resultId;
 }
@@ -607,7 +665,7 @@ export async function markSubmitFinalizationFailed(input: {
   error: unknown;
 }): Promise<void> {
   const updatedAt = new Date().toISOString();
-  await input.db
+  const result = await input.db
     .prepare(
       "UPDATE result_finalizations SET status = ?, finalized_at = ?, error_message = ?, updated_at = ? WHERE source_receipt_id = ?",
     )
@@ -619,6 +677,7 @@ export async function markSubmitFinalizationFailed(input: {
       input.envelope.receiptId,
     )
     .run();
+  if (!result.meta.changes) throw new Error("No matching submit-finalization record for failure");
 }
 
 function hasAnsweredResponse(

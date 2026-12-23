@@ -21,3 +21,4 @@ export { summarizeStagedAssessment, type StagedAssessmentSummary } from "./stage
 export * from "./staff";
 
 export * from "./response-checkpoint";
+export * from "./validation";

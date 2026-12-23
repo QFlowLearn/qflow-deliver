@@ -67,6 +67,18 @@ The application is written in TypeScript. Source code is organized into three di
 
 To follow a response through the code, start with the [browser journal](apps/harbor-web/src/lib/attempt-journal.ts), [attempt coordinator](workers/runtime/src/attempts/attempt-durable-object.ts), [transactional outbox](workers/runtime/src/attempts/attempt-commit-outbox.ts), and [submission finalization](workers/runtime/src/queues/submit-finalization.ts).
 
+### Result recovery
+
+The finalization consumer writes the result, its item scores, and the completed status in one D1 batch. Both result queues request redelivery after 5 and 15 seconds for [selected dependency failures](workers/runtime/src/results/result-failure.ts). These delays apply per message. The scheduled recovery pass can also enqueue pending submissions.
+
+Invalid QTI and exhausted retries go to the results operations view for review. If D1 cannot record the failure, the consumer requests redelivery and the queue's retry limit and dead-letter policy apply. Ordinary queue deliveries skip completed and failed jobs. Use the remediation workflow to rerun a failed job.
+
+### Monitoring score processing
+
+Open **Score processing** to see failures and overdue work in the current tenant. The visible page refreshes every minute. A score is overdue 60 seconds after submission. An export is overdue after 60 seconds without an update. Only the latest export for a submission contributes to an active alert.
+
+The existing scheduled Worker logs a `result-processing-health` event each minute. Filter for `alert: true` to find failures and overdue work. This aggregate covers all tenants and contains no learner identifiers. An `invalid-result-message` alert identifies queue deliveries rejected before processing. Check the relevant dead-letter queue if delivery attempts run out. No external notification service is required.
+
 ## Run locally
 
 Install Node 26.15.1 and pnpm 12.29.0. Then run:

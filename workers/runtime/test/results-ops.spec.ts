@@ -1,8 +1,10 @@
+import { readProcessingHealth } from "../src/observability/result-health";
 import JSZip from "jszip";
 import {
   applyD1Migrations,
   createExecutionContext,
   createMessageBatch,
+  getQueueResult,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env, exports as workerExports } from "cloudflare:workers";
@@ -423,7 +425,7 @@ async function createFailedExportState(slug: string): Promise<{
     {
       id: `msg_${slug}_export`,
       timestamp: new Date(),
-      attempts: 1,
+      attempts: 3,
       body: {
         exportId: pending.exportId,
         attemptId: pending.attemptId,
@@ -472,7 +474,7 @@ async function createFailedFinalizationState(slug: string): Promise<{
     {
       id: `msg_${slug}_submit_failed`,
       timestamp: new Date(receipt.serverTimestamp),
-      attempts: 1,
+      attempts: 3,
       body: queuedSubmits[0],
     },
   ]);
@@ -604,6 +606,84 @@ beforeEach(async () => {
 });
 
 describe("results ops routes and remediation workflow", () => {
+  it("alerts on overdue exports and clears the alert when the job completes", async () => {
+    const pending = await createPendingExportState("health");
+    const db = getBaseEnv().HARBOR_DB;
+    const updatedAt = await db
+      .prepare("SELECT updated_at FROM result_exports WHERE id = ?")
+      .bind(pending.exportId)
+      .first<string>("updated_at");
+    const now = Date.parse(updatedAt!);
+    expect((await readProcessingHealth(db, now + 59999)).alert).toBe(false);
+    expect(await readProcessingHealth(db, now + 60000)).toMatchObject({
+      alert: true,
+      latestExport: { overdue: 1, failed: 0, oldestPending: updatedAt },
+    });
+    await consumeResultExportBatch(
+      createMessageBatch(RESULT_EXPORT_QUEUE_NAME, [
+        {
+          id: "health",
+          attempts: 1,
+          timestamp: new Date(),
+          body: pending,
+        },
+      ]),
+      getBaseEnv(),
+    );
+    expect((await readProcessingHealth(db, now + 60000)).alert).toBe(false);
+  });
+
+  it("isolates invalid export messages from valid work in the same batch", async () => {
+    const pending = await createPendingExportState("bad-envelope");
+    const batch = createMessageBatch(RESULT_EXPORT_QUEUE_NAME, [
+      { id: "malformed", attempts: 1, timestamp: new Date(), body: { ...pending, attemptId: "" } },
+      {
+        id: "mismatch",
+        attempts: 1,
+        timestamp: new Date(),
+        body: { ...pending, sourceReceiptId: "another" },
+      },
+      { id: "good", attempts: 1, timestamp: new Date(), body: pending },
+    ]);
+    await consumeResultExportBatch(batch, getBaseEnv());
+    expect(await getQueueResult(batch, createExecutionContext())).toMatchObject({
+      explicitAcks: ["good"],
+      retryMessages: [{ msgId: "malformed" }, { msgId: "mismatch" }],
+    });
+    expect(
+      await getBaseEnv()
+        .HARBOR_DB.prepare("SELECT status FROM result_exports WHERE id = ?")
+        .bind(pending.exportId)
+        .first("status"),
+    ).toBe("complete");
+  });
+
+  it("records invalid result variables instead of exporting an empty answer set", async () => {
+    const pending = await createPendingExportState("invalid-variables");
+    const db = getBaseEnv().HARBOR_DB;
+    await db
+      .prepare("UPDATE attempt_results SET test_outcome_variables_json = '{}' WHERE attempt_id = ?")
+      .bind(pending.attemptId)
+      .run();
+    await consumeResultExportBatch(
+      createMessageBatch(RESULT_EXPORT_QUEUE_NAME, [
+        {
+          id: "invalid",
+          attempts: 1,
+          timestamp: new Date(),
+          body: pending,
+        },
+      ]),
+      getBaseEnv(),
+    );
+    expect(
+      await db
+        .prepare("SELECT status, artifact_path FROM result_exports WHERE id = ?")
+        .bind(pending.exportId)
+        .first(),
+    ).toEqual({ status: "failed", artifact_path: null });
+  });
+
   it("reads pending and failed result-processing rows with enough state to distinguish current work from historical retries", async () => {
     const failedFinalization = await createFailedFinalizationState("results-ops-finalization");
     await insertRemediationRequest({
@@ -896,6 +976,11 @@ describe("results ops routes and remediation workflow", () => {
     );
     const failedExport = await createFailedExportState("results-ops-remediate-export");
     const queuedExports: ResultExportEnvelope[] = [];
+    expect(await readProcessingHealth(getBaseEnv().HARBOR_DB, Date.now())).toMatchObject({
+      alert: true,
+      finalization: { failed: 1 },
+      latestExport: { failed: 1 },
+    });
 
     await insertRemediationRequest({
       requestId: "rrem_finalization_retry_01",
@@ -991,6 +1076,11 @@ describe("results ops routes and remediation workflow", () => {
       attemptId: failedExport.attemptId,
     });
 
+    expect(await readProcessingHealth(getBaseEnv().HARBOR_DB, Date.now())).toMatchObject({
+      alert: false,
+      finalization: { failed: 0 },
+      latestExport: { failed: 0 },
+    });
     const badScopeStatus = await getBaseEnv()
       .HARBOR_DB.prepare("SELECT status FROM result_remediation_requests WHERE id = ?")
       .bind("rrem_bad_scope_01")

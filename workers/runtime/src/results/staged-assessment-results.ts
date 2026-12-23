@@ -1,3 +1,4 @@
+import { readResultContent, ResultInputError } from "./result-failure";
 import { summarizeStagedAssessment } from "@harbor/attempt-protocol";
 import { parseQtiTest, type QtiExecutableTest } from "@longsightgroup/qti3-core";
 import type {
@@ -53,10 +54,12 @@ export async function materializeStagedReporting(input: {
   items: Record<string, AttemptItemQtiSnapshot>;
   testState: AttemptContainerStateSnapshot | null;
 }): Promise<AttemptContainerStateSnapshot> {
-  const object = await input.bucket.get(input.descriptor.objectKey);
-  if (!object) throw new Error("Published test is unavailable for results.");
-  const parsed = parseQtiTest(await object.text());
-  if (!parsed.ok) throw new Error("Published test cannot be read for results.");
+  const object = await readResultContent(input.bucket, input.descriptor.objectKey);
+  if (object === null)
+    throw new ResultInputError("missing-content", "Published test is unavailable for results.");
+  const parsed = parseQtiTest(object);
+  if (!parsed.ok)
+    throw new ResultInputError("invalid-qti", "Published test cannot be read for results.");
   const reporting = readStagedTestReporting(parsed.value, input.descriptor.answerCount);
   const outcomes: AttemptVariableSnapshot[] = [
     { identifier: "HARBOR_SEQUENCE_TARGET", value: input.descriptor.answerCount },

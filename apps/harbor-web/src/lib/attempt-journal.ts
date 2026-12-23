@@ -1,3 +1,11 @@
+import {
+  ATTEMPT_EVENT_TYPES,
+  isItemRef,
+  isRecord,
+  isSequence,
+  isTimestamp,
+  isNonemptyString,
+} from "@harbor/attempt-protocol";
 import type { AttemptEventCommitResponse, AttemptEventEnvelope } from "@harbor/attempt-protocol";
 
 export interface AttemptJournalEntry {
@@ -170,18 +178,7 @@ export function createBrowserAttemptJournalStore(
 ): AttemptJournalStore {
   return {
     async read(attemptId) {
-      const raw = storage.getItem(storageKey(attemptId));
-      if (!raw) {
-        return [];
-      }
-
-      try {
-        const parsed = JSON.parse(raw) as AttemptJournalEntry[];
-        return cloneEntries(Array.isArray(parsed) ? parsed : []);
-      } catch {
-        storage.removeItem(storageKey(attemptId));
-        return [];
-      }
+      return readLegacyEntries(storage, attemptId);
     },
 
     async write(attemptId, entries) {
@@ -210,7 +207,7 @@ export function createIndexedDbAttemptJournalStore(
       );
 
       if (record) {
-        return cloneEntries(record.entries);
+        return readJournalEntries(record.entries, attemptId);
       }
 
       const legacyEntries = readLegacyEntries(legacyStorage, attemptId);
@@ -585,17 +582,42 @@ function deleteExpiredIndexedDbRecords(
 
 function readLegacyEntries(storage: Storage | null, attemptId: string): AttemptJournalEntry[] {
   const raw = storage?.getItem(storageKey(attemptId));
-  if (!raw) {
-    return [];
-  }
-
+  if (raw == null) return [];
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(raw) as AttemptJournalEntry[];
-    return cloneEntries(Array.isArray(parsed) ? parsed : []);
+    parsed = JSON.parse(raw);
   } catch {
-    storage?.removeItem(storageKey(attemptId));
-    return [];
+    throw new Error(journalReadError);
   }
+  return readJournalEntries(parsed, attemptId);
+}
+
+const journalReadError =
+  "Saved changes could not be read. Keep this browser data and contact your instructor.";
+
+function readJournalEntries(entries: unknown, attemptId: string): AttemptJournalEntry[] {
+  if (!Array.isArray(entries)) throw new Error(journalReadError);
+  for (const entry of entries) {
+    const event = entry?.event;
+    if (
+      !isTimestamp(entry?.queuedAt) ||
+      !isRecord(event) ||
+      event.attemptId !== attemptId ||
+      !isSequence(event.sequenceNumber) ||
+      !isNonemptyString(event.eventId) ||
+      !isNonemptyString(event.idempotencyKey) ||
+      !isNonemptyString(event.clientSessionId) ||
+      !isTimestamp(event.clientTimestamp) ||
+      !isItemRef(event.itemRef) ||
+      !ATTEMPT_EVENT_TYPES.some((type) => type === event.type) ||
+      !isRecord(event.payload) ||
+      (event.type === "response.changed" &&
+        (!isNonemptyString(event.payload.responseKey) || !("responseState" in event.payload)))
+    ) {
+      throw new Error(journalReadError);
+    }
+  }
+  return cloneEntries(entries);
 }
 
 function cloneForRecovery<T>(value: T): T {

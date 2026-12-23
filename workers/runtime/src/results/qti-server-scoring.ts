@@ -1,3 +1,4 @@
+import { readResultContent, ResultInputError } from "./result-failure";
 import { materializeStagedReporting } from "./staged-assessment-results";
 import type {
   AttemptContainerStateSnapshot,
@@ -36,7 +37,10 @@ export async function materializeSubmissionWithAuthoritativeQti(input: {
     new Set(itemOrder).size !== itemOrder.length ||
     itemOrder.some((id) => !input.manifest.items[id])
   )
-    throw new Error("Result route references unavailable or repeated items.");
+    throw new ResultInputError(
+      "invalid-qti",
+      "Result route references unavailable or repeated items.",
+    );
   const items: Record<string, AttemptItemQtiSnapshot> = {};
 
   for (const itemId of itemOrder) {
@@ -45,12 +49,14 @@ export async function materializeSubmissionWithAuthoritativeQti(input: {
     const saved = input.materialization.items[itemId];
     const existing =
       input.manifest.testSequence && !saved?.serverState?.testSubmission ? undefined : saved;
-    const xmlObject = await input.bucket.get(manifestItem.objectKey);
-    if (!xmlObject) {
-      throw new Error(`Authoritative QTI XML is missing for item ${itemId}.`);
+    const itemXml = await readResultContent(input.bucket, manifestItem.objectKey);
+    if (itemXml === null) {
+      throw new ResultInputError(
+        "missing-content",
+        `Authoritative QTI XML is missing for item ${itemId}.`,
+      );
     }
 
-    const itemXml = await xmlObject.text();
     const qtiItem = materializeHarborQtiItemSubmission({
       itemId,
       itemXml,

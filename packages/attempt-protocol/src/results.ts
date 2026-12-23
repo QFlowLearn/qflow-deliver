@@ -212,3 +212,5 @@ export interface AssignmentHistoryResponse {
   };
   attempts: AssignmentHistoryAttemptSummary[];
 }
+
+export const RESULT_OVERDUE_MS = 60_000;

@@ -246,6 +246,11 @@ test("results ops page uses a dedicated route and renders Harbor-owned status ro
   await expect(pendingRow).toContainText("qti3-results-report");
   await expect(pendingRow).toContainText("8 / 10");
 
+  await expect(page.getByRole("alert")).toContainText("1 failed");
+  await expect(page.getByRole("alert")).toContainText("1 waiting at least 1 minute");
+  await page.getByTestId("results-ops-filter-status").selectOption("overdue");
+  await expect(failedRow).toBeHidden();
+  await expect(pendingRow).toContainText("Processing delayed");
   await page.getByTestId("results-ops-filter-status").selectOption("failed");
   await expect(pendingRow).toBeHidden();
   await expect(failedRow).toBeVisible();
@@ -343,7 +348,7 @@ async function mockHarborShell(
     });
   });
 
-  await page.route("**/api/instructor/results-ops", async (route) => {
+  await page.route(/\/api\/instructor\/results-ops(\?.*)?$/, async (route) => {
     const url = new URL(route.request().url());
     const tenantId = url.searchParams.get("tenantId");
     const assignmentId = url.searchParams.get("assignmentId");
