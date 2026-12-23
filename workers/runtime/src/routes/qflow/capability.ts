@@ -20,6 +20,7 @@ type QflowCapabilityResponse =
   | {
       ok: true;
       enabled: true;
+      questionGroups: 1;
       qflowTenantId: string;
       tenantId: string;
     }
@@ -100,6 +101,7 @@ async function readQflowPublishCapability(input: {
   return {
     ok: true,
     enabled: true,
+    questionGroups: 1,
     qflowTenantId: input.qflowTenantId,
     tenantId: link.tenant_id,
   };

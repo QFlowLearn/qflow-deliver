@@ -143,6 +143,7 @@ describe("qflow delivery capability", () => {
     expect(await response.json()).toEqual({
       ok: true,
       enabled: true,
+      questionGroups: 1,
       qflowTenantId: "qflow_tenant_01",
       tenantId: "tenant_qflow_publish",
     });
