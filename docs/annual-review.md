@@ -1,0 +1,19 @@
+# Annual accreditation review
+
+Apply migration `0058_annual_packets.sql` after the [program setup](advising.md). Use the program section for the full review population and retain the year-specific sections as cohorts. Program membership and course targets are read at preview time. To preserve a historical roster, keep its members active in the historical cohort and the program until approval. A committee reviewer needs tenant-wide results access. Assignment-scoped scorers and advisors without that access cannot approve or retrieve these packets.
+
+## Prepare a measure
+
+1. Open **Analytics → Competency evidence → Annual review**. Choose the program, two non-overlapping periods, eligible cohorts and any excluded sections. Select included assessments by course. Each original assignment belongs to the period containing its configured expected date. Its target sections other than the program form its course group. Direct assignments without a course section stand alone.
+2. Choose a published competency for each period. Deliver checks the provider, identifier, version and URI from Author. Label-only mappings do not qualify. If editions differ, supply a committee-approved equivalence reference to compare them. The reference permits comparison across periods. It never remaps individual items. Unknown editions and changes to the approved standard ID or individual minimum block a trend.
+3. Enter the approved standard ID and percentage for each period, the minimum scored item count and the program target. These are committee measurement settings. They do not change exam grades. Use the first or latest eligible released attempt, with current revisions or original pre-amendment points. A published makeup with eligible evidence replaces the original. Equivalent forms of one requirement must share the assignment or use the published replacement workflow. Independent assignments contribute separate evidence.
+4. Preview attainment. **Enrolled** includes selected program members even without a targeted exam. **Assessed** requires one scored, mapped item with positive possible points. **Eligible** requires the evidence minimum. **Missing** equals enrolled less eligible. **Met** counts eligible students whose combined earned points reach the required fraction of their combined possible points. The rate divides met by eligible. A person taking two courses counts once in the program. The course rows can overlap.
+5. Check published coverage, missing evidence and incompatible mappings. Coverage is limited to published assessments. A nonempty cell below the institution's competency reporting minimum suppresses the period, including its drill-down and trend. The default is five. Empty cohorts and missing denominators produce no rate.
+
+## Approve, follow up and correct
+
+Record a finding, change, owner, due date and next review period. Use official roles and committee-safe text. Do not paste private notes or names of students. Record uncertainty when the cause is unclear. To review an earlier action, select its packet and describe the outcome in the later review.
+
+Approval freezes the reviewed evidence, method and decision. Download the ZIP under **Approved packets**. It contains accessible HTML, a tagged PDF, attainment and source tables, and a review CSV. The source table contains full revision fingerprints. The HTML and PDF abbreviate them. When the embedded PDF fonts or page layout cannot represent the text, a receipt explains the omission and the complete HTML remains printable.
+
+For later changes use **Prepare correction** on the current edition, preview the updated evidence and explain the correction. The new packet references its predecessor and reports changed counts and sources. Archived downloads use the original bytes even after roster or mapping changes. A tighter disclosure policy blocks older packets approved under a lower minimum.

@@ -490,7 +490,16 @@ describe("staff authorization boundary", () => {
     expect((await request(evidence, { cookie: staff.cookie })).status).toBe(403);
     const catalog = await request(evidence, { cookie: scorer.cookie });
     expect(await catalog.json()).toMatchObject({ assignments: [{ id: a.assignmentId }] });
-    for (const operation of ["compare", "export", "action", "download"]) {
+    for (const operation of [
+      "compare",
+      "export",
+      "action",
+      "download",
+      "annual-catalog",
+      "annual-preview",
+      "annual-approve",
+      "annual-download",
+    ]) {
       const response = await request(evidence, {
         method: "POST",
         cookie: scorer.cookie,

@@ -62,7 +62,15 @@ SELECT s.*,a.title,r.id result,r.submitted_at submitted,r.total_score earned,r.m
  LEFT JOIN standard_releases d ON d.rowid=(SELECT rowid FROM standard_releases WHERE result_id=r.id ORDER BY released_at DESC,rowid DESC LIMIT 1)
  ORDER BY s.learner,s.requirement,s.assignment!=s.requirement,r.submitted_at,r.id`;
 
-export async function timeline(db: D1Database, tenant: string, program: string) {
+export async function programEvidence(
+  db: D1Database,
+  tenant: string,
+  program: string,
+  policy: "first" | "latest" = "latest",
+  selection?: string[],
+  scores: "current" | "original" = "current",
+  existing?: Awaited<ReturnType<typeof evidenceCatalog>>,
+) {
   const roster = await db
     .prepare(`SELECT l.id,l.display_name name FROM harbor_learners l JOIN section_memberships m ON m.learner_id=l.id
  WHERE m.section_id=? AND m.status='active' AND m.role IN ('learner','student') AND l.tenant_id=? ORDER BY name,l.id`)
@@ -78,10 +86,12 @@ export async function timeline(db: D1Database, tenant: string, program: string) 
       timeline: [],
       status: "Monitoring",
     });
-  const rows = (await db.prepare(sources).bind(program, tenant).all<Source>()).results;
-  const { catalog, inventories } = await evidenceCatalog(db, tenant, [
-    ...new Set(rows.map((r) => r.assignment)),
-  ]);
+  const included = selection && new Set(selection);
+  const rows = (await db.prepare(sources).bind(program, tenant).all<Source>()).results.filter(
+    (r) => !included || included.has(r.requirement),
+  );
+  const { catalog, inventories } =
+    existing ?? (await evidenceCatalog(db, tenant, [...new Set(rows.map((r) => r.assignment))]));
   const skills = new Map<string, string>();
   const versions = new Map(catalog.assignments.map((a) => [a.id, a.version]));
   for (const a of catalog.assignments)
@@ -94,9 +104,11 @@ export async function timeline(db: D1Database, tenant: string, program: string) 
   const resultIds = rows.flatMap((r) => (r.result && !r.excluded ? [r.result] : []));
   const items = new Map<string, Item[]>();
   const detail = await db
-    .prepare(`SELECT attempt_result_id result,item_id item,score earned,max_score possible FROM attempt_result_items
+    .prepare(`SELECT attempt_result_id result,item_id item,
+ CASE WHEN ?1='original' AND (base_max_score IS NOT NULL OR score_amended=1) THEN base_score ELSE score END earned,
+ CASE WHEN ?1='original' AND (base_max_score IS NOT NULL OR score_amended=1) THEN base_max_score ELSE max_score END possible FROM attempt_result_items
  WHERE attempt_result_id IN (SELECT value FROM json_each(?)) ORDER BY attempt_result_id,item_id`)
-    .bind(JSON.stringify(resultIds))
+    .bind(scores, JSON.stringify(resultIds))
     .all<Item>();
   for (const i of detail.results) {
     let list = items.get(i.result);
@@ -104,6 +116,7 @@ export async function timeline(db: D1Database, tenant: string, program: string) 
     list.push(i);
   }
   const latest = new Map<string, Observation>();
+  const observations = new Map<Source, Observation>();
   for (const r of rows) {
     const student = students.get(r.learner);
     if (!student) continue;
@@ -118,10 +131,18 @@ export async function timeline(db: D1Database, tenant: string, program: string) 
       skills: {},
     };
     student.timeline.push(point);
+    observations.set(r, point);
     const key = JSON.stringify([r.learner, r.requirement]);
     if (r.result) {
       point.result = r.result;
       point.revision = r.revision;
+      if (scores === "original" && !r.excluded) {
+        const graded = (items.get(r.result) ?? []).filter(
+          (i) => i.earned !== null && i.possible !== null && i.possible > 0,
+        );
+        r.earned = Number(decimalSum(graded.map((i) => i.earned!)));
+        r.possible = Number(decimalSum(graded.map((i) => i.possible!)));
+      }
       if (r.excluded || r.possible === 0) {
         point.status = "Excluded";
         continue;
@@ -151,10 +172,18 @@ export async function timeline(db: D1Database, tenant: string, program: string) 
       } else point.status = "Insufficient";
     }
     const prior = latest.get(key);
+    if (prior?.result && policy === "first" && prior.makeup === point.makeup) {
+      point.status = "Superseded";
+      continue;
+    }
     if (prior) prior.status = "Superseded";
     latest.set(key, point);
   }
   for (const s of students.values()) s.timeline.sort((a, b) => a.date.localeCompare(b.date));
+  return { students, skills, rows, observations };
+}
+export async function timeline(db: D1Database, tenant: string, program: string) {
+  const { students, skills } = await programEvidence(db, tenant, program);
   const plans = await db
     .prepare(
       "SELECT learner,id,title,url,due,verified FROM advising_plans WHERE program=? ORDER BY due,id",

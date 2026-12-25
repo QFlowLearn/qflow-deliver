@@ -1552,8 +1552,11 @@ export function compareEvidence(
     operation: action ? "action" : "compare",
   });
 }
+export function annualRequest<T>(operation: string, body: Record<string, unknown> = {}) {
+  return postJson<T>(evidenceUrl, { ...body, operation: "annual-" + operation });
+}
 export async function exportEvidence(
-  filter: import("@harbor/attempt-protocol").EvidenceFilter,
+  filter: import("@harbor/attempt-protocol").EvidenceFilter | "annual",
   packetId?: string,
 ) {
   const headers = await createRuntimeContextHeaders();
@@ -1561,7 +1564,11 @@ export async function exportEvidence(
   const response = await fetch(evidenceUrl, {
     method: "POST",
     headers,
-    body: JSON.stringify({ ...filter, operation: packetId ? "download" : "export", packetId }),
+    body: JSON.stringify(
+      filter === "annual"
+        ? { operation: "annual-download", id: packetId }
+        : { ...filter, operation: packetId ? "download" : "export", packetId },
+    ),
   });
   if (!response.ok) throw await readRuntimeError(response);
   return {

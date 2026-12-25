@@ -1,3 +1,4 @@
+import { AnnualEvidence } from "./AnnualEvidence";
 import { useState, useRef } from "preact/hooks";
 import {
   comparison,
@@ -16,9 +17,11 @@ import { downloadBlobFile } from "@/lib/harbor-runtime/downloads";
 export function CompetencyEvidence({ assignmentId }: { assignmentId: string }) {
   const runtime = useHarborRuntime();
   const dialog = useRef<HTMLDialogElement>(null);
+  const [annual, setAnnual] = useState(false);
   const [catalog, setCatalog] = useState<EvidenceCatalog>();
   const [error, setError] = useState("");
   async function open() {
+    setAnnual(false);
     dialog.current?.showModal();
     setError("");
     setCatalog(undefined);
@@ -37,7 +40,12 @@ export function CompetencyEvidence({ assignmentId }: { assignmentId: string }) {
       )}
       <dialog class="exam-review evidence-dialog" aria-label="Competency evidence" ref={dialog}>
         <header>
-          <h2>Competency evidence</h2>
+          <h2>{annual ? "Annual review" : "Competency evidence"}</h2>
+          {catalog?.annualAccess && (
+            <button class="secondary-action" type="button" onClick={() => setAnnual(!annual)}>
+              {annual ? "Assessment comparison" : "Annual review"}
+            </button>
+          )}
           <button class="secondary-action" type="button" onClick={() => dialog.current?.close()}>
             Close
           </button>
@@ -45,7 +53,11 @@ export function CompetencyEvidence({ assignmentId }: { assignmentId: string }) {
         {error ? (
           <p role="alert">{error}</p>
         ) : catalog ? (
-          <EvidenceForm catalog={catalog} assignmentId={assignmentId} />
+          annual ? (
+            <AnnualEvidence catalog={catalog} />
+          ) : (
+            <EvidenceForm catalog={catalog} assignmentId={assignmentId} />
+          )
         ) : (
           <p role="status">Loading assessments…</p>
         )}

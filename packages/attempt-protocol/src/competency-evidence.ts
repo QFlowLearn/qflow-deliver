@@ -9,6 +9,7 @@ export function competencyKey(c: Competency) {
   return JSON.stringify([c.provider, c.id, c.version, c.uri]);
 }
 export interface EvidenceCatalog {
+  annualAccess?: boolean;
   assignments: {
     id: string;
     title: string;

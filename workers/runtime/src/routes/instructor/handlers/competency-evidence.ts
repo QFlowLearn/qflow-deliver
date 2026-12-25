@@ -19,8 +19,20 @@ export function handleCompetencyEvidence(c: InstructorContext) {
       tenantId,
       c.get("staffVisibleAssignmentIds"),
     );
-    if (c.req.method === "GET") return c.json(catalog);
+    const annualAccess = c.get("staffVisibleAssignmentIds") === null;
+    if (c.req.method === "GET") return c.json({ ...catalog, annualAccess });
     const input = await readJsonObject(c.req.raw);
+    if (typeof input.operation === "string" && input.operation.startsWith("annual-")) {
+      if (!annualAccess)
+        throw new LaunchRequestError(403, "Program reporting requires tenant-wide results access.");
+      return (await import("../services/annual")).annual(
+        db,
+        tenantId,
+        c.get("staffActor").actorId,
+        { catalog, inventories },
+        input,
+      );
+    }
     const selection = selectEvidence(catalog, input);
     // Reopening the same selection in another order must find the same decisions and editions.
     const scope = JSON.stringify({

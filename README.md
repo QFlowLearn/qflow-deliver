@@ -1,5 +1,7 @@
 # QFlow Deliver
 
+See [Annual accreditation review](docs/annual-review.md) for program measures and approved committee packets.
+
 See [Program advising](docs/advising.md) for cohort setup, rules and student follow-up.
 
 See the [Constructor Proctor pilot guide](docs/constructor-proctor.md) for remote sitting setup and sandbox qualification.

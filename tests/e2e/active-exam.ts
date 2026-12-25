@@ -45,7 +45,7 @@ async function createFixturePackage(count: number): Promise<Buffer> {
   return zip.generateAsync({ type: "nodebuffer" });
 }
 
-async function publishFixture(
+export async function publishFixture(
   request: APIRequestContext,
   seed: string,
   count: number,

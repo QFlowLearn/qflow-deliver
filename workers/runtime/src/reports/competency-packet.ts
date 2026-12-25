@@ -148,3 +148,143 @@ export async function competencyPacket(snapshot: EvidenceSnapshot, id: string) {
   );
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
+
+import {
+  annualSubject,
+  annualTables,
+  annualNotes,
+  type AnnualPacket,
+} from "@harbor/attempt-protocol";
+import { LaunchRequestError } from "../launch/create-preview-attempt";
+export async function annualPacket(r: AnnualPacket) {
+  const zip = new JSZip();
+  const tables = annualTables(r);
+  const notes = annualNotes(r);
+  const summary = [
+    r.program,
+    r.date,
+    r.id,
+    annualSubject(r),
+    r.trend,
+    "Target " + r.filter.target + "%",
+  ];
+  zip.file(
+    "attainment.csv",
+    buildCsv([
+      [
+        "period",
+        "level",
+        "name",
+        "enrolled",
+        "assessed",
+        "sufficient",
+        "met",
+        "missing",
+        "attainment_percent",
+        "status",
+      ],
+      ...r.years.flatMap((y) =>
+        y.rows.map((a) => [
+          y.period,
+          a.level,
+          a.name,
+          a.counts?.enrolled,
+          a.counts?.assessed,
+          a.counts?.sufficient,
+          a.counts?.met,
+          a.counts?.missing,
+          a.counts?.percent,
+          a.status,
+        ]),
+      ),
+    ]),
+  );
+  zip.file(
+    "sources.csv",
+    buildCsv([
+      [
+        "period",
+        "course",
+        "assignment",
+        "title",
+        "version",
+        "scheduled",
+        "makeup",
+        "mapped",
+        "unmapped",
+        "other_edition",
+        "source_revision",
+      ],
+      ...r.years.flatMap((y) =>
+        y.sources.map((s) => [
+          y.period,
+          s.course,
+          s.assignment,
+          s.title,
+          s.version,
+          s.expected,
+          s.makeup,
+          s.mapped,
+          s.unmapped,
+          s.otherEdition,
+          s.revision,
+        ]),
+      ),
+    ]),
+  );
+  zip.file(
+    "review.csv",
+    buildCsv([
+      ["section", "record"],
+      ...summary.map((v) => ["Review", v]),
+      ...notes.flatMap((n) => n.lines.map((v) => [n.title, v])),
+    ]),
+  );
+  let warning = "";
+  try {
+    const { renderAnnual } = await import("./performance-pdf");
+    zip.file("review.pdf", await renderAnnual(r));
+  } catch (error) {
+    if (!(error instanceof LaunchRequestError) || error.status !== 400) throw error;
+    warning = "PDF omitted. " + error.message + " Print review.html for a paper copy.";
+    zip.file("receipt.txt", warning);
+  }
+  zip.file(
+    "review.html",
+    `<!doctype html><html lang="en"><meta charset="utf-8"><title>Annual review · ${escape(r.program)}</title>
+ <style>body{max-width:72rem;margin:auto;padding:2rem;color:#192b37;font:1rem/1.5 system-ui;overflow-wrap:anywhere}h1,h2{font-family:Georgia,serif;break-after:avoid}table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.9em}th,td{text-align:left;padding:.4em;border-bottom:1px solid #999}th:first-child,th:last-child{width:21%}tr{break-inside:avoid}thead{display:table-header-group}@media print{body{color:black;font-size:10pt;padding:0}}</style>
+ <main><h1>${escape(r.program)} · Annual review</h1>${summary
+   .slice(1)
+   .map((v) => "<p>" + escape(v) + "</p>")
+   .join("")}${warning ? "<p>" + escape(warning) + "</p>" : ""}
+ ${tables
+   .map(
+     (t) =>
+       "<h2>" +
+       escape(t.title) +
+       "</h2><table><thead><tr>" +
+       t.headers.map((h) => '<th scope="col">' + escape(h) + "</th>").join("") +
+       "</tr></thead><tbody>" +
+       t.rows
+         .map(
+           (row) =>
+             '<tr><th scope="row">' +
+             escape(row[0]) +
+             "</th>" +
+             row
+               .slice(1)
+               .map((v) => "<td>" + escape(v) + "</td>")
+               .join("") +
+             "</tr>",
+         )
+         .join("") +
+       "</tbody></table>",
+   )
+   .join("")}
+ ${notes.map((n) => "<h2>" + escape(n.title) + "</h2>" + n.lines.map((v) => "<p>" + escape(v) + "</p>").join("")).join("")}</main></html>`,
+  );
+  return {
+    bytes: await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" }),
+    warning,
+  };
+}

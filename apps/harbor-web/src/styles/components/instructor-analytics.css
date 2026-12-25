@@ -1057,3 +1057,29 @@
 .evidence-table thead {
   background: var(--harbor-surface-soft);
 }
+.annual-review,
+.annual-review form {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.annual-review legend,
+.annual-review caption {
+  text-align: left;
+  font-size: 1.08rem;
+  font-weight: 600;
+  padding: 0.7rem 0;
+}
+.annual-review .evidence-table {
+  min-width: 0;
+}
+.annual-review table {
+  min-width: 42rem;
+}
+.annual-review form > button {
+  justify-self: start;
+}
+.annual-review article {
+  border-bottom: 1px solid var(--harbor-line);
+  padding-bottom: 1rem;
+}

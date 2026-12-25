@@ -2,7 +2,14 @@ import PDFDocument from "pdfkit/js/pdfkit.standalone.js";
 import serif from "@fontsource/source-serif-4/files/source-serif-4-latin-400-normal.woff?inline";
 import sans from "@fontsource/source-sans-3/files/source-sans-3-latin-400-normal.woff?inline";
 import bold from "@fontsource/source-sans-3/files/source-sans-3-latin-600-normal.woff?inline";
-import { reportContent, type PerformanceReport } from "@harbor/attempt-protocol";
+import {
+  annualSubject,
+  annualTables,
+  annualNotes,
+  type AnnualPacket,
+  reportContent,
+  type PerformanceReport,
+} from "@harbor/attempt-protocol";
 import { LaunchRequestError } from "../launch/create-preview-attempt";
 
 const ink = "#192B37",
@@ -14,8 +21,10 @@ const left = 48,
 type Face = "serif" | "sans" | "bold";
 type Element = ReturnType<PDFKit.PDFDocument["struct"]>;
 
-export async function renderReport(r: PerformanceReport) {
-  const content = reportContent(r);
+function documentLayout(
+  r: { title: string; distribution: string },
+  content: { label: string; edition: string },
+) {
   const doc = new PDFDocument({
     autoFirstPage: false,
     margin: 0,
@@ -126,7 +135,10 @@ export async function renderReport(r: PerformanceReport) {
     write(value, left, y, width, face, size, color, tag);
     y += h + gap;
   }
-  function table(section: typeof content.decisions, columns: number[]) {
+  function table(
+    section: { title: string; rows: string[][]; headers: string[] },
+    columns: number[],
+  ) {
     if (!section.rows.length) return;
     let table = doc.struct("Table");
     function rowHeight(row: string[]) {
@@ -159,12 +171,18 @@ export async function renderReport(r: PerformanceReport) {
     function heading(continued: boolean) {
       paragraph(section.title + (continued ? " (continued)" : ""), "serif", 17, ink, "H2", 4);
       root.add(table);
-      row(section.headers, true, 22);
+      row(
+        section.headers,
+        true,
+        Math.max(22, ...section.headers.map((v, i) => height(v, columns[i] - 10, "bold", 10) + 7)),
+      );
     }
     room(60 + rowHeight(section.rows[0]));
     heading(false);
     for (const values of section.rows) {
       const h = rowHeight(values);
+      if (h > bottom - 160)
+        throw new LaunchRequestError(400, "Shorten the display label to fit a printed table row.");
       if (y + h > bottom) {
         table.end();
         newPage();
@@ -178,10 +196,75 @@ export async function renderReport(r: PerformanceReport) {
     y += 16;
   }
   newPage();
+  function finish() {
+    footer();
+    root.end();
+    doc.end();
+    return result;
+  }
+  return {
+    doc,
+    root,
+    font,
+    height,
+    write,
+    line,
+    room,
+    paragraph,
+    table,
+    finish,
+    get y() {
+      return y;
+    },
+    set y(v: number) {
+      y = v;
+    },
+  };
+}
+export async function renderAnnual(r: AnnualPacket) {
+  const layout = documentLayout(
+    { title: r.program, distribution: "Academic review committee" },
+    { label: "Annual accreditation review", edition: "Approved " + r.date.slice(0, 10) },
+  );
+  const { paragraph, room, table, finish } = layout;
+  paragraph(r.program, "serif", 23, ink, "H1", 4);
+  paragraph(annualSubject(r), "bold", 13, accent, "P", 3);
+  paragraph(r.id, "sans", 10, muted, "P", 12);
+  paragraph(r.trend, "bold", 14, ink, "P", 4);
+  paragraph(
+    "Target: " +
+      r.filter.target +
+      "% of students with sufficient evidence. Minimum: " +
+      r.filter.minimum +
+      (r.filter.minimum === 1 ? " scored mapped item." : " scored mapped items."),
+    "sans",
+    11,
+    muted,
+    "P",
+    14,
+  );
+  const [summary, ...detail] = annualTables(r);
+  table(summary, summary.columns);
+  const [decision, ...notes] = annualNotes(r);
+  function section(block: typeof decision) {
+    room(85);
+    paragraph(block.title, "serif", 17, ink, "H2");
+    for (const text of block.lines) paragraph(text, "sans", 10.5, ink);
+    layout.y += 10;
+  }
+  section(decision);
+  for (const t of detail) table(t, t.columns);
+  for (const block of notes) section(block);
+  return finish();
+}
+export async function renderReport(r: PerformanceReport) {
+  const content = reportContent(r);
+  const layout = documentLayout(r, content);
+  const { paragraph, doc, root, font, height, write, line, table, room, finish } = layout;
   paragraph(r.title, "serif", 23, ink, "H1", 7);
   paragraph(content.approval, "bold", 10, muted, "P", 3);
   paragraph(content.version, "sans", 9.5, muted, "P", 14);
-  line(y);
+  line(layout.y);
   const metrics = doc.struct("Table");
   root.add(metrics);
   const valueSize = content.metrics.some((pair) => font("serif", 17).widthOfString(pair[1]) > 125)
@@ -198,7 +281,7 @@ export async function renderReport(r: PerformanceReport) {
       write(
         pair[i],
         left + j * 129,
-        y + (i ? 22 : 7),
+        layout.y + (i ? 22 : 7),
         127,
         i ? "serif" : "bold",
         i ? valueSize : 10,
@@ -210,9 +293,9 @@ export async function renderReport(r: PerformanceReport) {
     tr.end();
   }
   metrics.end();
-  y += metricHeight;
-  line(y);
-  y += 13;
+  layout.y += metricHeight;
+  line(layout.y);
+  layout.y += 13;
   paragraph(content.impact, "bold", 12);
   paragraph(content.warning, "bold", 11);
   paragraph(r.summary);
@@ -224,8 +307,5 @@ export async function renderReport(r: PerformanceReport) {
   paragraph("Method and scope", "bold", 11, accent, "H2", 3);
   for (const note of content.notes) paragraph(note, "sans", 9.5, muted, "P", 3);
 
-  footer();
-  root.end();
-  doc.end();
-  return result;
+  return finish();
 }

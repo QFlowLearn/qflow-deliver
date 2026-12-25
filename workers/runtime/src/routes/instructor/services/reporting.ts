@@ -565,11 +565,6 @@ async function readAssignmentStandardsMastery(input: {
   assessmentVersionId: string;
   attemptResultIds: string[];
 }): Promise<InstructorAssignmentReportingResponse["standardsMastery"]> {
-  const resultFilter =
-    input.attemptResultIds.length > 0
-      ? `AND result_items.attempt_result_id IN (${input.attemptResultIds.map(() => "?").join(", ")})`
-      : "AND 1 = 0";
-
   const rows = await input.db
     .prepare(
       `WITH aligned_result_items AS (
@@ -586,7 +581,7 @@ async function readAssignmentStandardsMastery(input: {
            FROM assessment_item_standard_alignments alignments
            LEFT JOIN attempt_result_items result_items
              ON result_items.item_id = alignments.item_id
-            ${resultFilter}
+            AND result_items.attempt_result_id IN (SELECT value FROM json_each(?))
           WHERE alignments.assessment_version_id = ?
        ),
        item_scores AS (
@@ -631,7 +626,7 @@ async function readAssignmentStandardsMastery(input: {
            ON weakness.standard_id = standard_scores.standard_id
         ORDER BY COALESCE(standard_scores.standard_code, standard_scores.standard_id) ASC`,
     )
-    .bind(...input.attemptResultIds, input.assessmentVersionId)
+    .bind(JSON.stringify(input.attemptResultIds), input.assessmentVersionId)
     .all<ReportingStandardRow>();
 
   return {
