@@ -1622,3 +1622,7 @@ export function contactStaff(
     { request, pending, submitting, access, transferredAt },
   );
 }
+
+export function advisingRequest<T>(body: Record<string, unknown>) {
+  return postJson<T>("/api/advising", body);
+}

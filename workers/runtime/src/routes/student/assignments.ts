@@ -1,3 +1,4 @@
+import { advising } from "../../advising/routes";
 import { entry } from "../../proctor/frame";
 import { checkIn, review } from "../../proctor/sessions";
 import { help } from "../../supervision/help";
@@ -9,6 +10,7 @@ import { handleStudentAssignmentsRequest } from "../assignments";
 export function createStudentAssignmentRoutes(): Hono<{ Bindings: Env }> {
   const assignments = new Hono<{ Bindings: Env }>();
 
+  assignments.post("/advising", advising);
   assignments.post("/student/attempts/:attemptId/help", help);
   assignments.post("/student/assignments/:assignmentId/readiness", studentReadiness);
   assignments.post("/student/assignments/:assignmentId/check-in", checkIn);

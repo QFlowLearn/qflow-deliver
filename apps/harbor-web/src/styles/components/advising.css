@@ -1,0 +1,51 @@
+.advice-home,
+.advice fieldset,
+.advice form {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+.advice-home {
+  justify-items: start;
+}
+.advice fieldset {
+  margin: 1rem 0;
+}
+.advice-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  align-items: end;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.advice-scroll {
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+}
+.advice-scroll table {
+  min-width: 36rem;
+}
+.advice-scroll td {
+  vertical-align: top;
+}
+.advice-scroll p {
+  margin: 0 0 0.5rem;
+}
+.advice-message,
+.advice article {
+  border-top: 1px solid var(--harbor-line);
+  padding: 1rem 0;
+}
+.advice-message p,
+.advice article p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.advice form button {
+  justify-self: start;
+}
+.advice h4 {
+  margin-top: 1rem;
+}

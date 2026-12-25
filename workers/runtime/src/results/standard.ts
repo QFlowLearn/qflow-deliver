@@ -19,7 +19,7 @@ function decimal(n: number | string) {
     places: Math.max(places, 0),
   };
 }
-function sum(values: (number | string)[], percent?: string) {
+export function sum(values: (number | string)[], percent?: string) {
   const terms = values.map(decimal);
   const scale = Math.max(0, ...terms.map((t) => t.places));
   const total = terms.reduce((a, t) => a + t.coefficient * 10n ** BigInt(scale - t.places), 0n);

@@ -1,3 +1,4 @@
+import { Advising } from "./Advising";
 import { ProctorEntry, ProctorCheck } from "./ProctorCheck";
 import { DeviceCheck } from "./DeviceCheck";
 import { SittingSummary } from "./SittingSummary";
@@ -175,6 +176,12 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
         </div>
       </section>
 
+      {institutionalSession.value && (
+        <Advising
+          key={institutionalSession.value.learner.id}
+          actor={institutionalSession.value.learner.id}
+        />
+      )}
       {(institutionalSession.value || errorMessage.value.includes("another workstation")) && (
         <section class="assessment-board" aria-label="Assessments">
           {errorMessage.value.includes("another workstation") && (

@@ -1,5 +1,7 @@
 # QFlow Deliver
 
+See [Program advising](docs/advising.md) for cohort setup, rules and student follow-up.
+
 See the [Constructor Proctor pilot guide](docs/constructor-proctor.md) for remote sitting setup and sandbox qualification.
 
 QFlow Deliver is an open-source assessment delivery platform built on Cloudflare Workers. Workers handle incoming requests across Cloudflare’s network. Each learner attempt has its own coordinator that stores answers, tracks time, and accepts submissions.
