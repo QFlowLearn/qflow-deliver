@@ -11,6 +11,7 @@ function strings(input: unknown): input is string[] {
 function validRoom(r: Partial<Sitting>): boolean {
   return (
     !!r &&
+    (r.proctored === undefined || typeof r.proctored === "boolean") &&
     [r.name, r.opens, r.lastStart, r.close, r.instructions].every(
       (v) => typeof v === "string" && v.length <= 4000,
     ) &&
@@ -33,11 +34,24 @@ export function parsePlan(value: unknown): ExamSchedule {
   )
     throw new LaunchRequestError(400, "Invalid schedule fields");
   return {
+    changeReason: typeof p.changeReason === "string" ? p.changeReason.trim().slice(0, 500) : "",
     zone: p.zone.trim(),
     originalId: p.originalId.trim(),
     gradePolicy: p.gradePolicy,
     rooms: p.rooms.map(
-      ({ name, mode, instructions, capacity, opens, lastStart, close, supervisors, learners }) => ({
+      ({
+        proctored,
+        name,
+        mode,
+        instructions,
+        capacity,
+        opens,
+        lastStart,
+        close,
+        supervisors,
+        learners,
+      }) => ({
+        ...(proctored ? { proctored } : {}),
         name: name.trim(),
         mode,
         instructions: instructions.trim(),

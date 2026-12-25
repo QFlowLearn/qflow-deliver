@@ -1,3 +1,4 @@
+import { connection, requirements } from "../proctor/provider";
 import type {
   ExamSchedule,
   SchedulePerson,
@@ -154,6 +155,32 @@ export async function workspace(
       .first());
   for (const [index, window] of windows) {
     const room = plan.rooms[index]!;
+    let proctor: StudentSitting["proctor"];
+    if (room.proctored) {
+      try {
+        const c = connection(scope.env, tenantId);
+        proctor = requirements(c);
+        if (
+          room.mode !== "remote" ||
+          viaLms ||
+          assignment.ltiLinkages.length ||
+          base.secureBrowserRequired ||
+          base.safeExamBrowser ||
+          !base.iframeAllowed ||
+          !base.allowedEmbedOrigins.includes(c.origin)
+        )
+          issues.push({
+            room: index,
+            message:
+              "Constructor Proctor requires a remote, institutional sitting with the provider origin allowed for iframe delivery and no secure browser or LMS link.",
+          });
+      } catch {
+        issues.push({
+          room: index,
+          message: "Configure Constructor Proctor for this institution before publication.",
+        });
+      }
+    }
     const profiles = await profilesForSitting(
       db,
       tenantId,
@@ -195,6 +222,20 @@ export async function workspace(
       }
       try {
         const seat = personalWindow(room, plan.zone, window, base, override, snapshot);
+        if (proctor) {
+          seat.proctor = proctor;
+          seat.software += " · Constructor Proctor";
+          if (
+            !seat.seconds ||
+            (override?.policyOverrides.maxAttempts ?? base.maxAttempts) !== 1 ||
+            override?.policyOverrides.secureBrowserRequired
+          )
+            issues.push({
+              room: index,
+              learner,
+              message: "Proctored seats require a timed, single attempt without Safe Exam Browser.",
+            });
+        }
         if (viaLms) seat.viaLms = true;
         seats[learner] = seat;
         p.seat = seat;
@@ -286,6 +327,10 @@ export async function workspace(
       });
   if (assignment.status === "closed")
     issues.push({ message: "Closed exams cannot be republished." });
+  if (affected.some((key) => previous[key]?.proctor && !seats[key]?.proctor) && !plan.changeReason)
+    issues.push({
+      message: "Record the reason for approving an alternative to remote proctoring.",
+    });
   const at = new Date().toISOString();
   if (action === "save") {
     await db
@@ -301,6 +346,11 @@ export async function workspace(
     await db.batch([
       db
         .prepare(
+          "UPDATE proctor_sessions SET active=0 WHERE assignment=? AND learner IN (SELECT value FROM json_each(?))",
+        )
+        .bind(id, JSON.stringify(affected)),
+      db
+        .prepare(
           "INSERT INTO exam_schedules(assignment_id,published,original_id) VALUES (?,?,?) ON CONFLICT(assignment_id) DO UPDATE SET draft=NULL,published=excluded.published,original_id=excluded.original_id",
         )
         .bind(id, snapshot, plan.originalId || null),
@@ -314,13 +364,16 @@ export async function workspace(
   }
   const history = await db
     .prepare(
-      "SELECT actor,published_at,affected FROM exam_schedule_history WHERE assignment_id=? ORDER BY id DESC",
+      "SELECT actor,published_at,affected,json_extract(snapshot,'$.plan.changeReason') AS reason FROM exam_schedule_history WHERE assignment_id=? ORDER BY id DESC",
     )
     .bind(id)
-    .all<{ actor: string; published_at: string; affected: string }>();
+    .all<{ actor: string; published_at: string; reason?: string; affected: string }>();
   const standard = await readStandard(db, version, id);
   return {
-    plan,
+    plan:
+      (action === "publish" && publish) || (action === "read" && !draft)
+        ? { ...plan, changeReason: undefined }
+        : plan,
     version,
     standard: standard
       ? [
@@ -336,6 +389,7 @@ export async function workspace(
     people,
     issues: action === "read" && !live && !draft ? [] : issues,
     changes: history.results.map((h) => ({
+      reason: h.reason,
       at: h.published_at,
       actor: h.actor,
       affected: JSON.parse(h.affected),

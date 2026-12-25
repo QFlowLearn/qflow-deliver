@@ -1,3 +1,14 @@
+import { http } from "msw/http";
+import { network } from "./network";
+import { jwtVerify, SignJWT } from "jose";
+import { createMessageBatch } from "cloudflare:test";
+import {
+  buildSubmitFinalizationEnvelope,
+  consumeSubmitFinalizationBatch,
+  SUBMIT_FINALIZATION_QUEUE_NAME,
+} from "../src/queues/submit-finalization";
+import type { CommitAttemptEventReceipt } from "@harbor/attempt-protocol";
+import scoredQuestion from "../../../tests/fixtures/qti/presidents-sampler-demo/items/item-1.xml?raw";
 import {
   totals,
   type Watch,
@@ -71,15 +82,18 @@ async function request(
   if (options.admin) headers.set("x-harbor-admin-key", env.HARBOR_ADMIN_KEY ?? "");
   if (options.adminKey !== undefined) headers.set("x-harbor-admin-key", options.adminKey);
   if (options.body !== undefined) headers.set("content-type", "application/json");
-  return runtimeWorker.fetch(
+  const ctx = createExecutionContext();
+  const response = await runtimeWorker.fetch(
     new Request(`${origin}${path}`, {
       method: options.method ?? "GET",
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     }),
     options.runtime ?? runtimeEnv,
-    createExecutionContext(),
+    ctx,
   );
+  await waitOnExecutionContext(ctx);
+  return response;
 }
 async function identity(
   tenantId = "tenant_auth",
@@ -123,10 +137,10 @@ async function grant(
   expect(response.status, await response.clone().text()).toBe(200);
   return id;
 }
-async function publish() {
+async function publish(xml = itemXml) {
   const zip = new JSZip();
   zip.file("imsmanifest.xml", manifestXml);
-  zip.file("items/item-1.xml", itemXml);
+  zip.file("items/item-1.xml", xml);
   zip.file("assets/stimulus.svg", stimulusSvg);
   const bytes = await zip.generateAsync({ type: "arraybuffer" });
   const response = await runtimeWorker.fetch(
@@ -156,8 +170,8 @@ async function publish() {
     throw new Error("Invalid publication fixture");
   return { assessmentId: body.assessmentId, assessmentVersionId: body.assessmentVersionId };
 }
-async function assignment() {
-  const published = await publish();
+async function assignment(xml = itemXml) {
+  const published = await publish(xml);
   const assignmentId = `assignment_${crypto.randomUUID()}`;
   const response = await request("/internal/assignments", {
     method: "POST",
@@ -787,10 +801,10 @@ describe("scheduled administrations with authenticated users", () => {
     originalId: "",
     gradePolicy: "",
   });
-  async function setup(ids: string[]) {
+  async function setup(ids: string[], xml = itemXml) {
     const manager = await identity();
     await grant(manager.learner.id, "assessment-manager");
-    const exam = await assignment();
+    const exam = await assignment(xml);
     const path = "/api/instructor/assignments/" + exam.assignmentId;
     for (const id of ids)
       await env.HARBOR_DB.prepare(
@@ -1277,6 +1291,378 @@ describe("scheduled administrations with authenticated users", () => {
       },
     });
   }
+  function answers(boot: BootstrapPayload) {
+    const itemId = boot.session.currentItemRef.itemId;
+    return {
+      requestedAt: new Date().toISOString(),
+      submissionMaterialization: {
+        itemOrder: [itemId],
+        testState: null,
+        partStates: {},
+        sectionStates: {},
+        items: {
+          [itemId]: {
+            itemId,
+            itemIdentifier: "item-1",
+            itemTitle: "Question",
+            capturedAt: null,
+            responseVariables: [{ identifier: "RESPONSE", value: "A" }],
+            outcomeVariables: [],
+            validationMessages: [],
+          },
+        },
+      },
+    };
+  }
+  async function verifyGrade(submit: Response, runtime: Env) {
+    const receipt = await submit.json<CommitAttemptEventReceipt>();
+    expect(receipt).toMatchObject({ outcome: "accepted", attemptStatus: "submitted" });
+    const body = buildSubmitFinalizationEnvelope({ receipt, eventType: "submit.requested" });
+    await consumeSubmitFinalizationBatch(
+      createMessageBatch(SUBMIT_FINALIZATION_QUEUE_NAME, [
+        { id: receipt.receiptId, timestamp: new Date(), attempts: 1, body },
+      ]),
+      runtime,
+    );
+    const grade = await env.HARBOR_DB.prepare(
+      "SELECT total_score,max_score,status FROM attempt_results WHERE attempt_id=?",
+    )
+      .bind(receipt.attemptId)
+      .first();
+    expect(grade).toEqual({ total_score: 1, max_score: 1, status: "complete" });
+  }
+  async function pilot() {
+    const a = await identity(),
+      b = await identity(),
+      supervisor = await identity();
+    const exam = await setup([a.learner.id, b.learner.id], scoredQuestion);
+    await grant(supervisor.learner.id, "invigilator", exam.assignmentId);
+    const host = "https://proctor.example";
+    const config = {
+      origin: host,
+      player: origin,
+      integration: "pilot",
+      secret: crypto.randomUUID(),
+      account: "campus",
+      campus: "Test campus",
+      support: "Help desk",
+      alternative: "Book the lab",
+      notice: "Photo ID and recording",
+      retention: "7 days",
+      continuity: "Continue and contact staff",
+      reviewers: [exam.manager.learner.id],
+    };
+    const runtime = {
+      ...runtimeEnv,
+      CONSTRUCTOR_PROCTOR_JSON: JSON.stringify({ tenant_auth: config }),
+    };
+    const room = {
+      ...sitting("Remote", a.learner.id),
+      learners: [a.learner.id, b.learner.id],
+      mode: "remote" as const,
+      proctored: true,
+      supervisors: [supervisor.learner.id],
+    };
+    await env.HARBOR_DB.prepare(
+      "UPDATE assignments SET policy_snapshot_json=json_set(policy_snapshot_json,'$.iframeAllowed',json('true'),'$.allowedEmbedOrigins',json_array(?)) WHERE id=?",
+    )
+      .bind(host, exam.assignmentId)
+      .run();
+    async function publishPlan(value: ExamSchedule) {
+      const res = await request(exam.path + "/schedule", {
+        runtime,
+        cookie: exam.manager.cookie,
+        method: "POST",
+        body: { action: "publish", plan: value },
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      return res.json<ScheduleWorkspace>();
+    }
+    const launch = (
+      checkin: string,
+      cookie = a.cookie,
+      headers: HeadersInit = { "x-harbor-frame-mode": "iframe", "x-harbor-embed-origin": host },
+    ) =>
+      request("/api/launch/student", {
+        method: "POST",
+        cookie,
+        headers,
+        runtime,
+        body: { assignmentId: exam.assignmentId, checkin },
+      });
+    const check = () =>
+      request("/api/student/assignments/" + exam.assignmentId + "/check-in", {
+        runtime,
+        cookie: a.cookie,
+        method: "POST",
+        body: { action: "start" },
+      });
+    const staff = (cookie = exam.manager.cookie, body?: unknown) =>
+      request(exam.path + "/supervision", {
+        runtime,
+        cookie,
+        ...(body ? { method: "POST", body } : {}),
+      });
+    return { a, b, supervisor, exam, runtime, room, publishPlan, launch, check, staff, config };
+  }
+
+  it("requires campus configuration and an audited accessible replacement before the ordinary grade path", async () => {
+    const { a, b, exam, room, publishPlan } = await pilot();
+    expect(
+      (await exam.read(plan(room))).issues.some((i) => i.message.includes("Configure Constructor")),
+    ).toBe(true);
+    expect((await publishPlan(plan(room))).published).toBe(true);
+    expect((await exam.launch(a.cookie)).status).toBe(403);
+    const moved = plan(
+      { ...room, learners: [b.learner.id] },
+      sitting("Accessible lab", a.learner.id),
+    );
+    expect((await publishPlan(moved)).issues.some((i) => i.message.includes("reason"))).toBe(true);
+    expect((await exam.launch(a.cookie)).status).toBe(403);
+    moved.changeReason = "Accessible workstation approved";
+    const approved = await publishPlan(moved);
+    expect(approved.changes[0]?.reason).toBe(moved.changeReason);
+    expect(approved.people.find((p) => p.id === a.learner.id)?.seat).toMatchObject({
+      name: "Accessible lab",
+      seconds: 1800,
+    });
+    const boot = await startStudent(exam, a.cookie);
+    expect(boot.deliveryPolicy.timeLimitSeconds).toBe(1800);
+    await verifyGrade(await event(boot, 1, "submit.requested", answers(boot)), runtimeEnv);
+    expect((await exam.launch(b.cookie)).status).toBe(403);
+  });
+
+  it("invalidates check-in when a learner changes remote sittings and rejects a different provider session", async () => {
+    const { room, publishPlan, config, check, launch, exam, a, runtime } = await pilot();
+    let mismatch = false;
+    network.use(
+      http.get(config.origin + "/*", ({ request: req }) =>
+        Response.json({
+          sessionId: mismatch ? "someone-else" : new URL(req.url).pathname.split("/").at(-3),
+          accountId: config.account,
+          status: "started",
+        }),
+      ),
+    );
+    await publishPlan(plan(room));
+    const session = async () => {
+      const { form } = await (await check()).json<{ form: { token: string } }>();
+      return String(
+        (await jwtVerify(form.token, new TextEncoder().encode(config.secret))).payload.sessionId,
+      );
+    };
+    const first = await session();
+    const changed = await publishPlan(plan({ ...room, name: "Replacement sitting" }));
+    expect(changed.published).toBe(true);
+    const second = await session();
+    expect(first).not.toBe(second);
+    expect((await launch(first)).status).toBe(403);
+    mismatch = true;
+    expect((await launch(second)).status).toBe(503);
+    const readiness = await request(
+      "/api/student/assignments/" + exam.assignmentId + "/readiness",
+      {
+        runtime,
+        method: "POST",
+        cookie: a.cookie,
+        body: { action: "inspect", device: crypto.randomUUID() },
+      },
+    );
+    expect(await readiness.json()).toMatchObject({
+      requirements: { proctor: { support: config.support, alternative: config.alternative } },
+    });
+  });
+  it("binds live admission to the published learner and frame and isolates incident evidence from staff and grades", async () => {
+    const { a, b, supervisor, exam, room, runtime, config, publishPlan, check, launch, staff } =
+      await pilot();
+    const published = await publishPlan(plan(room));
+    expect(published.published, JSON.stringify(published.issues)).toBe(true);
+    let status = "ready_to_start",
+      accountId = config.account;
+    const key = new TextEncoder().encode(config.secret);
+    const calls: string[] = [];
+    network.use(
+      http.all(config.origin + "/*", async ({ request: req }) => {
+        const path = new URL(req.url).pathname;
+        const id = path.split("/").at(-3);
+        await jwtVerify(req.headers.get("Authorization")!.slice(4), key);
+        calls.push(path);
+        if (status === "outage") return new Response(null, { status: 503 });
+        if (req.method === "POST") return Response.json({ message: "finished" });
+        return Response.json({ accountId, sessionId: id, status });
+      }),
+    );
+    const res = await check();
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.clone().json(), calls.join(",")).toMatchObject({ state: "Pending review" });
+    const { form } = await res.json<{ form: { url: string; token: string } }>();
+    expect(form.url).toBe(config.origin + "/integration/simple/pilot/start/");
+    const { payload } = await jwtVerify(form.token, key);
+    const sessionId = String(payload.sessionId);
+    expect(payload).toMatchObject({
+      userId: sessionId,
+      duration: 30,
+      sessionUrl: origin + "/?checkin=" + sessionId,
+    });
+    expect(JSON.stringify(payload)).not.toContain(a.learner.id);
+    expect((await launch(sessionId)).status).toBe(403);
+    status = "late_to_start";
+    expect(await (await launch(sessionId)).text()).toContain("Declined");
+    status = "outage";
+    expect((await launch(sessionId)).status).toBe(503);
+    status = "started";
+    accountId = "different-campus";
+    expect((await launch(sessionId)).status).toBe(503);
+    accountId = config.account;
+    expect((await launch(sessionId, b.cookie)).status).toBe(403);
+    expect((await launch(sessionId, a.cookie, {})).status).toBe(403);
+    expect((await launch("wrong-session")).status).toBe(403);
+    expect(
+      await env.HARBOR_DB.prepare("SELECT count(*) FROM attempt_entries WHERE assignment_id=?")
+        .bind(exam.assignmentId)
+        .first("count(*)"),
+    ).toBe(0);
+    const frameCookie = res.headers.get("set-cookie")!;
+    expect(frameCookie).toContain("Secure; HttpOnly; SameSite=None");
+    const cookie = frameCookie.split(";")[0]!;
+    const enter = (id: string, credential: string) =>
+      request("/api/proctor/entry", {
+        runtime,
+        cookie: credential,
+        method: "POST",
+        body: { checkin: id },
+        headers: { "x-harbor-frame-mode": "iframe", "x-harbor-embed-origin": config.origin },
+      });
+    expect((await enter(sessionId, "")).status).toBe(403);
+    expect((await enter(sessionId, b.cookie)).status).toBe(403);
+    expect(await (await enter(sessionId, cookie)).json()).toMatchObject({
+      id: exam.assignmentId,
+      room: "Remote",
+    });
+    expect((await request("/api/auth/session", { runtime, cookie })).status).toBe(401);
+    const admitted = await launch(sessionId, cookie);
+    expect(admitted.status, await admitted.clone().text()).toBe(201);
+    const { bootstrapToken } = await admitted.json<BootstrapEnvelope>();
+    const boot = await request("/api/bootstrap", {
+      runtime,
+      method: "POST",
+      cookie,
+      body: { bootstrapToken, clientSessionId: "monitor-client" },
+      headers: { "x-harbor-frame-mode": "iframe", "x-harbor-embed-origin": config.origin },
+    });
+    expect(boot.status, await boot.clone().text()).toBe(200);
+    const attempt = await boot.json<BootstrapPayload>();
+    expect(attempt.deliveryPolicy.standaloneAllowed).toBe(false);
+    const headers = { "x-harbor-frame-mode": "iframe", "x-harbor-embed-origin": config.origin };
+    const manifest = "/api/content/manifest?attemptId=" + attempt.attemptId;
+    expect((await request(manifest, { runtime, headers, cookie: b.cookie })).status).toBe(403);
+    expect((await request(manifest, { runtime, headers, cookie })).status).toBe(200);
+    expect(
+      (
+        await request("/api/bootstrap", {
+          runtime,
+          method: "POST",
+          headers,
+          cookie: b.cookie,
+          body: { bootstrapToken, clientSessionId: "monitor-client" },
+        })
+      ).status,
+    ).toBe(403);
+    const send = async (sequenceNumber: number, type: string, payload: unknown) =>
+      request("/api/attempts/" + attempt.attemptId + "/events", {
+        headers,
+        runtime,
+        cookie,
+        method: "POST",
+        body: {
+          attemptId: attempt.attemptId,
+          sequenceNumber,
+          type,
+          payload,
+          eventId: "test-" + sequenceNumber,
+          idempotencyKey: "test-" + sequenceNumber,
+          clientTimestamp: new Date().toISOString(),
+          clientSessionId: "monitor-client",
+          itemRef: attempt.session.currentItemRef,
+        },
+      });
+    const saved = await send(1, "response.changed", {
+      responseKey: "RESPONSE",
+      responseState: { itemState: { responseVariables: [{ identifier: "RESPONSE", value: "B" }] } },
+    });
+    expect(saved.status, await saved.clone().text()).toBe(200);
+    const { receiptId } = await saved.json<{ receiptId: string }>();
+
+    const report = {
+      sessionId,
+      accountId,
+      conclusion: "accepted",
+      warnings: [{ type: "FLAG" }],
+      archive: "https://sensitive.invalid/id.jpg",
+      comment: "private-recording",
+    };
+    const callback = (token: string) =>
+      request("/api/proctor/review", {
+        method: "POST",
+        runtime,
+        headers: { Authorization: "JWT " + token },
+        body: report,
+      });
+    expect((await callback(form.token)).status).toBe(401);
+    const signed = await new SignJWT({})
+      .setProtectedHeader({ alg: "HS256" })
+      .setExpirationTime("25s")
+      .sign(key);
+    expect((await callback(signed)).status).toBe(200);
+    const watch = await (await staff(supervisor.cookie)).json<Watch>();
+    const row = watch.rows.find((r) => r.id === a.learner.id)!;
+    expect(row.proctor).toMatchObject({ reviewer: false, disposition: null, state: "Admitted" });
+    expect(JSON.stringify(watch)).not.toMatch(/sensitive.invalid|private-recording|archive/);
+    expect(JSON.stringify(watch)).not.toContain(config.secret);
+    const review = { learner: a.learner.id, incident: row.proctor?.incident, kind: "evidence" };
+    expect((await staff(supervisor.cookie, review)).status).toBe(403);
+    const archive = await (await staff(undefined, review)).json<{ url: string; token: string }>();
+    expect(archive.url).toBe(
+      config.origin + "/integration/simple/pilot/archive/" + sessionId + "/",
+    );
+    expect((await jwtVerify(archive.token, key)).payload.sessionId).toBe(sessionId);
+    const disposition = { ...review, kind: "disposition", resolution: "Cleared" };
+    expect((await staff(supervisor.cookie, disposition)).status).toBe(403);
+    expect((await staff(undefined, disposition)).status).toBe(200);
+    await callback(signed);
+    const updated = await (await staff()).json<Watch>();
+    expect(updated.rows.find((r) => r.id === a.learner.id)?.proctor?.disposition).toBe("Cleared");
+    expect(
+      await env.HARBOR_DB.prepare("SELECT id FROM attempt_results WHERE attempt_id=?")
+        .bind(attempt.attemptId)
+        .first(),
+    ).toBeNull();
+    status = "outage";
+    await env.HARBOR_DB.prepare("UPDATE proctor_sessions SET checked='2000-01-01' WHERE id=?")
+      .bind(sessionId)
+      .run();
+    const help = await request("/api/student/attempts/" + attempt.attemptId + "/help", {
+      runtime,
+      cookie: a.cookie,
+      method: "POST",
+      body: { pending: 0 },
+    });
+    expect(await help.json()).toMatchObject({
+      continuity: expect.stringContaining(config.continuity),
+    });
+    status = "started";
+    const afterOutage = await (await staff()).json<Watch>();
+    expect(afterOutage.rows.find((r) => r.id === a.learner.id)?.live?.lastSaveReceiptId).toBe(
+      receiptId,
+    );
+    await verifyGrade(await send(2, "submit.requested", answers(attempt)), runtime);
+    expect(
+      (await (await staff()).json<Watch>()).rows.find((r) => r.id === a.learner.id)?.proctor?.state,
+    ).toBe("Finished");
+    expect(calls.at(-1)).toBe(
+      "/api/v2/integration/simple/pilot/sessions/" + sessionId + "/finish/",
+    );
+  });
   it("supervision reconciles all 240 seats and only extends the 33 active Room B students", async () => {
     const lead = await identity(),
       supervisor = await identity();

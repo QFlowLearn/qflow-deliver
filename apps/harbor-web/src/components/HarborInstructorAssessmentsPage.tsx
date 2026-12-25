@@ -752,7 +752,7 @@ export default function HarborInstructorAssessmentsPage(_props: {
                     }}
                   />
                   <TextInput
-                    label="Proctoring Provider"
+                    label="Proctoring label (display only)"
                     value={state.form.proctoringProvider}
                     onInput={(value) => {
                       state.form.proctoringProvider = value;

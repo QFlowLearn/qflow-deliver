@@ -81,7 +81,12 @@ export async function readinessRoster(
         assignment.policySnapshot,
         override?.policyOverrides ?? {},
       );
-      const { digest } = await configuration(content, policy, profiles(learner, override));
+      const { digest } = await configuration(
+        content,
+        policy,
+        profiles(learner, override),
+        live?.seats[learner]?.proctor,
+      );
       digests.set(learner, digest);
     }
   }

@@ -25,6 +25,25 @@ export function DeviceCheck({ id }: { id: string }) {
     req?.inputs.filter((t) =>
       ["File selection", "Move and match", "Point selection"].includes(t),
     ) ?? [];
+  async function checkCamera() {
+    setBusy(true);
+    try {
+      if (
+        !navigator.mediaDevices?.getDisplayMedia ||
+        !/Chrome\/|Edg\//.test(navigator.userAgent) ||
+        /Mobile|Android/.test(navigator.userAgent)
+      )
+        throw Error();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      stream.getTracks().forEach((track) => track.stop());
+      mark("proctor");
+    } catch {
+      setBlocked(true);
+      await run("fail", "proctor");
+    } finally {
+      setBusy(false);
+    }
+  }
   const mark = (task: string) => setTried((prev) => [...prev, task]);
 
   async function run(action: "inspect" | "start" | "help" | "fail", issue?: CheckIssue) {
@@ -121,6 +140,26 @@ export function DeviceCheck({ id }: { id: string }) {
               {req.exhibit && <li>Sample exhibit in practice</li>}
               {req.video.length > 0 && <li>Video support · {req.video.join(", ")}</li>}
             </ul>
+            {req.proctor && (
+              <section>
+                <strong>Constructor Proctor</strong>
+                <p>
+                  {req.proctor.notice} {req.proctor.retention}
+                </p>
+                <p>
+                  {req.proctor.support} · {req.proctor.alternative}
+                </p>
+                <p>
+                  This check opens the camera and microphone briefly. No audio or video is sent.
+                  Screen sharing permission is checked at provider sign-in.
+                </p>
+                <button type="button" disabled={busy || blocked} onClick={() => void checkCamera()}>
+                  {tried.includes("proctor")
+                    ? "Camera and microphone verified"
+                    : "Test camera and microphone"}
+                </button>
+              </section>
+            )}
             {req.audio.length > 0 && (
               <div>
                 <p>Play the sample tone.</p>
@@ -209,6 +248,7 @@ export function DeviceCheck({ id }: { id: string }) {
                 disabled={
                   busy ||
                   blocked ||
+                  (!!req.proctor && !tried.includes("proctor")) ||
                   tasks.some((t) => !tried.includes(t)) ||
                   (!!req.audio.length && !heard)
                 }

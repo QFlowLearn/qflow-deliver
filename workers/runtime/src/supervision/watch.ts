@@ -1,3 +1,5 @@
+import type { Session } from "../proctor/sessions";
+import { pinned } from "../proctor/provider";
 import type {
   Watch,
   LiveAttempt,
@@ -31,6 +33,11 @@ export async function watch(
   const rooms = new Set(roster.map((p) => p.sitting));
   const attempts = await readAssignmentAttempts(db, id, [...ids]);
   const latest = new Map(attempts.reverse().map((a) => [a.learner_id, a]));
+  const sessions = await db
+    .prepare("SELECT * FROM proctor_sessions WHERE assignment=? AND tenant=? AND active=1")
+    .bind(id, scope.tenantId)
+    .all<Session>();
+  const byLearner = new Map(sessions.results.map((s) => [s.learner, s]));
   const signals = await db
     .prepare("SELECT * FROM exam_signals WHERE attempt_id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify([...latest.values()].map((a) => a.attempt_id)))
@@ -107,8 +114,30 @@ export async function watch(
             if (stale) flags.push("Contact overdue");
             if (state?.paused) flags.push("Paused");
           }
+          const row = byLearner.get(p.id);
+          let proctor: WatchRow["proctor"];
+          if (row) {
+            let reviewer = false;
+            try {
+              reviewer = pinned(scope.env, scope.tenantId, row.binding).reviewers.includes(
+                c.get("staffActor").actorId,
+              );
+            } catch {
+              /* Evidence stays closed. */
+            }
+            proctor = {
+              state: row.state,
+              incident: row.incident,
+              disposition: row.disposition,
+              reviewer,
+            };
+            if (row.state !== "Finished" && row.state !== "Admitted") flags.push(row.state);
+            if (row.state === "Finished" && active) flags.push("Proctor session ended early");
+            if (row.incident && !row.disposition) flags.push("Proctor review");
+          }
           const mark = attendance.get(p.id);
           return {
+            proctor,
             id: p.id,
             name: p.name,
             room: p.sitting,

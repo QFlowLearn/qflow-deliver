@@ -1,3 +1,4 @@
+import { openProvider } from "./ProctorCheck";
 import { useCallback, useRef, useState, useEffect } from "preact/hooks";
 import {
   totals,
@@ -112,6 +113,10 @@ export function Supervision({ id, title }: { id: string; title: string }) {
     setNotice("");
     try {
       const input = { kind, room, learner, ...body };
+      if (kind === "evidence") {
+        openProvider(await supervision<{ url: string; token: string }>(id, input), true);
+        return;
+      }
       if (kind === "preview") {
         setPreview(await supervision<Preview>(id, input));
         return;
@@ -295,6 +300,83 @@ export function Supervision({ id, title }: { id: string; title: string }) {
                   {selected && (
                     <>
                       <strong>{selected.name}</strong>
+                      {selected.proctor && (
+                        <>
+                          <span>{selected.proctor.state}</span>
+                          {selected.proctor.state === "Pending review" && (
+                            <span>Wait for live identity verification before entry.</span>
+                          )}
+                          {selected.proctor.state === "Declined" && (
+                            <span>Refer to the exam director for an approved alternative.</span>
+                          )}
+                          {selected.proctor.state === "Provider unavailable" && (
+                            <button
+                              disabled={disabled}
+                              type="button"
+                              onClick={() => setPanel("Incidents")}
+                            >
+                              Record provider outage
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={disabled || selected.proctor.state === "Finished"}
+                            onClick={() => void command("refreshProctor")}
+                          >
+                            {selected.live?.receipt ? "Finish proctor session" : "Refresh check-in"}
+                          </button>
+                          {selected.proctor.incident && (
+                            <>
+                              <span>
+                                Incident {selected.proctor.incident} ·{" "}
+                                {selected.proctor.disposition ?? "Review required"}
+                              </span>
+                              {selected.proctor.reviewer && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={disabled}
+                                    onClick={() =>
+                                      void command("evidence", {
+                                        incident: selected.proctor?.incident,
+                                      })
+                                    }
+                                  >
+                                    Open restricted evidence
+                                  </button>
+                                  {!selected.proctor.disposition && (
+                                    <form
+                                      key={selected.id}
+                                      onSubmit={(e) => {
+                                        e.preventDefault();
+                                        return void command("disposition", {
+                                          resolution: new FormData(e.currentTarget).get(
+                                            "resolution",
+                                          ),
+                                          incident: selected.proctor?.incident,
+                                        });
+                                      }}
+                                    >
+                                      <label>
+                                        Review outcome
+                                        <select name="resolution" required>
+                                          <option value="">Select</option>
+                                          <option>Cleared</option>
+                                          <option>Referred</option>
+                                          <option>Inconclusive</option>
+                                        </select>
+                                      </label>
+                                      <button type="submit" disabled={disabled}>
+                                        Record disposition
+                                      </button>
+                                    </form>
+                                  )}
+                                </>
+                              )}
+                            </>
+                          )}
+                        </>
+                      )}
                       {["Present", "Late", "Absent"].map((m) => (
                         <button
                           type="button"
@@ -362,6 +444,14 @@ export function Supervision({ id, title }: { id: string; title: string }) {
                           <td>{r.room}</td>
                           <td>
                             {r.attendance}
+                            {r.proctor && (
+                              <div>
+                                {r.proctor.state}
+                                {r.proctor.incident
+                                  ? " · " + (r.proctor.disposition ?? "Review required")
+                                  : ""}
+                              </div>
+                            )}
                             <br />
                             {r.mark}
                           </td>

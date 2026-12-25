@@ -1,3 +1,5 @@
+import { entry } from "../../proctor/frame";
+import { checkIn, review } from "../../proctor/sessions";
 import { help } from "../../supervision/help";
 import { studentReadiness } from "../../readiness/student";
 import { Hono } from "hono";
@@ -9,6 +11,9 @@ export function createStudentAssignmentRoutes(): Hono<{ Bindings: Env }> {
 
   assignments.post("/student/attempts/:attemptId/help", help);
   assignments.post("/student/assignments/:assignmentId/readiness", studentReadiness);
+  assignments.post("/student/assignments/:assignmentId/check-in", checkIn);
+  assignments.post("/proctor/entry", entry);
+  assignments.post("/proctor/review", review);
   assignments.get("/student/assignments", handleStudentAssignmentsRequest);
 
   return assignments;

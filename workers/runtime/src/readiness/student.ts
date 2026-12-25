@@ -80,7 +80,7 @@ export async function studentReadiness(c: AppContext) {
     c.env.CONTENT_BUCKET,
     assignment.assessmentVersionId,
   );
-  const { requirements, digest } = await configuration(content, policy, snapshot);
+  const { requirements, digest } = await configuration(content, policy, snapshot, seat?.proctor);
   async function status() {
     const row = await readCheck(db, id, learnerId);
     return Response.json(

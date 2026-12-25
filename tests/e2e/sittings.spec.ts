@@ -109,11 +109,17 @@ test("schedule 240 students, correct an import and preserve personal time across
       await click("Replace sitting list");
       await d.getByText("Import placements", { exact: true }).click();
     }
+    const proctor = d.getByRole("checkbox", { name: "Require Constructor Proctor" });
+    await proctor.check();
     await click("Check schedule");
+    await expect(
+      d.getByText(/Configure Constructor Proctor|Constructor Proctor requires/).first(),
+    ).toBeVisible();
     await expect(d.getByText("239 of 240 placed")).toBeVisible();
     await expect(d.getByText(/Duplicate placement/)).toBeVisible();
     await expect(d.getByText(/Assign this student/)).toBeVisible();
     await expect(d.getByRole("button", { name: "Publish schedule" })).toBeDisabled();
+    await proctor.uncheck();
     await click("Room B · 35/180");
     await d.getByText("Import placements", { exact: true }).click();
     await d
@@ -159,4 +165,12 @@ test("schedule 240 students, correct an import and preserve personal time across
     await request.post(url + "/close");
     await alt.close();
   }
+});
+
+test("a copied provider return link offers recovery without exposing an exam", async ({ page }) => {
+  await page.goto("/?checkin=" + crypto.randomUUID());
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Return to your exam in the original browser" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Verify admission and enter" })).toHaveCount(0);
 });

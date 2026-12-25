@@ -52,7 +52,10 @@ import {
 } from "./safe-exam-browser-config";
 import type { AppContext } from "./hono-utils";
 
+import { frameIdentity } from "../proctor/frame";
+import { admit } from "../proctor/sessions";
 interface LaunchEnv {
+  CONSTRUCTOR_PROCTOR_JSON?: string;
   HARBOR_DB: D1Database;
   CONTENT_BUCKET: R2Bucket;
   BOOTSTRAP_SIGNING_SECRET: string;
@@ -76,6 +79,8 @@ export type StudentLaunchEligibilityAuthority =
     };
 
 export async function launchStudentAssignment(input: {
+  proctorConfig?: string;
+  checkin?: unknown;
   db: D1Database;
   bucket: R2Bucket;
   attemptCoordinator: DurableObjectNamespace;
@@ -122,6 +127,26 @@ export async function launchStudentAssignment(input: {
     assignmentId: assignment.id,
     actor,
   });
+  const { live } = await schedule(input.db, assignment.id);
+  const admission = await admit(
+    { HARBOR_DB: input.db, CONSTRUCTOR_PROCTOR_JSON: input.proctorConfig },
+    live,
+    assignment.id,
+    input.learner.learner.id,
+    input.learner.learner.tenantId,
+    input.request,
+    input.checkin,
+    reusableAttempt?.attemptId,
+  );
+  if (
+    admission &&
+    (effectivePolicy.secureBrowserRequired ||
+      effectivePolicy.safeExamBrowser ||
+      !effectivePolicy.iframeAllowed ||
+      !effectivePolicy.allowedEmbedOrigins.includes(admission.origin) ||
+      input.source !== "institutional-sso")
+  )
+    throw new LaunchRequestError(403, "Proctor delivery policy changed. Contact exam staff.");
   if (reusableAttempt) {
     if (
       isGeneratedSafeExamBrowserConfigEnabled(reusableAttempt.deliveryPolicy.safeExamBrowser) &&
@@ -178,7 +203,6 @@ export async function launchStudentAssignment(input: {
       : null,
   });
 
-  const { live } = await schedule(input.db, assignment.id);
   if (live) {
     const seat = seatFor(live, input.learner.learner.id);
     const time = resolveAccommodationTimingEvidence({
@@ -238,6 +262,22 @@ export async function launchStudentAssignment(input: {
     learnerOverride,
   });
 
+  if (admission) {
+    accommodatedAttempt.deliveryPolicy = {
+      ...accommodatedAttempt.deliveryPolicy,
+      standaloneAllowed: false,
+      iframeAllowed: true,
+      allowedEmbedOrigins: [admission.origin],
+    };
+    await input.db.batch([
+      input.db
+        .prepare("UPDATE attempt_entries SET delivery_policy_snapshot=? WHERE id=?")
+        .bind(JSON.stringify(accommodatedAttempt.deliveryPolicy), accommodatedAttempt.attemptId),
+      input.db
+        .prepare("UPDATE proctor_sessions SET attempt=? WHERE id=?")
+        .bind(accommodatedAttempt.attemptId, admission.id),
+    ]);
+  }
   return applyGeneratedSafeExamBrowserConfigToAttempt({
     db: input.db,
     attempt: accommodatedAttempt,
@@ -466,8 +506,12 @@ export async function studentLaunch(input: {
         token: safeExamBrowserLaunchToken,
         assignmentId,
       })
-    : await requireHarborSessionContext(input.request, input.env);
+    : typeof body.checkin === "string"
+      ? await frameIdentity(input.env, input.request, body.checkin, assignmentId)
+      : await requireHarborSessionContext(input.request, input.env);
   const payload = await launchStudentAssignment({
+    checkin: body.checkin,
+    proctorConfig: input.env.CONSTRUCTOR_PROCTOR_JSON,
     db: input.env.HARBOR_DB,
     bucket: input.env.CONTENT_BUCKET,
     attemptCoordinator: input.env.ATTEMPT_COORDINATOR,

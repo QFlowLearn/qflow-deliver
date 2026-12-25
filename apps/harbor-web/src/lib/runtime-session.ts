@@ -488,6 +488,15 @@ export async function requestAccessCodeBootstrap(
   };
 }
 
+export function proctorEntry(checkin: string) {
+  return postJson<{ id: string; room: string; support: string }>("/api/proctor/entry", { checkin });
+}
+export function checkIn(id: string) {
+  return postJson<{ state: string; form?: { url: string; token: string } }>(
+    "/api/student/assignments/" + encodeURIComponent(id) + "/check-in",
+    { action: "start" },
+  );
+}
 export async function requestStudentBootstrap(
   input: StudentLaunchInput,
 ): Promise<RuntimeBootstrapSession> {
@@ -498,6 +507,7 @@ export async function requestStudentBootstrap(
         token: input.safeExamBrowserLaunchToken,
       })
     : await postJson<BootstrapEnvelope>("/api/launch/student", {
+        checkin: new URL(window.location.href).searchParams.get("checkin") ?? undefined,
         assignmentId: input.assignmentId,
         source: input.source ?? "institutional-sso",
         safeExamBrowserLaunchToken: input.safeExamBrowserLaunchToken,

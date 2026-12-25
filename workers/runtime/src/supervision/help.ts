@@ -1,3 +1,4 @@
+import { monitor } from "../proctor/sessions";
 import { allowsHelp } from "./access";
 import type { HelpState } from "@harbor/attempt-protocol";
 import { LaunchRequestError } from "../launch/create-preview-attempt";
@@ -61,8 +62,16 @@ export async function help(c: AppContext) {
       .run();
     help = "Sent";
   }
+  const proctor = await monitor(c.env, attempt);
+  let continuity: string | undefined;
+  if (proctor && proctor !== "Admitted" && state.status !== "submitted") {
+    const { live } = await schedule(db, assignment);
+    const info = live?.seats[entry.actor_id]?.proctor;
+    if (info)
+      continuity = "Proctor connection interrupted. " + info.continuity + " · " + info.support;
+  }
   return Response.json(
-    { help, paused: state.paused, revision: state.revision } satisfies HelpState,
+    { continuity, help, paused: state.paused, revision: state.revision } satisfies HelpState,
     { headers: { "cache-control": "no-store" } },
   );
 }

@@ -155,6 +155,16 @@ export function ExamSittings({ id, title, originals, refresh, form }: Props) {
                   onInput={(e) => update({ ...plan, zone: e.currentTarget.value })}
                 />
               </label>
+              {view.published && (
+                <label>
+                  Reason for alternative
+                  <input
+                    maxLength={500}
+                    value={plan.changeReason ?? ""}
+                    onInput={(e) => update({ ...plan, changeReason: e.currentTarget.value })}
+                  />
+                </label>
+              )}
               <datalist id="exam-zones">
                 {["UTC", ...Intl.supportedValuesOf("timeZone")].map((z) => (
                   <option key={z} value={z} />
@@ -269,13 +279,26 @@ export function ExamSittings({ id, title, originals, refresh, form }: Props) {
                     <select
                       value={room.mode}
                       onChange={(e) =>
-                        patch({ mode: e.currentTarget.value === "remote" ? "remote" : "on-site" })
+                        patch({
+                          proctored: false,
+                          mode: e.currentTarget.value === "remote" ? "remote" : "on-site",
+                        })
                       }
                     >
                       <option value="on-site">On site</option>
                       <option value="remote">Remote</option>
                     </select>
                   </label>
+                  {room.mode === "remote" && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={room.proctored ?? false}
+                        onChange={(e) => patch({ proctored: e.currentTarget.checked })}
+                      />
+                      Require Constructor Proctor
+                    </label>
+                  )}
                   <label>
                     Capacity
                     <input
@@ -512,6 +535,7 @@ export function ExamSittings({ id, title, originals, refresh, form }: Props) {
                   need updated instructions
                 </summary>
                 <p>
+                  {change.reason && <strong>{change.reason} · </strong>}
                   {change.affected.map((id) => names.get(id) ?? id).join(", ") ||
                     "No student changes"}
                 </p>

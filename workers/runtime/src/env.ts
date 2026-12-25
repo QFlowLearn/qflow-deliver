@@ -3,6 +3,7 @@ import type { ResultExportEnvelope } from "./queues/result-export";
 import type { ResultRemediationWorkflowParams } from "./workflows/result-remediation";
 
 export interface Env {
+  CONSTRUCTOR_PROCTOR_JSON?: string;
   HARBOR_DB: D1Database;
   CONTENT_BUCKET: R2Bucket;
   BOOTSTRAP_SIGNING_SECRET: string;

@@ -10,6 +10,12 @@ export interface LiveAttempt {
 }
 export type Attendance = "Active" | "Submitted" | "Not started" | "Unconfirmed";
 export interface WatchRow {
+  proctor?: {
+    state: string;
+    incident: string | null;
+    disposition: string | null;
+    reviewer: boolean;
+  };
   id: string;
   name: string;
   room: string;
@@ -56,6 +62,7 @@ export interface Watch {
   restricted: boolean;
 }
 export interface HelpState {
+  continuity?: string;
   help: "Sent" | "Acknowledged" | "Resolved" | null;
   paused: string | null;
   revision: number;

@@ -13,6 +13,8 @@ import { withAssignment, type InstructorContext } from "../routes/instructor/con
 import { applyOperatorActionToAttempt } from "../routes/operator-actions";
 import { readJsonObject } from "../routes/route-request-utils";
 import { watch } from "./watch";
+import { pinned, form } from "../proctor/provider";
+import { refresh, type Session } from "../proctor/sessions";
 import type { Env } from "../env";
 
 function invalid(message: string): never {
@@ -167,6 +169,46 @@ export function supervise(c: InstructorContext) {
     if (c.req.method === "GET") return json(data);
     const b = await readJsonObject(c.req.raw);
     const now = new Date().toISOString();
+    if (b.kind === "evidence" || b.kind === "disposition" || b.kind === "refreshProctor") {
+      const learner = field(b.learner, true);
+      const selected = selection(data, field(b.room), learner);
+      const row = await db
+        .prepare(
+          "SELECT * FROM proctor_sessions WHERE assignment=? AND tenant=? AND learner=? AND active=1",
+        )
+        .bind(id, scope.tenantId, learner)
+        .first<Session>();
+      if (!row || !selected?.proctor) denied();
+      if (b.kind === "refreshProctor")
+        return json({ state: await refresh(scope.env, row, !!selected.live?.receipt) });
+      if (!selected.proctor.reviewer || !row.incident || b.incident !== row.incident) denied();
+      if (b.kind === "evidence")
+        return json(await form(pinned(scope.env, scope.tenantId, row.binding), row.id));
+      const resolution = field(b.resolution, true);
+      if (!["Cleared", "Referred", "Inconclusive"].includes(resolution) || row.disposition)
+        invalid("Select a disposition for an open review.");
+      await db.batch([
+        db
+          .prepare("UPDATE proctor_sessions SET disposition=?,reviewer=?,reviewed=? WHERE id=?")
+          .bind(resolution, actor.actorId, now, row.id),
+        db
+          .prepare(
+            "INSERT INTO exam_interventions(id,assignment_id,learner_id,attempt_id,actor,at,action,reason,outcome) VALUES(?,?,?,?,?,?,?,?,?)",
+          )
+          .bind(
+            crypto.randomUUID(),
+            id,
+            learner,
+            row.attempt,
+            actor.actorId,
+            now,
+            "Proctor review",
+            row.incident,
+            resolution,
+          ),
+      ]);
+      return json({ recorded: true });
+    }
     if (b.kind === "preview") {
       const p = proposal(b, data);
       await db

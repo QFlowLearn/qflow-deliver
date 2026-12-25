@@ -55,7 +55,9 @@ export interface SubmitFinalizationConsumptionRecord {
   receiptId: string;
 }
 
+import { monitor } from "../proctor/sessions";
 export interface SubmitFinalizationConsumerEnv {
+  CONSTRUCTOR_PROCTOR_JSON?: string;
   HARBOR_DB: D1Database;
   CONTENT_BUCKET: R2Bucket;
   BOOTSTRAP_SIGNING_SECRET?: string;
@@ -285,6 +287,8 @@ async function finalizeAttemptResult(
     throw new InvalidResultEnvelope("Finalization does not match its receipt");
   }
   if (source === "queue" && finalization.status !== "pending") return;
+  // Provider availability must never determine whether Deliver scores a receipt.
+  await monitor(env, envelope.attemptId, true).catch(() => undefined);
   const context = await loadAttemptResultContext(env.HARBOR_DB, envelope.attemptId);
   const materialization = await readAttemptData<ResultMaterializationPayload>({
     path: RESULT_MATERIALIZATION_PATH,

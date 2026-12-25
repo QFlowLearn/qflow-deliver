@@ -1,4 +1,5 @@
 export interface Sitting {
+  proctored?: boolean;
   name: string;
   mode: "on-site" | "remote";
   instructions: string;
@@ -10,12 +11,21 @@ export interface Sitting {
   learners: string[];
 }
 export interface ExamSchedule {
+  changeReason?: string;
   zone: string;
   rooms: Sitting[];
   originalId: string;
   gradePolicy: "" | "absence-only";
 }
 export interface StudentSitting {
+  proctor?: {
+    binding: string;
+    support: string;
+    notice: string;
+    alternative: string;
+    retention: string;
+    continuity: string;
+  };
   name: string;
   mode: Sitting["mode"];
   instructions: string;
@@ -47,5 +57,5 @@ export interface ScheduleWorkspace {
   supervisors: { id: string; name: string }[];
   sections: { id: string; name: string }[];
   issues: { message: string; room?: number; learner?: string; warning?: boolean }[];
-  changes: { at: string; actor: string; affected: string[] }[];
+  changes: { reason?: string; at: string; actor: string; affected: string[] }[];
 }

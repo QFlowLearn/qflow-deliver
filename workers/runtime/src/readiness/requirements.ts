@@ -51,6 +51,7 @@ export async function configuration(
   content: Awaited<ReturnType<typeof contentRequirements>>,
   policy: AssignmentPolicySnapshot,
   snapshot: EffectiveAccommodationSnapshot,
+  proctor?: import("@harbor/attempt-protocol").StudentSitting["proctor"],
 ) {
   const a = snapshot.accommodations;
   const supports: string[] = [];
@@ -73,6 +74,16 @@ export async function configuration(
     supports.push("Testing time adjustment");
   const requirements: DeviceRequirements = {
     ...content,
+    ...(proctor
+      ? {
+          proctor: {
+            notice: proctor.notice,
+            retention: proctor.retention,
+            support: proctor.support,
+            alternative: proctor.alternative,
+          },
+        }
+      : {}),
     secure: policy.secureBrowserRequired,
     generated: !!policy.safeExamBrowser?.generatedConfig?.enabled,
     supports,
@@ -89,6 +100,7 @@ export async function configuration(
         policy.iframeAllowed,
         policy.allowedEmbedOrigins,
         policy.proctoringProvider,
+        ...(proctor ? [proctor.binding] : []),
       ]),
     ),
   );

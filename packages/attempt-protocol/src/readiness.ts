@@ -1,4 +1,6 @@
 export const checkAdvice = {
+  proctor:
+    "Allow camera, microphone and screen sharing in desktop Chrome or Edge, or contact staff for an alternative.",
   storage: "Allow site storage and leave private browsing, then check again.",
   connectivity: "Reconnect and check again before opening practice.",
   secure: "Open the approved Safe Exam Browser configuration and retry.",
@@ -13,6 +15,7 @@ export const checkAdvice = {
 } as const;
 export type CheckIssue = keyof typeof checkAdvice;
 export interface DeviceRequirements {
+  proctor?: { support: string; alternative: string; notice: string; retention: string };
   secure: boolean;
   generated: boolean;
   audio: string[];

@@ -68,7 +68,14 @@ export function administrationRecord(data: Watch, title: string) {
               <td>{r.live?.saved ?? "—"}</td>
               <td>{r.live?.lastSaveReceiptId ?? "—"}</td>
               <td>{r.pending ?? "Unknown"}</td>
-              <td>{r.flags.join(" · ")}</td>
+              <td>
+                {r.flags.join(" · ")}
+                {r.proctor && (
+                  <div>
+                    {r.proctor.state} {r.proctor.incident} {r.proctor.disposition}
+                  </div>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>

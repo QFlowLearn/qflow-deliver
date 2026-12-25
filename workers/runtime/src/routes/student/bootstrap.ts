@@ -1,3 +1,4 @@
+import { requireOwner } from "../../proctor/sessions";
 import { helpAccess } from "../../supervision/access";
 import { parseCandidateResponseCheckpoint } from "@harbor/attempt-protocol";
 import { recordSecureBrowserEvidence } from "../../security/secure-browser-evidence";
@@ -69,6 +70,7 @@ export async function bootstrapStudentAttempt(input: {
     token: bootstrapToken,
   });
 
+  await requireOwner(input.env, input.request, claims.attemptId);
   const attempt = await input.env.HARBOR_DB.prepare(
     "SELECT id, assessment_version_id, launch_mode, actor_kind, actor_id, actor_display_name, launch_snapshot_json, delivery_policy_snapshot, manifest_object_key, current_item_id, current_item_href FROM attempt_entries WHERE id = ?",
   )

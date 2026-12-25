@@ -76,6 +76,7 @@ export function ExamHelp({ attempt }: { attempt: string }) {
   );
   return (
     <>
+      {signal?.continuity && <p role="alert">{signal.continuity}</p>}
       {!signal?.paused && controls}
       <dialog
         class="readiness"

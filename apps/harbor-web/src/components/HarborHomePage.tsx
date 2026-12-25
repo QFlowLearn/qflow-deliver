@@ -1,3 +1,4 @@
+import { ProctorEntry, ProctorCheck } from "./ProctorCheck";
 import { DeviceCheck } from "./DeviceCheck";
 import { SittingSummary } from "./SittingSummary";
 import { computed, useSetup } from "@/lib/preact-reactivity";
@@ -97,6 +98,8 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
     await launchPreview();
   }
 
+  const checkin = new URL(window.location.href).searchParams.get("checkin");
+  if (checkin) return <ProctorEntry checkin={checkin} />;
   return (
     <section class="home-page">
       <section class="home-hero">
@@ -232,15 +235,23 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
                         )}
                       </div>
                       <div class="assignment-actions">
-                        <button
-                          class={assignment.canLaunch ? "primary-action" : "secondary-action"}
-                          type="button"
-                          disabled={!assignment.canLaunch}
-                          data-testid={`student-assessment-action-${assignment.assignmentId}`}
-                          onClick={() => void handleAssignmentAction(assignment)}
-                        >
-                          {buildActionLabel(assignment)}
-                        </button>
+                        {assignment.sitting?.proctor ? (
+                          <ProctorCheck
+                            id={assignment.assignmentId}
+                            info={assignment.sitting.proctor}
+                            disabled={!assignment.canLaunch}
+                          />
+                        ) : (
+                          <button
+                            class={assignment.canLaunch ? "primary-action" : "secondary-action"}
+                            type="button"
+                            disabled={!assignment.canLaunch}
+                            data-testid={`student-assessment-action-${assignment.assignmentId}`}
+                            onClick={() => void handleAssignmentAction(assignment)}
+                          >
+                            {buildActionLabel(assignment)}
+                          </button>
+                        )}
                         {assignment.readinessAvailable && (
                           <DeviceCheck id={assignment.assignmentId} />
                         )}
