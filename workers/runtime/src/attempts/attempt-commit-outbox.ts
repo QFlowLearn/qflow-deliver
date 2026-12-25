@@ -1,3 +1,4 @@
+import { confirmPractice } from "../readiness/store";
 import {
   OUTBOX_RECOVERY_DELAY_MS,
   getOutboxWakeup,
@@ -191,6 +192,11 @@ export class AttemptCommitOutbox {
       }
 
       for (const [key, entry] of batch.pending) {
+        if (entry.receipt.attemptId.startsWith("practice_")) {
+          await confirmPractice(this.env.HARBOR_DB, entry.event, entry.receipt);
+          await this.coordinate(() => this.storage.delete(key));
+          continue;
+        }
         operation = "event-projections";
         await projectAcceptedAttemptProjections({
           db: this.env.HARBOR_DB,

@@ -272,6 +272,7 @@ export async function buildQtiPublicationPlan(
       metadataJson: JSON.stringify({
         href: item.href,
         standardCount: item.standards.length,
+        interactionNames: item.interactions.map((i) => i.qtiName),
         ...(policy && index === 0 ? { passingStandard: policy } : {}),
         timeDependent: item.timeDependent,
         durationExpressionTypes: item.durationExpressionTypes,

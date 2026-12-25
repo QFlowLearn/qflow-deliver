@@ -29,7 +29,14 @@ function createHarborRuntimeController() {
         wiring.studentLaunch.refreshInstitutionalSession(),
         wiring.instructorWorkspace.refreshInstructorAssignments(),
       ]);
-      if (session) {
+      if (
+        session &&
+        !(
+          location.pathname === "/" &&
+          session.payload.attemptId.startsWith("practice_") &&
+          session.payload.session.attemptStatus === "submitted"
+        )
+      ) {
         await wiring.deliverySession.applyBootstrappedSession(session);
       }
     } catch (error) {

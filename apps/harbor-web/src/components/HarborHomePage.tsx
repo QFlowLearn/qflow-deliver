@@ -1,3 +1,4 @@
+import { DeviceCheck } from "./DeviceCheck";
 import { SittingSummary } from "./SittingSummary";
 import { computed, useSetup } from "@/lib/preact-reactivity";
 import type { HarborPage } from "@/App";
@@ -240,6 +241,9 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
                         >
                           {buildActionLabel(assignment)}
                         </button>
+                        {assignment.readinessAvailable && (
+                          <DeviceCheck id={assignment.assignmentId} />
+                        )}
                         {safeExamBrowserLaunch && (
                           <a
                             class="secondary-action seb-download-link"

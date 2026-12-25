@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import path from "node:path";
+import { activeExam } from "./active-exam";
 
 import JSZip from "jszip";
 import { type APIRequestContext, type Page, expect, test } from "@playwright/test";
@@ -7,94 +7,12 @@ import { type APIRequestContext, type Page, expect, test } from "@playwright/tes
 // All three workflows create assignments in the same instructor and learner workspace.
 test.describe.configure({ mode: "default" });
 
-const workerOrigin = "http://127.0.0.1:8787";
-const fixtureRoot = path.resolve(process.cwd(), "tests/fixtures/qti/presidents-sampler-demo");
-
-async function createFixturePackage(): Promise<Buffer> {
-  const zip = new JSZip();
-  zip.file(
-    "imsmanifest.xml",
-    readFileSync(path.join(fixtureRoot, "imsmanifest.xml"), "utf8").replace(
-      '<file href="items/item-1.xml"/>',
-      `<metadata><standard-alignment standard-id="DATA-04" framework="School" version="2026">Interpret data</standard-alignment></metadata><file href="items/item-1.xml"/>`,
-    ),
-  );
-  for (let i = 1; i <= 12; i++) {
-    const name = "items/item-" + i + ".xml";
-    zip.file(
-      name,
-      readFileSync(path.join(fixtureRoot, name), "utf8").replace(
-        'max-choices="1"',
-        'shuffle="true" max-choices="1"',
-      ),
-    );
-  }
-  return zip.generateAsync({ type: "nodebuffer" });
-}
-
-async function publishFixture(
-  request: APIRequestContext,
-  seed: string,
-): Promise<{
-  assessmentId: string;
-  assessmentVersionId: string;
-}> {
-  const response = await request.post(`${workerOrigin}/internal/publish?assessmentSlug=${seed}`, {
-    headers: {
-      "content-type": "application/zip",
-      "x-harbor-package-name": "score-corrections.zip",
-      "x-harbor-tenant-id": "tenant_local_demo",
-    },
-    data: await createFixturePackage(),
-  });
-
-  expect(response.status()).toBe(201);
-  return response.json();
-}
-
 async function submittedExam(page: Page, request: APIRequestContext, parallelIndex: number) {
-  const published = await publishFixture(request, `corrections-${parallelIndex}-${Date.now()}`);
-
-  test.setTimeout(90000);
-  await page.goto("/");
-  await page.getByTestId("password-login-button").click();
-  await page.getByTestId("institutional-login-button").click();
-  await expect(page.getByTestId("signed-in-learner")).toHaveText("Morgan Lee");
-
-  const learnerId = await page.evaluate(async () => {
-    const response = await fetch("/api/auth/session");
-    const body = await response.json();
-    return body.learner.id as string;
-  });
-
-  const assignmentTitle = `Scoring review ${parallelIndex}-${Date.now()}`;
-
-  await page.getByTestId("nav-link-assessments").click();
-  await expect(page).toHaveURL(/\/assessments$/);
-  await page.getByTestId("assessment-new-button").click();
-  await page.getByTestId("assessment-package-select").selectOption(published.assessmentVersionId);
-  await page.getByTestId("assessment-title-input").fill(assignmentTitle);
-  await page.getByText("Targets", { exact: true }).click();
-  await page.getByTestId("assessment-learner-targets-input").fill(learnerId);
-  await page.getByTestId("assessment-save-button").click();
-
-  const assignmentCard = page
-    .locator('[data-testid^="assessment-card-"]')
-    .filter({ hasText: assignmentTitle });
-  await expect(assignmentCard).toBeVisible();
-  await expect(assignmentCard).toContainText(assignmentTitle);
-  const assignmentCardTestId = await assignmentCard.getAttribute("data-testid");
-  const assignmentId = assignmentCardTestId?.replace("assessment-card-", "") ?? "";
-  expect(assignmentId).not.toBe("");
-  await page.getByTestId("assessment-activate-button").click();
-  await expect(page.getByTestId("selected-assessment-status")).toHaveText("active");
-  await expect(page.getByTestId("assessment-activate-button")).toHaveCount(0);
-  await expect(page.getByTestId("assessment-close-button")).toBeVisible();
-
-  const student = await page.context().newPage();
-  await student.goto("/");
-  const learnerAction = student.getByTestId(`student-assessment-action-${assignmentId}`);
-  await expect(learnerAction).toHaveText("Start Assessment");
+  const { student, assignmentId, assignmentTitle, learnerAction } = await activeExam(
+    page,
+    request,
+    parallelIndex,
+  );
   await learnerAction.click();
   await expect(student).toHaveURL(/\/session$/);
   await expect(student.getByTestId("delivery-state")).toHaveText("active");

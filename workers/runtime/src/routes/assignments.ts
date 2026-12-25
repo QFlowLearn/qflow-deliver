@@ -123,6 +123,8 @@ export async function persistAssignment(input: {
 
   allowUnsafeSafeExamBrowserUserAgentFallback?: boolean;
 }): Promise<AssignmentRecord> {
+  if (input.request.assessmentVersionId.startsWith("practice_"))
+    throw new LaunchRequestError(400, "Practice content cannot be assigned.");
   await requireVersionForAssessment({
     db: input.db,
     assessmentId: input.request.assessmentId,
@@ -319,6 +321,12 @@ export async function readStudentAssignments(
         if (!item.attemptCount) item.attemptStatus = "ineligible";
       }
     }
+    if (
+      row.status === "active" &&
+      item.remainingAttempts > 0 &&
+      (!item.availableUntil || Date.parse(item.availableUntil) > Date.now())
+    )
+      item.readinessAvailable = true;
     assignments.push(item);
   }
 

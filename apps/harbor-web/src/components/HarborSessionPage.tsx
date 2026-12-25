@@ -47,6 +47,7 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
   const state = useHarborSessionPageState(runtime);
   const showDebugPanel = shouldShowSessionDebugPanel();
 
+  const practice = bootstrappedSession.value?.payload.attemptId.startsWith("practice_");
   if (!bootstrappedSession.value) {
     return (
       <section class="empty-state">
@@ -141,7 +142,22 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
       </div>
 
       {submitted ? (
-        <Completion navigateTo={props.navigateTo} />
+        practice ? (
+          <section class="assessment-card">
+            <h1>Ungraded practice</h1>
+            <p role="status">
+              {submissionState.value.status === "confirmed"
+                ? "Practice receipt " + submissionState.value.receiptId
+                : "Waiting for confirmation"}
+            </p>
+            <p>Check this device from home to verify readiness. A saved answer is required.</p>
+            <button type="button" class="primary-action" onClick={() => props.navigateTo("home")}>
+              Return home
+            </button>
+          </section>
+        ) : (
+          <Completion navigateTo={props.navigateTo} />
+        )
       ) : (
         <>
           <header class="assessment-topbar">
@@ -151,7 +167,7 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                   <span>QFlow</span>
                   <span>Learn</span>
                 </strong>
-                <span>{sessionTitle.value}</span>
+                <span>{practice ? "Ungraded practice" : sessionTitle.value}</span>
               </div>
 
               {(state.showStatePill.value ||

@@ -1,3 +1,4 @@
+import { ReadinessReport } from "./ReadinessReport";
 import { explainDecision } from "@harbor/attempt-protocol";
 import { RuntimeSessionError } from "@/lib/runtime-session";
 import { reportUiError } from "@/lib/ui-errors";
@@ -528,6 +529,13 @@ export default function HarborInstructorRosterPage(props: {
           <h1>Roster</h1>
           <p class="meta-line">{selectedInstructorAssignmentTitle.value}</p>
         </div>
+        {instructorAssignmentCapabilities.value?.canOperateExam &&
+          selectedInstructorAssignmentId.value && (
+            <ReadinessReport
+              key={selectedInstructorAssignmentId.value}
+              id={selectedInstructorAssignmentId.value}
+            />
+          )}
       </section>
 
       <section class="results-summary" data-testid="instructor-results-summary">

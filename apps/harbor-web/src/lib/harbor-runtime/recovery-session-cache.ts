@@ -225,6 +225,8 @@ export function createRuntimeRecoveryCache(input: {
   function readLaunchKey(url: URL = new URL(input.getLocationHref())): string {
     return [
       "mode",
+      "assignmentId",
+      "practice",
       "assessmentVersionId",
       "previewActorId",
       "previewActorDisplayName",

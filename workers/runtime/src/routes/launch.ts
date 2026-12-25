@@ -270,7 +270,7 @@ export function buildEntryLaunchResolution(input: {
   };
 }
 
-function buildStudentLaunchActor(input: {
+export function buildStudentLaunchActor(input: {
   learner: AuthenticatedLearnerContext;
 }): StudentLaunchActor {
   return {
@@ -524,7 +524,7 @@ async function requireSafeExamBrowserLaunchTokenContext(input: {
     token: input.token,
     secret: input.env.BOOTSTRAP_SIGNING_SECRET,
   });
-  if (claims.assignmentId !== input.assignmentId) {
+  if (claims.practice || claims.assignmentId !== input.assignmentId) {
     throw new LaunchRequestError(
       401,
       "Safe Exam Browser launch token does not match this assignment",
@@ -666,7 +666,7 @@ async function findReusableStudentAttempt(input: {
   return null;
 }
 
-async function requireAssignmentTargetEligibility(input: {
+export async function requireAssignmentTargetEligibility(input: {
   db: D1Database;
   assignmentId: string;
   learnerId: string;
@@ -779,12 +779,12 @@ function isResumableAttemptStatus(
   );
 }
 
-async function applyLaunchAccommodationsToAttempt(input: {
+export async function applyLaunchAccommodationsToAttempt(input: {
   db: D1Database;
   attempt: AttemptContext;
   tenantId: string;
   learnerId: string;
-  assignmentId: string;
+  assignmentId: string | null;
   baseAssignmentPolicy: AssignmentPolicySnapshot;
   accommodationSnapshot: Awaited<ReturnType<typeof resolveEffectiveAccommodationSnapshot>>;
   learnerOverride: NonNullable<Awaited<ReturnType<typeof readAssignmentLearnerOverride>>> | null;

@@ -1,3 +1,4 @@
+import { staffReadiness } from "../../readiness/staff";
 import { handleSchedule } from "./handlers/schedule";
 import type { Hono } from "hono";
 import type { InstructorRouteEnv } from "./middleware";
@@ -19,6 +20,8 @@ import {
 } from "./handlers/core";
 
 export function registerCoreRoutes(instructor: Hono<InstructorRouteEnv>): void {
+  instructor.get("/assignments/:assignmentId/readiness", staffReadiness);
+  instructor.post("/assignments/:assignmentId/readiness", staffReadiness);
   instructor.get("/assignments/:assignmentId/schedule", handleSchedule);
   instructor.post("/assignments/:assignmentId/schedule", handleSchedule);
   instructor.get("/assignments", handleInstructorAssignmentList);

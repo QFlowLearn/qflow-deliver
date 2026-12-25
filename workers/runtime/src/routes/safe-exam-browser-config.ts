@@ -37,6 +37,7 @@ interface AttemptProjectionRow {
 }
 
 export interface SafeExamBrowserLaunchTokenClaims {
+  practice?: string;
   typ: "harbor-seb-launch";
   assignmentId: string;
   learnerId: string;
@@ -103,6 +104,7 @@ export async function handleLaunchMetadataRequest(c: AppContext): Promise<Respon
 }
 
 export async function issueSafeExamBrowserLaunchMetadata(input: {
+  practice?: string;
   request: Request;
   env: SafeExamBrowserConfigEnv;
   assignmentId: string;
@@ -121,12 +123,13 @@ export async function issueSafeExamBrowserLaunchMetadata(input: {
     initialPolicy: parseStoredAssignmentPolicySnapshot(assignment.policy_snapshot_json),
   });
   requireGeneratedSafeExamBrowserPolicy(policy);
-  await requireLaunchableStudentAssignment({
-    db: input.env.HARBOR_DB,
-    assignment,
-    policy,
-    learnerId: context.learner.id,
-  });
+  if (!input.practice)
+    await requireLaunchableStudentAssignment({
+      db: input.env.HARBOR_DB,
+      assignment,
+      policy,
+      learnerId: context.learner.id,
+    });
 
   const now = Math.floor(Date.now() / 1000);
   const expiresAt = now + SAFE_EXAM_BROWSER_LAUNCH_TOKEN_TTL_SECONDS;
@@ -134,6 +137,7 @@ export async function issueSafeExamBrowserLaunchMetadata(input: {
     secret: input.env.BOOTSTRAP_SIGNING_SECRET,
     claims: {
       typ: "harbor-seb-launch",
+      practice: input.practice,
       assignmentId: input.assignmentId,
       learnerId: context.learner.id,
       sessionId: context.session.id,
@@ -146,6 +150,7 @@ export async function issueSafeExamBrowserLaunchMetadata(input: {
     requestUrl: input.request.url,
     assignmentId: input.assignmentId,
     launchToken: token,
+    practice: !!input.practice,
   });
 
   return Response.json(
@@ -210,17 +215,19 @@ export async function downloadSafeExamBrowserConfig(input: {
     initialPolicy: parseStoredAssignmentPolicySnapshot(assignment.policy_snapshot_json),
   });
   requireGeneratedSafeExamBrowserPolicy(policy);
-  await requireLaunchableStudentAssignment({
-    db: input.env.HARBOR_DB,
-    assignment,
-    policy,
-    learnerId: context.learner.id,
-  });
+  if (!claims.practice)
+    await requireLaunchableStudentAssignment({
+      db: input.env.HARBOR_DB,
+      assignment,
+      policy,
+      learnerId: context.learner.id,
+    });
 
   const urls = buildStudentSafeExamBrowserUrls({
     requestUrl: input.request.url,
     assignmentId: input.assignmentId,
     launchToken: token,
+    practice: !!claims.practice,
   });
   const settings = buildGeneratedSafeExamBrowserSettings({
     urls: {
@@ -242,6 +249,7 @@ export async function downloadSafeExamBrowserConfig(input: {
 }
 
 function buildStudentSafeExamBrowserUrls(input: {
+  practice?: boolean;
   requestUrl: string;
   assignmentId: string;
   launchToken: string;
@@ -250,6 +258,7 @@ function buildStudentSafeExamBrowserUrls(input: {
     requestUrl: input.requestUrl,
     assignmentId: input.assignmentId,
     launchToken: input.launchToken,
+    practice: input.practice,
   });
   const configFileName = `${sanitizeFilePart(input.assignmentId)}.seb`;
   const configDownload = new URL(

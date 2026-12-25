@@ -61,13 +61,17 @@ export function createStudentLaunchRuntime(input: {
     });
   }
 
-  async function launchStudentAssignment(assignmentId: string): Promise<void> {
+  async function launchStudentAssignment(
+    assignmentId: string,
+    practice?: { device: string; configuration: string },
+  ): Promise<void> {
     await input.runLaunch(async () => {
       const clientSessionId = input.readOrCreateClientSessionId();
       input.setCurrentClientSessionId(clientSessionId);
       await input.applyBootstrappedSession({
         ...(await requestStudentBootstrap({
           assignmentId,
+          practice,
           source: "institutional-sso",
           clientSessionId,
         })),

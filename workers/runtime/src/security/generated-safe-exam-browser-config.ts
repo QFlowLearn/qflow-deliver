@@ -32,11 +32,13 @@ export function buildGeneratedSafeExamBrowserUrls(input: {
   requestUrl: string;
   assignmentId: string;
   launchToken: string;
+  practice?: boolean;
 }): GeneratedSafeExamBrowserUrls {
   const base = new URL(input.requestUrl);
   const startUrl = new URL("/", base.origin);
   startUrl.searchParams.set("mode", "institutional-sso");
   startUrl.searchParams.set("assignmentId", input.assignmentId);
+  if (input.practice) startUrl.searchParams.set("practice", "1");
   startUrl.searchParams.set("seb", "1");
   startUrl.searchParams.set("sebLaunchToken", input.launchToken);
 
@@ -84,6 +86,7 @@ export async function resolveGeneratedSafeExamBrowserConfigPolicy(input: {
   requestUrl: string;
   assignmentId: string;
   launchToken: string;
+  practice?: boolean;
 }): Promise<GeneratedSafeExamBrowserConfigResolution | null> {
   const safeExamBrowser = input.assignmentPolicy.safeExamBrowser;
   if (!safeExamBrowser || !isGeneratedSafeExamBrowserConfigEnabled(safeExamBrowser)) {
@@ -94,6 +97,7 @@ export async function resolveGeneratedSafeExamBrowserConfigPolicy(input: {
     requestUrl: input.requestUrl,
     assignmentId: input.assignmentId,
     launchToken: input.launchToken,
+    practice: input.practice,
   });
   const settings = buildGeneratedSafeExamBrowserSettings({
     urls,

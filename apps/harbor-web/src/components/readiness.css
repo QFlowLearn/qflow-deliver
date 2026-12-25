@@ -1,0 +1,62 @@
+dialog.readiness {
+  width: min(32rem, 94vw);
+  max-height: 88vh;
+  padding: 1.6rem;
+  color: inherit;
+  background: white;
+  border: 1px solid #ccd6de;
+  border-radius: 12px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.5;
+}
+.readiness::backdrop {
+  background: #10233477;
+}
+.readiness.report {
+  width: min(74rem, 94vw);
+}
+.readiness table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9rem;
+}
+.readiness :is(td, th) {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.75rem;
+  border-bottom: 1px solid #ccd6de;
+  overflow-wrap: anywhere;
+}
+.readiness :is(summary, button) {
+  cursor: pointer;
+}
+.readiness :is(button, select, input):not(.primary-action, [type="checkbox"]) {
+  border: 1px solid #adc0cc;
+  background: white;
+  color: #163850;
+  border-radius: 6px;
+  padding: 0.55rem;
+  font: inherit;
+  max-width: 100%;
+}
+.readiness select {
+  display: block;
+}
+.readiness button:disabled {
+  opacity: 0.55;
+}
+.check-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin: 1rem 0;
+}
+.check-actions h2 {
+  margin: 0 auto 0 0;
+}
+.readiness .sample-box {
+  padding: 0.65rem;
+  border: 2px dashed #667d90;
+}

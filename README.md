@@ -49,6 +49,14 @@ Each attempt uses a fixed published assessment version. Later authoring changes 
 
 The learner and instructor interfaces support accommodations, timing policies, manual scoring, and reporting. LMS connections use Learning Tools Interoperability (LTI) 1.3 for Deep Linking, grade return, and roster access. OneRoster supports roster provisioning. Deliver records integration processing and audit events separately from learner responses.
 
+### Check a device before an exam
+
+Apply D1 migration `0054_device_readiness.sql` before serving the updated player. Signed-in learners select **Check this device** on an upcoming or open assessment. Use the intended exam browser, check any required media and inputs, then select a shape, review it and submit. The player saves practice separately. Only a saved choice followed by a confirmed submission verifies readiness. An incomplete check leaves the normal launch rules in place.
+
+A random browser marker is scoped to one assignment. Repeat practice after clearing site data, switching browsers or devices, or changing the required setup. A room rename preserves the result. Generated Safe Exam Browser practice configurations are for practice only.
+
+In **Roster → Device readiness**, filter by sitting, status, issue or help request and export the displayed rows. Match a student's support reference to their row. Managers can record an alternative with a reason. The reason stays out of the student view, invigilator view and CSV. An alternative does not count as ready or change exam security.
+
 ### Schedule exam sittings
 
 Apply migration `0053_exam_sittings.sql` with the other D1 migrations. In **Assessments**, save a draft assignment with its published version, roster, time limit and security policy. Open **Schedule sittings** to place students individually, by section or by pasting learner IDs. Select a named time zone and specify local entry times. A fixed close limits the latest start so everyone can use their full allowance. Leave the close blank for a full duration from any permitted start.

@@ -1,4 +1,9 @@
-import type { ExamReview, ExamReviewCommand } from "@harbor/attempt-protocol";
+import type {
+  StudentCheck,
+  CheckRow,
+  ExamReview,
+  ExamReviewCommand,
+} from "@harbor/attempt-protocol";
 import { parseAnswerFeedbackResponse, type AnswerFeedbackResponse } from "@harbor/content-model";
 import {
   parseAssignmentStaffCapabilities,
@@ -447,6 +452,7 @@ export interface AccessCodeLaunchInput {
 }
 
 export interface StudentLaunchInput {
+  practice?: { device: string; configuration: string };
   assignmentId: string;
   source?: "institutional-sso" | "lti";
   clientSessionId?: string;
@@ -485,11 +491,17 @@ export async function requestAccessCodeBootstrap(
 export async function requestStudentBootstrap(
   input: StudentLaunchInput,
 ): Promise<RuntimeBootstrapSession> {
-  const envelope = await postJson<BootstrapEnvelope>("/api/launch/student", {
-    assignmentId: input.assignmentId,
-    source: input.source ?? "institutional-sso",
-    safeExamBrowserLaunchToken: input.safeExamBrowserLaunchToken,
-  });
+  const envelope = input.practice
+    ? await postJson<BootstrapEnvelope>(readinessPath(input.assignmentId), {
+        action: "practice",
+        ...input.practice,
+        token: input.safeExamBrowserLaunchToken,
+      })
+    : await postJson<BootstrapEnvelope>("/api/launch/student", {
+        assignmentId: input.assignmentId,
+        source: input.source ?? "institutional-sso",
+        safeExamBrowserLaunchToken: input.safeExamBrowserLaunchToken,
+      });
 
   return {
     envelope,
@@ -1561,4 +1573,21 @@ export function examSchedule(
   return command
     ? postJson<import("@harbor/attempt-protocol").ScheduleWorkspace>(url, command)
     : getJson<import("@harbor/attempt-protocol").ScheduleWorkspace>(url);
+}
+
+const readinessPath = (id: string) =>
+  "/api/student/assignments/" + encodeURIComponent(id) + "/readiness";
+export function checkDevice(id: string, device: string, action = "inspect", issue?: string) {
+  return postJson<StudentCheck>(readinessPath(id), { action, device, issue });
+}
+export function securePractice(id: string, device: string) {
+  return postJson<RuntimeStudentSafeExamBrowserLaunch>(readinessPath(id), {
+    action: "secure",
+    device,
+  });
+}
+export function readChecks(id: string, command?: { learnerId: string; reason: string }) {
+  const url = "/api/instructor/assignments/" + encodeURIComponent(id) + "/readiness";
+  type Response = { rows: CheckRow[]; canArrange: boolean };
+  return command ? postJson<Response>(url, command) : getJson<Response>(url);
 }

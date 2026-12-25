@@ -86,7 +86,12 @@ export async function commitAttemptEvent(input: {
             ) {
               throw new Error("Invalid attempt outbox delivery result");
             }
-            if (result.outcome === "deferred" || !submitReceipt) return;
+            if (
+              input.attemptId.startsWith("practice_") ||
+              result.outcome === "deferred" ||
+              !submitReceipt
+            )
+              return;
             await sendSubmitFinalizationEnvelope(
               input.env,
               buildSubmitFinalizationEnvelope({

@@ -155,6 +155,7 @@ export async function insertAttemptEvidenceEvent(input: {
   ignoreDuplicate?: boolean;
   id?: string;
 }): Promise<void> {
+  if (input.context.id.startsWith("practice_")) return;
   await input.db
     .prepare(
       `${input.ignoreDuplicate ? "INSERT OR IGNORE" : "INSERT"} INTO attempt_evidence_events (id, attempt_id, assessment_version_id, assignment_id, event_id, event_type, evidence_kind, sequence_number, idempotency_key, client_session_id, item_id, item_href, response_key, client_timestamp, server_timestamp, outcome, receipt_id, event_source, flags_json, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

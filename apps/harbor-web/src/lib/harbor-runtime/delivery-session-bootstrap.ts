@@ -200,7 +200,7 @@ export function createDeliverySessionBootstrapActions(ctx: DeliverySessionContex
 
     actions.clearHistoryRefreshTimer();
 
-    if (!scopedAttemptId) {
+    if (!scopedAttemptId || scopedAttemptId.startsWith("practice_")) {
       state.assessmentHistory.value = null;
       state.historyErrorMessage.value = "";
       return;

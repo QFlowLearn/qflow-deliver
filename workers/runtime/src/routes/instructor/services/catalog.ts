@@ -88,6 +88,7 @@ export async function readInstructorPublishedAssessmentVersions(input: {
        INNER JOIN assessments
          ON assessments.id = assessment_versions.assessment_id
         AND assessments.tenant_id = ?
+       WHERE assessment_versions.id NOT GLOB 'practice_*'
        ORDER BY assessment_versions.created_at DESC, assessment_versions.id DESC`,
     )
     .bind(input.tenantId)

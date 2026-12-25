@@ -123,6 +123,10 @@ export async function maybeBootstrapFromQuery(
         source: "institutional-sso",
         clientSessionId,
         safeExamBrowserLaunchToken,
+        practice:
+          readParam(url, "practice") === "1"
+            ? await import("./device-check").then((m) => m.secureDevice(assignmentId))
+            : undefined,
       })),
       mode,
       launchedFromQuery: true,

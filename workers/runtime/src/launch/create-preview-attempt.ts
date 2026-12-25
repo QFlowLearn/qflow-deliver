@@ -38,6 +38,7 @@ interface PublishedVersionContext {
 }
 
 interface CreateAttemptEntryInput {
+  practicePolicy?: DeliveryPolicySnapshot;
   db: D1Database;
   bucket: R2Bucket;
   assessmentVersionId: string;
@@ -85,18 +86,25 @@ export async function createAttemptEntry(input: CreateAttemptEntryInput): Promis
       "Assignment launch must stay pinned to its immutable assessment version",
     );
   }
-  const attemptId = createId("attempt");
+  if (
+    Boolean(input.practicePolicy) !== input.assessmentVersionId.startsWith("practice_") ||
+    (input.practicePolicy && assignmentContext)
+  )
+    throw new LaunchRequestError(409, "Invalid practice fixture");
+  const attemptId = createId(input.practicePolicy ? "practice" : "attempt");
   const createdAt = new Date().toISOString();
-  const deliveryPolicy = assignmentContext
-    ? applyAssignmentPolicy(
-        versionContext.deliveryPolicy,
-        assignmentContext.policySnapshot,
-        input.launch.mode,
-      )
-    : {
-        ...versionContext.deliveryPolicy,
-        launchMode: input.launch.mode,
-      };
+  const deliveryPolicy =
+    input.practicePolicy ??
+    (assignmentContext
+      ? applyAssignmentPolicy(
+          versionContext.deliveryPolicy,
+          assignmentContext.policySnapshot,
+          input.launch.mode,
+        )
+      : {
+          ...versionContext.deliveryPolicy,
+          launchMode: input.launch.mode,
+        });
 
   await input.db
     .prepare(

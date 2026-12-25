@@ -1,3 +1,24 @@
+import {
+  buildGeneratedSafeExamBrowserSettings,
+  computeSafeExamBrowserConfigKeyHash,
+} from "../src/security/generated-safe-exam-browser-config";
+import {
+  HARBOR_SAFE_EXAM_BROWSER_JS_CONFIG_KEY_HASH_HEADER,
+  HARBOR_SAFE_EXAM_BROWSER_JS_PROOF_URL_HEADER,
+} from "../src/security/safe-exam-browser";
+import {
+  filterChecks,
+  readinessCsv,
+  type CheckRow,
+  type StudentCheck,
+  type BootstrapPayload,
+  type BootstrapEnvelope,
+} from "@harbor/attempt-protocol";
+import { waitOnExecutionContext } from "cloudflare:test";
+import {
+  createSafeExamBrowserConfigKeyRequestHash,
+  SAFE_EXAM_BROWSER_CONFIG_KEY_HASH_HEADER,
+} from "../src/security/safe-exam-browser";
 import type { ExamSchedule, ScheduleWorkspace, Sitting } from "@harbor/attempt-protocol";
 import { seedAuthoritativeResult } from "./history-fixture";
 import { makeupFor } from "../src/scheduling/store";
@@ -33,11 +54,12 @@ async function request(
     body?: unknown;
     cookie?: string;
     admin?: boolean;
+    headers?: HeadersInit;
     adminKey?: string;
     runtime?: Env;
   } = {},
 ): Promise<Response> {
-  const headers = new Headers();
+  const headers = new Headers(options.headers);
   if (options.cookie) headers.set("cookie", options.cookie);
   if (options.admin) headers.set("x-harbor-admin-key", env.HARBOR_ADMIN_KEY ?? "");
   if (options.adminKey !== undefined) headers.set("x-harbor-admin-key", options.adminKey);
@@ -924,5 +946,272 @@ describe("scheduled administrations with authenticated users", () => {
     ]);
     expect((await extra.read(next)).published).toBe(false);
     expect((await original.launch(student.cookie)).status).toBe(403);
+  });
+  async function readiness() {
+    const learner = await identity(),
+      id = learner.learner.id;
+    const exam = await setup([id]);
+    const device = crypto.randomUUID();
+    const path = "/api/student/assignments/" + exam.assignmentId + "/readiness";
+    const staff = exam.path + "/readiness";
+    const check = (action: string, body: Record<string, unknown> = {}, headers?: HeadersInit) =>
+      request(path, {
+        method: "POST",
+        cookie: learner.cookie,
+        body: { device, action, ...body },
+        headers,
+      });
+    const inspect = async () => (await check("inspect")).json<StudentCheck>();
+    const report = async () => {
+      const res = await request(staff, { cookie: exam.manager.cookie });
+      expect(res.status, await res.clone().text()).toBe(200);
+      return (await res.json<{ rows: CheckRow[] }>()).rows;
+    };
+    return { exam, id, check, report, inspect, path, staff, learner };
+  }
+  it("scopes readiness and assistance to assigned supervisors and keeps alternatives separate", async () => {
+    const { exam, id, check, staff, report, path } = await readiness();
+    const supervisor = await identity(),
+      other = await identity();
+    for (const person of [supervisor, other])
+      await grant(person.learner.id, "invigilator", exam.assignmentId);
+    const east = sitting("East", id);
+    east.supervisors = [supervisor.learner.id];
+    expect((await exam.read(plan(east))).published).toBe(true);
+    expect((await request(staff, { cookie: other.cookie })).status).toBe(403);
+    expect(
+      (
+        await request(path, {
+          method: "POST",
+          cookie: other.cookie,
+          body: { action: "inspect", device: crypto.randomUUID() },
+        })
+      ).status,
+    ).toBe(403);
+    for (const issue of ["storage", "unsupported", "audio"]) {
+      const res = await check("fail", { issue });
+      expect(await res.json()).toMatchObject({
+        issue,
+        status: "Needs attention",
+        reference: expect.stringMatching(/^RC-[0-9A-F-]{12}$/),
+      });
+      expect(filterChecks(await report(), "East", "Needs attention", issue, false)).toHaveLength(1);
+    }
+    await check("help");
+    expect(filterChecks(await report(), "East", "", "audio", true)).toHaveLength(1);
+    const arrange = (cookie: string, reason: string) =>
+      request(staff, { method: "POST", cookie, body: { learnerId: id, reason } });
+    expect((await arrange(supervisor.cookie, "loaner")).status).toBe(403);
+    expect((await arrange(exam.manager.cookie, " ")).status).toBe(400);
+    expect((await arrange(exam.manager.cookie, "loaner 23")).status).toBe(200);
+    expect(await report()).toMatchObject([{ status: "Alternative", alternative: "loaner 23" }]);
+    const limited = await request(staff, { cookie: supervisor.cookie });
+    expect(await limited.clone().text()).not.toContain("loaner 23");
+    expect(await limited.json()).toMatchObject({
+      canArrange: false,
+      rows: [{ status: "Alternative", alternative: null }],
+    });
+  });
+  it("readiness requires actual browser verification, and setup changes invalidate prior checks", async () => {
+    const { exam, check, inspect, path, report } = await readiness();
+    const key = "b".repeat(64);
+    const setKey = async (hash: string) =>
+      env.HARBOR_DB.prepare(
+        "UPDATE assignments SET policy_snapshot_json=json_patch(policy_snapshot_json,?) WHERE id=?",
+      )
+        .bind(
+          JSON.stringify({
+            secureBrowserRequired: true,
+            secureBrowserProviderHint: "safe-exam-browser",
+            safeExamBrowser: { verificationMode: "config-key", configKeyHash: hash },
+          }),
+          exam.assignmentId,
+        )
+        .run();
+    await setKey(key);
+    const { configuration } = await inspect();
+    const headers = { "user-agent": "SafeExamBrowser/3.6 SEB/3.6" };
+    expect((await check("practice", { configuration }, headers)).status).toBe(403);
+    expect(await inspect()).toMatchObject({ issue: "secure" });
+    const proof = await createSafeExamBrowserConfigKeyRequestHash({
+      requestUrl: origin + path,
+      configKeyHash: key,
+    });
+    const approved = await check(
+      "practice",
+      { configuration },
+      { ...headers, [SAFE_EXAM_BROWSER_CONFIG_KEY_HASH_HEADER]: proof },
+    );
+    expect(approved.status, await approved.clone().text()).toBe(201);
+    await env.HARBOR_DB.prepare(
+      "UPDATE readiness_checks SET receipt='prior-confirmation' WHERE assignment_id=?",
+    )
+      .bind(exam.assignmentId)
+      .run();
+    expect((await inspect()).status).toBe("Ready");
+    expect(
+      (await (await check("inspect", { device: crypto.randomUUID() })).json<StudentCheck>()).issue,
+    ).toBe("device");
+    await setKey("c".repeat(64));
+    expect(await report()).toMatchObject([{ issue: "configuration", status: "Needs attention" }]);
+    expect((await check("practice", { configuration })).status).toBe(409);
+  });
+  it("readiness moves from 232 to 233 of 240 only on receipt and does not create graded evidence", async () => {
+    const { exam, id, check, inspect, report, learner } = await readiness();
+    const db = env.HARBOR_DB;
+    const room = { ...sitting("Lab", id), capacity: 240, opens: wall(60), lastStart: wall(120) };
+    await db
+      .prepare(`WITH RECURSIVE series(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM series WHERE i<239)
+ INSERT INTO harbor_learners(id,tenant_id,display_name,created_at,updated_at) SELECT 'peer'||i,'tenant_auth','Peer '||i,datetime('now'),datetime('now') FROM series`)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO assignment_learner_targets(id,assignment_id,learner_id,created_at) SELECT 'target'||id,?,id,datetime('now') FROM harbor_learners WHERE id LIKE 'peer%'",
+      )
+      .bind(exam.assignmentId)
+      .run();
+    room.learners.push(...Array.from({ length: 239 }, (_, i) => "peer" + (i + 1)));
+    const published = await exam.read(plan(room));
+    expect(published.published, JSON.stringify(published.issues)).toBe(true);
+    expect((await exam.launch(learner.cookie)).status).toBe(403);
+    await check("fail", { issue: "secure" });
+    await db
+      .prepare(`INSERT INTO readiness_checks(assignment_id,learner_id,configuration,device,reference,checked_at,issue,receipt)
+ SELECT r.assignment_id,p.id,r.configuration,'other',p.id,r.checked_at,CASE WHEN CAST(substr(p.id,5) AS INT)>234 THEN 'audio' WHEN CAST(substr(p.id,5) AS INT)>232 THEN 'secure' END,CASE WHEN CAST(substr(p.id,5) AS INT)<=232 THEN 'receipt-'||p.id END FROM readiness_checks r JOIN harbor_learners p ON p.id LIKE 'peer%' WHERE r.assignment_id=? AND CAST(substr(p.id,5) AS INT)<=236`)
+      .bind(exam.assignmentId)
+      .run();
+    const before = await report();
+    expect(before).toHaveLength(240);
+    expect(filterChecks(before, "Lab", "Ready", "", false)).toHaveLength(232);
+    expect(filterChecks(before, "Lab", "", "secure", false)).toHaveLength(3);
+    const { configuration } = await inspect();
+    const launch = await check("practice", { configuration });
+    expect(launch.status, await launch.clone().text()).toBe(201);
+    const { bootstrapToken } = await launch.json<BootstrapEnvelope>();
+    const clientSessionId = "practice-test";
+    const bootstrap = await request("/api/bootstrap", {
+      method: "POST",
+      body: { bootstrapToken, clientSessionId },
+    });
+    expect(bootstrap.status, await bootstrap.clone().text()).toBe(200);
+    const boot = await bootstrap.json<BootstrapPayload>();
+    expect(JSON.stringify(boot)).not.toContain(exam.assessmentVersionId);
+    expect(JSON.stringify(boot)).not.toContain("stimulus.svg");
+    const attemptId = boot.attemptId;
+    const send = async (sequenceNumber: number, type: string, payload: unknown) => {
+      const ctx = createExecutionContext();
+      const event = {
+        attemptId,
+        type,
+        payload,
+        clientSessionId,
+        clientTimestamp: new Date().toISOString(),
+        eventId: "evt_" + sequenceNumber,
+        idempotencyKey: "key_" + sequenceNumber,
+        sequenceNumber,
+        itemRef: boot.session.currentItemRef,
+      };
+      const res = await runtimeWorker.fetch(
+        new Request(origin + "/api/attempts/" + attemptId + "/events", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(event),
+        }),
+        runtimeEnv,
+        ctx,
+      );
+      expect(await res.json()).toMatchObject({ outcome: "accepted" });
+      await waitOnExecutionContext(ctx);
+    };
+    await send(1, "response.changed", {
+      responseKey: "RESPONSE",
+      responseState: { itemState: { responseVariables: [{ identifier: "RESPONSE", value: "A" }] } },
+    });
+    expect(await inspect()).toMatchObject({ status: "In progress", issue: "submission" });
+    expect((await check("pass", { receipt: "forged" })).status).toBe(400);
+    await send(2, "submit.requested", { requestedAt: new Date().toISOString() });
+    expect((await inspect()).status).toBe("Ready");
+    expect((await exam.read(plan({ ...room, name: "Hall" }))).published).toBe(true);
+    const ready = filterChecks(await report(), "Hall", "Ready", "", false);
+    expect(ready).toHaveLength(233);
+    const csv = readinessCsv(ready);
+    expect(csv.split("\r\n")).toHaveLength(234);
+    expect(csv).toContain(id);
+    expect(csv).not.toContain(bootstrapToken);
+    expect(
+      await db
+        .prepare("SELECT count(*) n FROM attempt_entries WHERE assignment_id=?")
+        .bind(exam.assignmentId)
+        .first("n"),
+    ).toBe(0);
+    for (const table of ["attempt_results", "attempt_evidence_events", "result_finalizations"]) {
+      expect(
+        await db
+          .prepare("SELECT count(*) n FROM " + table + " WHERE attempt_id=?")
+          .bind(attemptId)
+          .first("n"),
+      ).toBe(0);
+    }
+  });
+
+  it("readiness issues a practice-only SEB configuration before opening and rejects its token at graded launch", async () => {
+    const { exam, check, id, path } = await readiness();
+    const room = { ...sitting("Lab", id), opens: wall(90), lastStart: wall(120) };
+    expect((await exam.read(plan(room))).published).toBe(true);
+    await env.HARBOR_DB.prepare(
+      "UPDATE assignments SET policy_snapshot_json=json_patch(policy_snapshot_json,?) WHERE id=?",
+    )
+      .bind(
+        JSON.stringify({
+          secureBrowserRequired: true,
+          secureBrowserProviderHint: "safe-exam-browser",
+          safeExamBrowser: { verificationMode: "config-key", generatedConfig: { enabled: true } },
+        }),
+        exam.assignmentId,
+      )
+      .run();
+    const config = await check("secure");
+    expect(config.status, await config.clone().text()).toBe(201);
+    const { startUrl, quitUrl, configDownloadUrl } = await config.json<{
+      startUrl: string;
+      quitUrl: string;
+      configDownloadUrl: string;
+    }>();
+    const download = new URL(configDownloadUrl);
+    expect((await request(download.pathname + download.search)).status).toBe(200);
+    const url = new URL(startUrl);
+    expect(url.searchParams.get("practice")).toBe("1");
+    const token = url.searchParams.get("sebLaunchToken");
+    const configKeyHash = await computeSafeExamBrowserConfigKeyHash(
+      buildGeneratedSafeExamBrowserSettings({ urls: { startUrl, quitUrl } }),
+    );
+    const proof = await createSafeExamBrowserConfigKeyRequestHash({
+      requestUrl: startUrl,
+      configKeyHash,
+    });
+    const headers = {
+      [HARBOR_SAFE_EXAM_BROWSER_JS_CONFIG_KEY_HASH_HEADER]: proof,
+      [HARBOR_SAFE_EXAM_BROWSER_JS_PROOF_URL_HEADER]: startUrl,
+      "x-harbor-secure-browser-provider": "safe-exam-browser",
+    };
+    const secure = (endpoint: string, body: unknown) =>
+      request(endpoint, { method: "POST", body, headers });
+    expect(
+      (
+        await secure("/api/launch/student", {
+          assignmentId: exam.assignmentId,
+          safeExamBrowserLaunchToken: token,
+        })
+      ).status,
+    ).toBe(401);
+    const launched = await secure(path, { action: "practice", token });
+    expect(launched.status, await launched.clone().text()).toBe(201);
+    const { bootstrapToken } = await launched.json<BootstrapEnvelope>();
+    const boot = await secure("/api/bootstrap", {
+      bootstrapToken,
+      clientSessionId: "seb-practice",
+    });
+    expect(boot.status, await boot.clone().text()).toBe(200);
+    expect((await boot.json<BootstrapPayload>()).attemptId).toMatch(/^practice_/);
   });
 });

@@ -129,6 +129,7 @@ export interface StudentAssignmentListItem {
   title: string;
   availableFrom: string | null;
   availableUntil: string | null;
+  readinessAvailable?: boolean;
   attemptStatus: "not-started" | "in-progress" | "submitted" | "ineligible";
   resumeAttemptId: string | null;
   submittedAttemptId: string | null;
