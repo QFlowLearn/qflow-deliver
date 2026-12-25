@@ -62,6 +62,16 @@ export async function updateAssignmentStatus(input: {
   allowUnsafeSafeExamBrowserUserAgentFallback?: boolean;
 }): Promise<AssignmentRecord> {
   const existing = await readAssignment(input.db, input.assignmentId);
+  if (existing.scheduleState === "draft" && input.status === "active")
+    throw new LaunchRequestError(409, "Publish the sitting schedule to activate this exam.");
+  if (existing.scheduleState === "published") {
+    // Closing a scheduled exam must not recreate its roster or LMS linkages.
+    await input.db
+      .prepare("UPDATE assignments SET status=?,updated_at=? WHERE id=?")
+      .bind(input.status, new Date().toISOString(), input.assignmentId)
+      .run();
+    return readAssignment(input.db, input.assignmentId);
+  }
   return persistAssignment({
     db: input.db,
     mode: "upsert",
@@ -141,9 +151,12 @@ export async function readInstructorAssignmentRoster(input: {
   db: D1Database;
   attemptCoordinator: DurableObjectNamespace;
   assignmentId: string;
+  rooms?: Map<string, string> | null;
 }): Promise<InstructorAssignmentRosterResponse> {
   const assignment = await readAssignment(input.db, input.assignmentId);
-  const targetedLearners = await readTargetedLearners(input.db, input.assignmentId);
+  const targetedLearners = (await readTargetedLearners(input.db, input.assignmentId)).filter(
+    (p) => !input.rooms || input.rooms.has(p.learner_id),
+  );
   const learnerIds = targetedLearners.map((row) => row.learner_id);
   const attempts = await readAssignmentAttempts(input.db, input.assignmentId, learnerIds);
   const latestAttempts = new Map<string, AttemptRow>();
@@ -225,10 +238,22 @@ export async function readInstructorAssignmentRoster(input: {
     };
   });
 
-  return {
-    assignment,
-    rows,
-  };
+  if (input.rooms) {
+    return {
+      assignment: { ...assignment, targets: [], ltiLinkages: [] },
+      rows: rows.map((row) => ({
+        ...row,
+        sittingName: input.rooms?.get(row.learner.id),
+        learner: { ...row.learner, email: null },
+        activeOverride: null,
+        latestScore: null,
+        latestScoreRevision: null,
+        latestResultStatus: null,
+        latestFinalization: null,
+      })),
+    };
+  }
+  return { assignment, rows };
 }
 
 export async function readInstructorAssignmentResults(input: {

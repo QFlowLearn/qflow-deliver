@@ -1549,3 +1549,16 @@ export async function exportEvidence(
       "evidence.zip",
   };
 }
+
+export function examSchedule(
+  id: string,
+  command?: {
+    action: "preview" | "save" | "publish";
+    plan: import("@harbor/attempt-protocol").ExamSchedule;
+  },
+) {
+  const url = "/api/instructor/assignments/" + encodeURIComponent(id) + "/schedule";
+  return command
+    ? postJson<import("@harbor/attempt-protocol").ScheduleWorkspace>(url, command)
+    : getJson<import("@harbor/attempt-protocol").ScheduleWorkspace>(url);
+}

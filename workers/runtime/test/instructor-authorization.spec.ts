@@ -1,3 +1,6 @@
+import type { ExamSchedule, ScheduleWorkspace, Sitting } from "@harbor/attempt-protocol";
+import { seedAuthoritativeResult } from "./history-fixture";
+import { makeupFor } from "../src/scheduling/store";
 import JSZip from "jszip";
 import { applyD1Migrations, createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:test";
@@ -722,5 +725,204 @@ describe("staff authorization boundary", () => {
         })
       ).status,
     ).toBe(503);
+  });
+});
+
+describe("scheduled administrations with authenticated users", () => {
+  const wall = (minutes: number) =>
+    new Date(Date.now() + minutes * 60000).toISOString().slice(0, 16);
+  const sitting = (name: string, learner: string): Sitting => ({
+    name,
+    mode: "on-site",
+    capacity: 10,
+    opens: wall(-10),
+    lastStart: wall(20),
+    close: "",
+    instructions: "Enter " + name,
+    learners: [learner],
+    supervisors: [],
+  });
+  const plan = (...rooms: Sitting[]): ExamSchedule => ({
+    zone: "UTC",
+    rooms,
+    originalId: "",
+    gradePolicy: "",
+  });
+  async function setup(ids: string[]) {
+    const manager = await identity();
+    await grant(manager.learner.id, "assessment-manager");
+    const exam = await assignment();
+    const path = "/api/instructor/assignments/" + exam.assignmentId;
+    for (const id of ids)
+      await env.HARBOR_DB.prepare(
+        "INSERT INTO assignment_learner_targets (id,assignment_id,learner_id,created_at) VALUES (?,?,?,?)",
+      )
+        .bind(crypto.randomUUID(), exam.assignmentId, id, new Date().toISOString())
+        .run();
+    const read = async (schedule?: ExamSchedule) => {
+      const response = await request(path + "/schedule", {
+        cookie: manager.cookie,
+        ...(schedule ? { method: "POST", body: { action: "publish", plan: schedule } } : {}),
+      });
+      expect(response.status, await response.clone().text()).toBe(200);
+      return response.json<ScheduleWorkspace>();
+    };
+    const launch = (cookie: string) =>
+      request("/api/launch/student", {
+        cookie,
+        method: "POST",
+        body: { assignmentId: exam.assignmentId },
+      });
+    return { ...exam, path, manager, read, launch };
+  }
+  it("restricts rooms and sensitive data on the actual roster, assignment and attempt APIs", async () => {
+    const a = await identity(),
+      b = await identity(),
+      invigilator = await identity(),
+      other = await identity();
+    const exam = await setup([a.learner.id, b.learner.id]);
+    for (const who of [invigilator, other])
+      await grant(who.learner.id, "invigilator", exam.assignmentId);
+    const east = sitting("East", a.learner.id),
+      west = sitting("West", b.learner.id);
+    east.supervisors = [invigilator.learner.id];
+    const view = await exam.read(plan(east, west));
+    expect(view.published, JSON.stringify(view.issues)).toBe(true);
+    const own = { cookie: invigilator.cookie };
+    expect((await request(exam.path + "/roster", { cookie: other.cookie })).status).toBe(403);
+    for (const path of [
+      "/schedule",
+      "/results",
+      "/exam-review",
+      "/learners/" + a.learner.id + "/override",
+    ])
+      expect((await request(exam.path + path, own)).status).toBe(403);
+    const roster = await request(exam.path + "/roster", own);
+    expect(await roster.clone().text()).not.toContain(b.learner.id);
+    expect(await roster.json()).toMatchObject({
+      rows: [
+        {
+          learner: { id: a.learner.id },
+          sittingName: "East",
+          activeOverride: null,
+          latestScore: null,
+        },
+      ],
+      assignment: { targets: [] },
+    });
+    expect(await (await request(exam.path, own)).text()).not.toContain(b.learner.id);
+    expect((await exam.launch(b.cookie)).status).toBe(201);
+    const row = await env.HARBOR_DB.prepare("SELECT id FROM attempt_entries WHERE assignment_id=?")
+      .bind(exam.assignmentId)
+      .first<{ id: string }>();
+    expect(
+      (
+        await request("/api/instructor/attempts/" + row!.id + "/actions", {
+          ...own,
+          method: "POST",
+          body: { type: "extend-time", minutes: 1 },
+        })
+      ).status,
+    ).toBe(403);
+    const student = await request("/api/student/assignments", { cookie: a.cookie });
+    const body = await student.text();
+    expect(body).toContain("Enter East");
+    expect(body).not.toContain("Enter West");
+    expect(body).not.toContain(invigilator.learner.id);
+  });
+  it("rejects early or late launches and preserves the pinned attempt when another room moves", async () => {
+    const a = await identity(),
+      b = await identity();
+    const exam = await setup([a.learner.id, b.learner.id]);
+    const east = sitting("East", a.learner.id),
+      west = sitting("West", b.learner.id);
+    const late = { ...east, opens: wall(-60), close: wall(10), lastStart: wall(5) };
+    const early = { ...west, opens: wall(10) };
+    expect((await exam.read(plan(late, early))).published).toBe(true);
+    for (const who of [a, b]) expect((await exam.launch(who.cookie)).status).toBe(403);
+    expect(
+      await env.HARBOR_DB.prepare("SELECT COUNT(*) AS n FROM attempt_entries WHERE assignment_id=?")
+        .bind(exam.assignmentId)
+        .first("n"),
+    ).toBe(0);
+    await exam.read(plan(east, west));
+    expect((await exam.launch(a.cookie)).status).toBe(201);
+    const evidence = () =>
+      env.HARBOR_DB.prepare(
+        "SELECT id,assessment_version_id,assignment_policy_snapshot FROM attempt_entries WHERE assignment_id=?",
+      )
+        .bind(exam.assignmentId)
+        .all();
+    const before = await evidence();
+    const moved = await exam.read(plan(east, { ...west, instructions: "West annex" }));
+    expect(moved.changes[0].affected).toEqual([b.learner.id]);
+    const denied = await exam.read(plan({ ...east, name: "Different room" }, west));
+    expect(denied.issues.some((i) => !i.warning && i.learner === a.learner.id)).toBe(true);
+    expect(denied.changes).toEqual(moved.changes);
+    expect((await evidence()).results).toEqual(before.results);
+    expect((await exam.read()).people.find((p) => p.id === b.learner.id)?.seat?.instructions).toBe(
+      "West annex",
+    );
+  });
+  it("finds a conflicting exam for the same student and leaves the published schedule intact", async () => {
+    const learner = await identity(),
+      id = learner.learner.id;
+    const first = await setup([id]),
+      second = await setup([id]);
+    const current = plan(sitting("First", id));
+    expect((await first.read(current)).published).toBe(true);
+    const conflict = await second.read(plan(sitting("Second", id)));
+    expect(conflict.published).toBe(false);
+    expect(conflict.issues).toContainEqual(
+      expect.objectContaining({ learner: id, message: expect.stringMatching(/Conflicts/) }),
+    );
+    const changed = await first.read(plan({ ...sitting("New", id), supervisors: ["unassigned"] }));
+    expect(changed.issues).toContainEqual(
+      expect.objectContaining({ message: expect.stringMatching(/supervisors/) }),
+    );
+    expect((await first.read()).plan).toEqual(current);
+  });
+  it("attributes a completed makeup to one absence and prevents a second grade source", async () => {
+    const student = await identity(),
+      id = student.learner.id;
+    const original = await setup([id]),
+      makeup = await setup([id]),
+      extra = await setup([id]);
+    const past = { ...sitting("Main", id), opens: wall(-240), lastStart: wall(-220) };
+    expect((await original.read(plan(past))).published).toBe(true);
+    const next = plan(sitting("Makeup", id));
+    next.originalId = original.assignmentId;
+    expect((await makeup.read(next)).published).toBe(false);
+    next.gradePolicy = "absence-only";
+    expect((await makeup.read(next)).published).toBe(true);
+    expect(await makeupFor(env.HARBOR_DB, original.assignmentId, id)).toBe(makeup.assignmentId);
+    expect((await makeup.launch(student.cookie)).status).toBe(201);
+    const attemptId = await env.HARBOR_DB.prepare(
+      "SELECT id FROM attempt_entries WHERE assignment_id=?",
+    )
+      .bind(makeup.assignmentId)
+      .first<string>("id");
+    await seedAuthoritativeResult({
+      attemptId: attemptId!,
+      assessmentVersionId: makeup.assessmentVersionId,
+      assignmentId: makeup.assignmentId,
+      totalScore: 8,
+      maxScore: 10,
+      submittedAt: new Date().toISOString(),
+    });
+    await env.HARBOR_DB.prepare(
+      "INSERT INTO lti_outcome_deliveries(id,attempt_id,attempt_result_id,result_finalization_id,status,created_at,updated_at) SELECT ?,attempt_id,id,result_finalization_id,'complete',created_at,updated_at FROM attempt_results WHERE attempt_id=?",
+    )
+      .bind(crypto.randomUUID(), attemptId)
+      .run();
+    expect((await original.read()).people).toMatchObject([
+      {
+        id,
+        makeup: makeup.assignmentId,
+        attendance: "Absent · Makeup Submitted · complete · LMS complete",
+      },
+    ]);
+    expect((await extra.read(next)).published).toBe(false);
+    expect((await original.launch(student.cookie)).status).toBe(403);
   });
 });

@@ -584,8 +584,8 @@ export async function readLatestScoreRevisionsByResultId(
 
   const revisions = await readScoreRevisionRows(
     db,
-    `attempt_result_id IN (${attemptResultIds.map(() => "?").join(", ")})`,
-    attemptResultIds,
+    `attempt_result_id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify(attemptResultIds)],
   );
   const revisionIds = revisions.map((revision) => revision.id);
   const applicationsByRevisionId = await readApplicationsByRevisionId(db, revisionIds);
@@ -614,8 +614,8 @@ export async function readScoreRevisionsByResultId(
 
   const revisions = await readScoreRevisionRows(
     db,
-    `attempt_result_id IN (${attemptResultIds.map(() => "?").join(", ")})`,
-    attemptResultIds,
+    `attempt_result_id IN (SELECT value FROM json_each(?))`,
+    [JSON.stringify(attemptResultIds)],
   );
   const applicationsByRevisionId = await readApplicationsByRevisionId(
     db,
@@ -1116,10 +1116,10 @@ async function readApplicationsByRevisionId(
          FROM score_amendment_applications applications
          LEFT JOIN attempt_evidence_events evidence
            ON evidence.id = applications.response_evidence_event_id
-        WHERE applications.score_revision_id IN (${revisionIds.map(() => "?").join(", ")})
+        WHERE applications.score_revision_id IN (SELECT value FROM json_each(?))
         ORDER BY applications.applied_at ASC, applications.item_id ASC`,
     )
-    .bind(...revisionIds)
+    .bind(JSON.stringify(revisionIds))
     .all<ScoreRevisionApplicationRow>();
 
   const byRevisionId = new Map<string, ScoreRevisionApplicationRow[]>();

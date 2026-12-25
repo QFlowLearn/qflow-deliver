@@ -1,3 +1,4 @@
+import { ExamSittings } from "./ExamSittings";
 import { reportUiError } from "@/lib/ui-errors";
 import { useRef } from "preact/hooks";
 import { formatTimerDuration } from "./session/session-page-helpers";
@@ -450,11 +451,32 @@ export default function HarborInstructorAssessmentsPage(_props: {
               </div>
 
               <div class="card-actions">
+                {state.draftMode.value === "edit" && selectedInstructorAssignment.value && (
+                  <ExamSittings
+                    key={selectedInstructorAssignment.value.id}
+                    id={selectedInstructorAssignment.value.id}
+                    title={selectedInstructorAssignment.value.title}
+                    form={instructorPublishedAssessmentVersions.value.find(
+                      (v) =>
+                        v.assessmentVersionId ===
+                        selectedInstructorAssignment.value?.assessmentVersionId,
+                    )}
+                    originals={instructorAssignments.value.filter(
+                      (a) => a.assignmentId !== selectedInstructorAssignment.value?.id,
+                    )}
+                    refresh={() => refreshInstructorAssignments()}
+                  />
+                )}
                 <button
                   class="primary-action"
                   type="button"
                   data-testid="assessment-save-button"
-                  disabled={instructorWorkspaceBusy.value || !state.canSaveAssignment.value}
+                  disabled={
+                    instructorWorkspaceBusy.value ||
+                    !state.canSaveAssignment.value ||
+                    (state.draftMode.value === "edit" &&
+                      selectedInstructorAssignment.value?.scheduleState === "published")
+                  }
                   onClick={() => void state.saveAssignment()}
                 >
                   {state.draftMode.value === "edit" ? "Save changes" : "Create assignment"}
@@ -475,7 +497,10 @@ export default function HarborInstructorAssessmentsPage(_props: {
                     <button
                       class="secondary-action"
                       type="button"
-                      disabled={instructorWorkspaceBusy.value}
+                      disabled={
+                        instructorWorkspaceBusy.value ||
+                        selectedInstructorAssignment.value?.scheduleState === "draft"
+                      }
                       data-testid="assessment-activate-button"
                       onClick={() => void activateInstructorAssignment()}
                     >
@@ -502,7 +527,17 @@ export default function HarborInstructorAssessmentsPage(_props: {
               </p>
             )}
 
-            <div class="editor-form">
+            {state.draftMode.value === "edit" &&
+              selectedInstructorAssignment.value?.scheduleState === "published" && (
+                <p>Published exam · Form and settings locked</p>
+              )}
+            <div
+              class="editor-form"
+              inert={
+                state.draftMode.value === "edit" &&
+                selectedInstructorAssignment.value?.scheduleState === "published"
+              }
+            >
               <section class="editor-section">
                 <div class="section-heading">
                   <h3>Basics</h3>

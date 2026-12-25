@@ -528,3 +528,88 @@ describe("LTI Resource Link", () => {
     expect(await countRows("assignments")).toBe(0);
   });
 });
+
+it("launches an absent learner's separate makeup form from the original LMS column", async () => {
+  const { ensureLearnerIdentity } = await import("../src/routes/auth/session");
+  const registration = await createRegistration({ registrationId: "reg_sitting" });
+  const tenantId = "tenant_local_demo",
+    subject = "absent-learner",
+    sectionId = "makeup-section";
+  const learner = await ensureLearnerIdentity({
+    db: env.HARBOR_DB,
+    tenantId,
+    providerKind: "lti",
+    issuer: registration.issuer,
+    subject,
+    displayName: "Taylor LTI",
+  });
+  await createSection(sectionId);
+  const now = new Date().toISOString();
+  await env.HARBOR_DB.prepare(
+    "INSERT INTO section_memberships (id,section_id,learner_id,role,status,created_at,updated_at) VALUES (?,?,?,'student','active',?,?)",
+  )
+    .bind("makeup-member", sectionId, learner.id, now, now)
+    .run();
+  const wall = (mins: number) => new Date(Date.now() + mins * 60000).toISOString().slice(0, 16);
+  const resourceLinkId = "original-exam-link",
+    contextId = "course-context";
+  for (const assignmentId of ["first-form", "second-form"]) {
+    const original = assignmentId === "first-form";
+    const published = await publishFixture({ tenantId, assessmentSlug: assignmentId });
+    await createAssignment({
+      assignmentId,
+      assessmentId: published.assessmentId,
+      assessmentVersionId: published.assessmentVersionId,
+      registrationId: registration.registrationId,
+      sectionId,
+      ...(original ? { resourceLinkId, contextId } : {}),
+    });
+    const scheduled = await postJson("/api/instructor/assignments/" + assignmentId + "/schedule", {
+      action: "publish",
+      plan: {
+        zone: "UTC",
+        originalId: original ? "" : "first-form",
+        gradePolicy: original ? "" : "absence-only",
+        rooms: [
+          {
+            name: "Hall",
+            mode: "on-site",
+            capacity: 1,
+            instructions: "Enter here",
+            opens: wall(original ? -180 : -5),
+            lastStart: wall(original ? -150 : 10),
+            close: "",
+            supervisors: [],
+            learners: [learner.id],
+          },
+        ],
+      },
+    });
+    expect(scheduled.status, await scheduled.clone().text()).toBe(200);
+    expect(await scheduled.json()).toMatchObject({
+      published: true,
+      version: published.assessmentVersionId,
+    });
+  }
+  const lineitem = "https://platform.harbor.test/ags/lineitems/final";
+  const launch = await performLtiLaunch({
+    issuer: registration.issuer,
+    clientId: registration.clientId,
+    deploymentId: registration.deploymentId,
+    subject,
+    resourceLinkId,
+    contextId,
+    ags: {
+      lineitem,
+      lineitems: "https://platform.harbor.test/ags/lineitems",
+      scopes: ["https://purl.imsglobal.org/spec/lti-ags/scope/score"],
+    },
+  });
+  expect(launch.launchResponse.status).toBe(302);
+  const rows = await env.HARBOR_DB.prepare(
+    "SELECT a.assignment_id,l.ags_lineitem_url FROM lti_attempt_launches l JOIN attempt_entries a ON a.id=l.attempt_id WHERE l.learner_id=?",
+  )
+    .bind(learner.id)
+    .all();
+  expect(rows.results).toEqual([{ assignment_id: "second-form", ags_lineitem_url: lineitem }]);
+});

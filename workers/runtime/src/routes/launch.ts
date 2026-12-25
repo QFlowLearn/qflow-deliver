@@ -1,3 +1,4 @@
+import { schedule, seatFor, allowedAt, makeupFor } from "../scheduling/store";
 import {
   createEmptyAttemptPolicyState,
   resolveAccommodationTimingEvidence,
@@ -177,6 +178,36 @@ export async function launchStudentAssignment(input: {
       : null,
   });
 
+  const { live } = await schedule(input.db, assignment.id);
+  if (live) {
+    const seat = seatFor(live, input.learner.learner.id);
+    const time = resolveAccommodationTimingEvidence({
+      baseTimeLimitSeconds: effectivePolicy.timeLimitSeconds,
+      policyAdditionalTimeSeconds: learnerOverride?.policyOverrides.additionalTimeSeconds,
+      accommodations: accommodationSnapshot.accommodations,
+    });
+    if (seat.viaLms && eligibility.kind !== "external-platform-launch")
+      throw new LaunchRequestError(403, "Open the original exam link in your LMS for this makeup.");
+    if (!allowedAt(seat, Date.now()))
+      throw new LaunchRequestError(403, "Outside your scheduled entry window");
+    if (
+      time.effectiveTimeLimitSeconds !== seat.seconds ||
+      assignment.assessment_version_id !== live.version
+    )
+      throw new LaunchRequestError(
+        409,
+        "Timing or form changed. Ask staff to review your sitting.",
+      );
+    if (await makeupFor(input.db, assignment.id, input.learner.learner.id))
+      throw new LaunchRequestError(403, "Use your scheduled makeup");
+    if (live.plan.originalId) {
+      const prior = await input.db
+        .prepare("SELECT 1 FROM attempt_entries WHERE assignment_id=? AND actor_id=? LIMIT 1")
+        .bind(live.plan.originalId, input.learner.learner.id)
+        .first();
+      if (prior) throw new LaunchRequestError(403, "A makeup cannot replace an existing attempt");
+    }
+  }
   const createdAttempt = await createAttemptEntry({
     db: input.db,
     bucket: input.bucket,

@@ -58,10 +58,10 @@ export async function readAssignmentAttempts(
        FROM attempt_entries
        WHERE assignment_id = ?
          AND actor_kind = ?
-         AND actor_id IN (${learnerIds.map(() => "?").join(", ")})
+         AND actor_id IN (SELECT value FROM json_each(?))
        ORDER BY created_at DESC, id DESC`,
     )
-    .bind(assignmentId, "student-learner", ...learnerIds)
+    .bind(assignmentId, "student-learner", JSON.stringify(learnerIds))
     .all<AttemptRow>();
 
   return rows.results;
@@ -80,9 +80,9 @@ export async function readAttemptResultsByAttempt(
       `SELECT id AS attempt_result_id, attempt_id, status, total_score, max_score, submitted_at, finalized_at,
        EXISTS (SELECT 1 FROM json_each(attempt_results.test_outcome_variables_json) WHERE json_extract(value, '$.identifier') = 'HARBOR_SEQUENCE_TARGET') AS is_sequenced
        FROM attempt_results
-       WHERE attempt_id IN (${attemptIds.map(() => "?").join(", ")})`,
+       WHERE attempt_id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(...attemptIds)
+    .bind(JSON.stringify(attemptIds))
     .all<AttemptResultRow>();
 
   return new Map(rows.results.map((row) => [row.attempt_id, row]));
@@ -100,10 +100,10 @@ export async function readLatestFinalizationsByAttempt(
     .prepare(
       `SELECT attempt_id, status, error_message, updated_at, submitted_at
        FROM result_finalizations
-       WHERE attempt_id IN (${attemptIds.map(() => "?").join(", ")})
+       WHERE attempt_id IN (SELECT value FROM json_each(?))
        ORDER BY submitted_at DESC, id DESC`,
     )
-    .bind(...attemptIds)
+    .bind(JSON.stringify(attemptIds))
     .all<ResultFinalizationRow>();
 
   const latest = new Map<string, ResultFinalizationRow>();
@@ -130,9 +130,9 @@ export async function readOverridesByLearner(
       `SELECT id, assignment_id, learner_id, policy_overrides_json, accommodations_json, created_by_role, created_by_id, created_by_display_name, updated_by_role, updated_by_id, updated_by_display_name, created_at, updated_at
        FROM assignment_learner_overrides
        WHERE assignment_id = ?
-         AND learner_id IN (${learnerIds.map(() => "?").join(", ")})`,
+         AND learner_id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(assignmentId, ...learnerIds)
+    .bind(assignmentId, JSON.stringify(learnerIds))
     .all<OverrideRow>();
 
   return new Map(rows.results.map((row) => [row.learner_id, mapOverrideRow(row)]));

@@ -1,3 +1,4 @@
+import { allowedAt } from "../scheduling/store";
 import type {
   AssignmentActorSnapshot,
   AssignmentPolicySnapshot,
@@ -27,6 +28,7 @@ interface AssignmentsEnv {
 }
 
 interface AssignmentRow {
+  schedule_state: "draft" | "published" | null;
   id: string;
   assessment_id: string;
   assessment_version_id: string;
@@ -118,6 +120,7 @@ export async function persistAssignment(input: {
   db: D1Database;
   request: CreateAssignmentRequest;
   mode: "create" | "upsert";
+
   allowUnsafeSafeExamBrowserUserAgentFallback?: boolean;
 }): Promise<AssignmentRecord> {
   await requireVersionForAssessment({
@@ -131,6 +134,17 @@ export async function persistAssignment(input: {
     throw new LaunchRequestError(409, "Assignment already exists");
   }
 
+  if (existing?.schedule_state === "published")
+    throw new LaunchRequestError(
+      409,
+      "Published exam settings are pinned. Use the sitting editor or create a new assignment.",
+    );
+  if (
+    existing?.schedule_state === "draft" &&
+    existing.status !== "active" &&
+    (input.request.status ?? "active") === "active"
+  )
+    throw new LaunchRequestError(409, "Publish the sitting schedule to activate this exam.");
   const createdAt = existing?.created_at ?? new Date().toISOString();
   const updatedAt = new Date().toISOString();
   const createdBy = existing
@@ -279,13 +293,34 @@ export async function readStudentAssignments(
     attemptsByAssignment.set(attempt.assignment_id, bucket);
   }
 
-  const assignments = assignmentRows.map((row) =>
-    buildStudentAssignmentListItem(
+  // Only project this learner's seat, even for large cohorts and many courses.
+  const placements = await env.HARBOR_DB.prepare(`SELECT s.assignment_id,seat.value AS placement
+ FROM exam_schedules s LEFT JOIN json_each(s.published,'$.seats') seat ON seat.key=?
+ WHERE s.published IS NOT NULL AND s.assignment_id IN (SELECT value FROM json_each(?))`)
+    .bind(context.learner.id, JSON.stringify(assignmentRows.map((a) => a.id)))
+    .all<{ assignment_id: string; placement: string | null }>();
+  const seats = new Map(placements.results.map((p) => [p.assignment_id, p.placement]));
+  const assignments: StudentAssignmentListItem[] = [];
+  for (const row of assignmentRows) {
+    const item = buildStudentAssignmentListItem(
       row,
       attemptsByAssignment.get(row.id) ?? [],
       submittedAttemptIds,
-    ),
-  );
+    );
+    const placement = seats.get(row.id);
+    if (placement === null) continue;
+    if (placement) {
+      const seat = JSON.parse(placement) as import("@harbor/attempt-protocol").StudentSitting;
+      item.sitting = seat;
+      item.availableFrom = seat.opens;
+      item.availableUntil = seat.lastStart;
+      if (item.attemptStatus !== "in-progress" && (seat.viaLms || !allowedAt(seat, Date.now()))) {
+        item.canLaunch = false;
+        if (!item.attemptCount) item.attemptStatus = "ineligible";
+      }
+    }
+    assignments.push(item);
+  }
 
   return {
     learner: context.learner,
@@ -351,7 +386,7 @@ async function readAssignmentRow(
   return (
     (await db
       .prepare(
-        "SELECT id, assessment_id, assessment_version_id, title, status, policy_snapshot_json, created_by_role, created_by_id, created_by_display_name, created_at, updated_at FROM assignments WHERE id = ?",
+        "SELECT id, assessment_id, assessment_version_id, title, status, policy_snapshot_json, created_by_role, created_by_id, created_by_display_name, created_at, updated_at, (SELECT CASE WHEN published IS NULL THEN 'draft' ELSE 'published' END FROM exam_schedules WHERE assignment_id=assignments.id) AS schedule_state FROM assignments WHERE id = ?",
       )
       .bind(assignmentId)
       .first<AssignmentRow>()) ?? null
@@ -365,6 +400,7 @@ async function mapAssignmentRow(db: D1Database, row: AssignmentRow): Promise<Ass
     assessmentVersionId: row.assessment_version_id,
     title: row.title,
     status: row.status,
+    ...(row.schedule_state ? { scheduleState: row.schedule_state } : {}),
     policySnapshot: parseStoredAssignmentPolicySnapshot(row.policy_snapshot_json),
     targets: await readAssignmentTargets(db, row.id),
     ltiLinkages: await readAssignmentLtiLinkages(db, row.id),

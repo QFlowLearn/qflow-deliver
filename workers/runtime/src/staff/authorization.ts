@@ -1,3 +1,4 @@
+import { schedule, supervisorRooms } from "../scheduling/store";
 import { isLocalDemoUrl } from "../security/local-demo";
 import type { AssignmentActorSnapshot } from "@harbor/attempt-protocol";
 import type { InstructorTenantEnv } from "../routes/instructor-scope";
@@ -102,6 +103,31 @@ export async function authorizeStaffRoute(
   if (!assignmentId) return null;
   const grant = eligible.find((value) => value.assignmentId === assignmentId);
   if (!grant) return null;
+  if (grant.role === "invigilator") {
+    const { live, draft } = await schedule(db, assignmentId);
+    if (!live && draft) return null;
+    if (live) {
+      const rooms = supervisorRooms(live, principal.learnerId);
+      if (!rooms.size) return null;
+      if (route.resource === "attempt") {
+        if (route.permission !== "exam.operate") return null;
+        const learner = await db
+          .prepare(
+            "SELECT actor_id FROM attempt_entries WHERE id=? AND actor_kind='student-learner'",
+          )
+          .bind(params.attemptId ?? "")
+          .first<string>("actor_id");
+        if (!learner || !rooms.has(learner)) return null;
+      } else if (
+        ![
+          "/assignments/:assignmentId",
+          "/assignments/:assignmentId/capabilities",
+          "/assignments/:assignmentId/roster",
+        ].includes(route.path)
+      )
+        return null;
+    }
+  }
   return { role: grant.role, assignmentId, visibleAssignmentIds: [assignmentId] };
 }
 /** Derive the downstream command actor from authenticated identity and the authorizing grant. */

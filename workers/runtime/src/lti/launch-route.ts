@@ -1,3 +1,4 @@
+import { makeupFor } from "../scheduling/store";
 import {
   resolveLtiServiceCapabilities,
   type LTISession,
@@ -102,11 +103,14 @@ export async function launchLtiResourceLink(input: {
     });
   }
 
+  const scheduledId =
+    (await makeupFor(input.env.HARBOR_DB, mappedLink.assignment_id, learner.id)) ??
+    mappedLink.assignment_id;
   const attempt = await launchStudentAssignment({
     db: input.env.HARBOR_DB,
     bucket: input.env.CONTENT_BUCKET,
     attemptCoordinator: input.env.ATTEMPT_COORDINATOR,
-    assignmentId: mappedLink.assignment_id,
+    assignmentId: scheduledId,
     source: "lti",
     learner: {
       learner,
@@ -132,7 +136,7 @@ export async function launchLtiResourceLink(input: {
   const resolution = buildEntryLaunchResolution({
     attempt,
     source: "lti",
-    assignmentId: mappedLink.assignment_id,
+    assignmentId: scheduledId,
     learnerId: learner.id,
     sessionId: session.id,
   });

@@ -1,3 +1,4 @@
+import { SittingSummary } from "./SittingSummary";
 import { computed, useSetup } from "@/lib/preact-reactivity";
 import type { HarborPage } from "@/App";
 import { useHarborRuntime } from "@/lib/harbor-runtime";
@@ -216,13 +217,15 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
                           </span>
                         </div>
                         <p class="meta-line">
-                          {formatWindow(assignment.availableFrom, assignment.availableUntil)}
+                          {!assignment.sitting &&
+                            formatWindow(assignment.availableFrom, assignment.availableUntil)}
                           {assignment.remainingAttempts} attempt
                           {assignment.remainingAttempts === 1 ? "" : "s"}{" "}
                           {assignment.attemptStatus === "in-progress"
                             ? "after this one"
                             : "remaining"}
                         </p>
+                        {assignment.sitting && <SittingSummary seat={assignment.sitting} />}
                         {assignment.safeExamBrowser?.required && (
                           <p class="meta-line meta-line--secure">Safe Exam Browser required</p>
                         )}

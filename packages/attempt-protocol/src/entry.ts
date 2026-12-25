@@ -122,6 +122,7 @@ export interface EntryLaunchResolution {
 }
 
 export interface StudentAssignmentListItem {
+  sitting?: import("./sittings").StudentSitting;
   assignmentId: string;
   assessmentId: string;
   assessmentVersionId: string;

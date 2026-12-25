@@ -996,9 +996,9 @@ async function readExternalIdMappings(
       `SELECT entity_kind, source_external_id, harbor_entity_id
        FROM external_id_mappings
        WHERE source_id = ?
-         AND source_external_id IN (${uniqueIds.map(() => "?").join(", ")})`,
+         AND source_external_id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(sourceId, ...uniqueIds)
+    .bind(sourceId, JSON.stringify(uniqueIds))
     .all<ExternalIdMappingRow>();
 
   return rows.results;
@@ -1019,9 +1019,9 @@ async function readExistingLearners(
       `SELECT id, display_name, email
        FROM harbor_learners
        WHERE tenant_id = ?
-         AND id IN (${uniqueIds.map(() => "?").join(", ")})`,
+         AND id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(tenantId, ...uniqueIds)
+    .bind(tenantId, JSON.stringify(uniqueIds))
     .all<ExistingLearnerRow>();
 
   return new Map(rows.results.map((row) => [row.id, row]));
@@ -1042,9 +1042,9 @@ async function readExistingSectionsById(
       `SELECT id, title, source_id
        FROM sections
        WHERE tenant_id = ?
-         AND id IN (${uniqueIds.map(() => "?").join(", ")})`,
+         AND id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(tenantId, ...uniqueIds)
+    .bind(tenantId, JSON.stringify(uniqueIds))
     .all<ExistingSectionRow>();
 
   return new Map(rows.results.map((row) => [row.id, row]));
@@ -1067,9 +1067,9 @@ async function readExistingSectionsBySourceId(
        FROM sections
        WHERE tenant_id = ?
          AND source_kind = ?
-         AND source_id IN (${uniqueIds.map(() => "?").join(", ")})`,
+         AND source_id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(tenantId, sourceKind, ...uniqueIds)
+    .bind(tenantId, sourceKind, JSON.stringify(uniqueIds))
     .all<ExistingSectionRow>();
 
   return new Map(rows.results.map((row) => [row.source_id, row]));
@@ -1088,9 +1088,9 @@ async function readExistingMemberships(
     .prepare(
       `SELECT section_id, learner_id, status
        FROM section_memberships
-       WHERE section_id IN (${uniqueIds.map(() => "?").join(", ")})`,
+       WHERE section_id IN (SELECT value FROM json_each(?))`,
     )
-    .bind(...uniqueIds)
+    .bind(JSON.stringify(uniqueIds))
     .all<ExistingMembershipRow>();
 
   return new Map(rows.results.map((row) => [`${row.section_id}\u0000${row.learner_id}`, row]));

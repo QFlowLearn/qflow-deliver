@@ -139,6 +139,7 @@ export interface InstructorRosterAttemptProjection {
 }
 
 export interface InstructorAssignmentRosterRow {
+  sittingName?: string;
   learner: HarborLearnerRecord;
   targetSource: "explicit" | "section";
   attemptCount: number;

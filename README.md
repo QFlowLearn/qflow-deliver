@@ -49,6 +49,16 @@ Each attempt uses a fixed published assessment version. Later authoring changes 
 
 The learner and instructor interfaces support accommodations, timing policies, manual scoring, and reporting. LMS connections use Learning Tools Interoperability (LTI) 1.3 for Deep Linking, grade return, and roster access. OneRoster supports roster provisioning. Deliver records integration processing and audit events separately from learner responses.
 
+### Schedule exam sittings
+
+Apply migration `0053_exam_sittings.sql` with the other D1 migrations. In **Assessments**, save a draft assignment with its published version, roster, time limit and security policy. Open **Schedule sittings** to place students individually, by section or by pasting learner IDs. Select a named time zone and specify local entry times. A fixed close limits the latest start so everyone can use their full allowance. Leave the close blank for a full duration from any permitted start.
+
+Select **Check schedule**, then a student name to preview their instructions. Fix blocking findings before publishing. Missing supervisors are warnings. Grant invigilators access to the assignment before selecting them for individual rooms. Unassigned invigilators have no access to a published sitting. Use authenticated student accounts for scheduled exams.
+
+Publishing activates the assignment and pins its form, roster targets and common policy. A saved revision leaves the live schedule in effect. After publication, review the changed student list to send updated instructions. Existing attempts retain their snapshots. Direct activation remains available for assignments without a schedule.
+
+For an absence makeup, create a draft assignment using another published form and target only the absent students. In **Absence makeup**, choose the original exam and confirm the absence-only policy. The original entry window must have ended or the original assignment must be closed. Existing attempts are ineligible for replacement. For linked LMS exams, students use the original LMS link and grade column. The original schedule shows attendance and makeup outcome status together.
+
 ### Correct an exam after submission
 
 Select an assignment and open **Analytics → Item analysis → Adjust scoring**. Staff with scoring permission can choose a question, enter a reason and preview the change. The preview counts scored attempts, including retakes. Expand **Individual changes** to review decreases before confirming.

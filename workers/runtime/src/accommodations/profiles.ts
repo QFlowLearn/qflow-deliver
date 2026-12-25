@@ -39,12 +39,42 @@ export async function resolveEffectiveAccommodationSnapshot(input: {
     .bind(input.tenantId, input.learnerId, "active", "active", now, now)
     .all<ProfileRow>();
 
+  return mergeProfileRows(rows.results, input.assignmentOverride);
+}
+
+export async function profilesForSitting(
+  db: D1Database,
+  tenantId: string,
+  ids: string[],
+  at: string,
+) {
+  const rows = await db
+    .prepare(`SELECT a.learner_id,a.id AS assignment_id,p.id AS profile_id,p.profile_json
+ FROM learner_accommodation_assignments a JOIN accommodation_profiles p ON p.id=a.profile_id AND p.tenant_id=a.tenant_id
+ WHERE a.tenant_id=? AND a.learner_id IN (SELECT value FROM json_each(?)) AND a.status='active' AND p.status='active'
+ AND a.effective_at<=? AND (a.expires_at IS NULL OR a.expires_at>?) ORDER BY a.effective_at,a.id`)
+    .bind(tenantId, JSON.stringify(ids), at, at)
+    .all<ProfileRow & { learner_id: string }>();
+  const groups = new Map<string, ProfileRow[]>();
+  for (const row of rows.results) {
+    const group = groups.get(row.learner_id) ?? [];
+    group.push(row);
+    groups.set(row.learner_id, group);
+  }
+  return (id: string, override?: AssignmentLearnerOverrideLike | null) =>
+    mergeProfileRows(groups.get(id) ?? [], override);
+}
+
+function mergeProfileRows(
+  rows: ProfileRow[],
+  override?: AssignmentLearnerOverrideLike | null,
+): EffectiveAccommodationSnapshot {
   let accommodations = createEmptyAttemptPolicyState().accommodations;
   let shellTools: HarborShellAccommodationState = {};
   const profileIds: string[] = [];
   const learnerProfileAssignmentIds: string[] = [];
 
-  for (const row of rows.results) {
+  for (const row of rows) {
     const profile = parseProfileDefinition(row.profile_json);
     accommodations = mergeAccommodations(accommodations, {
       rendererPnp: profile.rendererPnp ?? {},
@@ -57,8 +87,8 @@ export async function resolveEffectiveAccommodationSnapshot(input: {
     learnerProfileAssignmentIds.push(row.assignment_id);
   }
 
-  if (input.assignmentOverride) {
-    accommodations = mergeAccommodations(accommodations, input.assignmentOverride.accommodations);
+  if (override) {
+    accommodations = mergeAccommodations(accommodations, override.accommodations);
   }
 
   return {
@@ -70,7 +100,7 @@ export async function resolveEffectiveAccommodationSnapshot(input: {
     shellTools,
     source: {
       learnerProfileAssignmentIds,
-      assignmentOverrideId: input.assignmentOverride?.id ?? null,
+      assignmentOverrideId: override?.id ?? null,
     },
   };
 }

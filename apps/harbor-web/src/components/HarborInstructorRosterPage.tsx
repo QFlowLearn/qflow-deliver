@@ -609,6 +609,7 @@ export default function HarborInstructorRosterPage(props: {
                 >
                   <div class="row-header">
                     <strong>{row.learner.displayName}</strong>
+                    {row.sittingName && <span>{row.sittingName}</span>}
                     <span class="status-pill">{row.latestAttempt.status}</span>
                   </div>
                   <p class="row-subline">{row.learner.email || row.learner.id}</p>

@@ -1,0 +1,202 @@
+dialog.exam-plan {
+  width: min(1040px, 96vw);
+  max-height: 92dvh;
+  margin: auto;
+  padding: clamp(14px, 3vw, 32px);
+  border: 1px solid #bdcbd3;
+  border-radius: 14px;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 16px 60px #0b283033;
+  overflow: auto;
+  text-align: left;
+}
+.exam-plan::backdrop {
+  background: #10263480;
+}
+.exam-plan fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.exam-plan header,
+.plan-strip,
+.plan-controls,
+.plan-rooms {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.exam-plan header,
+.plan-strip {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.exam-plan h2,
+.exam-plan h3 {
+  margin: 0 0 8px;
+}
+.exam-plan small {
+  display: block;
+  font-size: 0.8rem;
+  opacity: 0.78;
+}
+.exam-plan [role="status"]:not(:empty) {
+  padding: 8px 0;
+  font-weight: 600;
+}
+.plan-strip,
+.plan-preview {
+  padding: 14px;
+  background: color-mix(in srgb, #27847b 9%, Canvas);
+  border-radius: 8px;
+}
+.plan-strip strong {
+  display: block;
+}
+.plan-controls {
+  align-items: end;
+}
+.plan-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  align-items: end;
+  gap: 14px;
+  margin: 14px 0;
+}
+.plan-wide {
+  grid-column: span 2;
+}
+.exam-plan label {
+  display: block;
+  font-weight: 500;
+}
+.exam-plan :is(input:not([type="checkbox"]), select, textarea) {
+  display: block;
+  max-width: 100%;
+  padding: 9px;
+  border: 1px solid #889aa5;
+  border-radius: 6px;
+  font: inherit;
+  background: Canvas;
+  color: CanvasText;
+}
+.plan-fields input,
+.plan-fields select,
+.exam-plan textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.exam-plan details {
+  padding: 12px 0;
+  border-top: 1px solid #bdcbd3;
+}
+.exam-plan summary,
+.exam-plan button {
+  cursor: pointer;
+}
+.exam-plan summary {
+  margin-bottom: 6px;
+}
+.exam-plan button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.plan-rooms button,
+.plan-issues button,
+.plan-roster button {
+  padding: 9px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.plan-rooms {
+  border-bottom: 1px solid #bdcbd3;
+}
+.plan-rooms button[aria-pressed="true"] {
+  box-shadow: inset 0 -3px #218981;
+  font-weight: bold;
+}
+.plan-issues,
+.plan-roster {
+  max-height: 34vh;
+  overflow: auto;
+  margin-bottom: 18px;
+}
+.plan-issues {
+  max-height: 145px;
+  border-left: 3px solid #cb832c;
+}
+.plan-issues button {
+  display: block;
+}
+.plan-roster table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.plan-roster th,
+.plan-roster td {
+  padding: 10px;
+  border-bottom: 1px solid #bdcbd3;
+  text-align: left;
+}
+.plan-roster th {
+  position: sticky;
+  top: 0;
+  background: Canvas;
+}
+.plan-roster button {
+  padding: 0;
+  text-decoration: underline;
+}
+.sitting-summary {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.sitting-summary p {
+  margin: 5px 0;
+}
+@media (max-width: 660px) {
+  .plan-wide {
+    grid-column: auto;
+  }
+  .plan-fields {
+    grid-template-columns: 1fr;
+  }
+}
+.exam-plan header h2 {
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+.exam-plan .plan-findings {
+  border: 0;
+  border-left: 3px solid #cb832c;
+  padding: 0 10px;
+  margin: 0 0 16px;
+}
+.exam-plan .plan-findings summary {
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 4px;
+}
+.exam-plan .plan-issues {
+  border: 0;
+}
+.exam-plan .plan-strip {
+  font-size: 0.9rem;
+}
+.exam-plan .plan-strip small {
+  font-family: monospace;
+}
+.exam-plan .plan-controls {
+  align-items: center;
+}
+.plan-roster tr:has([aria-expanded="true"]) {
+  background: color-mix(in srgb, #27847b 9%, Canvas);
+}

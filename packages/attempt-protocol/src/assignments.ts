@@ -46,6 +46,7 @@ export interface AssignmentSectionTarget {
 export type AssignmentTarget = AssignmentLearnerTarget | AssignmentSectionTarget;
 
 export interface AssignmentRecord {
+  scheduleState?: "draft" | "published";
   id: string;
   assessmentId: string;
   assessmentVersionId: string;

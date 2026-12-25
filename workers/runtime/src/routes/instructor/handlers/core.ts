@@ -1,3 +1,4 @@
+import { schedule, supervisorRooms } from "../../../scheduling/store";
 import { persistAssignment, readAssignment } from "../../assignments";
 import { assignmentStaffCapabilities } from "../../../staff/permissions";
 import { readCsvQueryParam } from "../../route-request-utils";
@@ -140,16 +141,19 @@ export async function handleInstructorAssignmentClose(c: InstructorContext): Pro
 }
 
 export async function handleInstructorAssignmentRoster(c: InstructorContext): Promise<Response> {
-  return withAssignment(c, async (scope, assignmentId) =>
-    c.json(
-      await readInstructorAssignmentRoster({
-        db: scope.db,
-        attemptCoordinator: scope.attemptCoordinator,
-        assignmentId,
-      }),
-      200,
-    ),
-  );
+  return withAssignment(c, async (scope, assignmentId) => {
+    const { live } = await schedule(scope.db, assignmentId);
+    const actor = c.get("staffActor");
+    const rooms =
+      live && actor.role === "invigilator" ? supervisorRooms(live, actor.actorId) : null;
+    const roster = await readInstructorAssignmentRoster({
+      db: scope.db,
+      attemptCoordinator: scope.attemptCoordinator,
+      assignmentId,
+      rooms,
+    });
+    return c.json(roster, 200);
+  });
 }
 
 export async function handleInstructorAssignmentResults(c: InstructorContext): Promise<Response> {
@@ -195,9 +199,17 @@ export async function handleInstructorAssignmentLearnerOverrideUpsert(
 }
 
 export async function handleInstructorAssignmentRead(c: InstructorContext): Promise<Response> {
-  return withAssignment(c, async (scope, assignmentId) =>
-    c.json(await readAssignment(scope.db, assignmentId), 200),
-  );
+  return withAssignment(c, async (scope, assignmentId) => {
+    const assignment = await readAssignment(scope.db, assignmentId);
+    if (
+      c.get("staffActor").role === "invigilator" &&
+      (await schedule(scope.db, assignmentId)).live
+    ) {
+      assignment.targets = [];
+      assignment.ltiLinkages = [];
+    }
+    return c.json(assignment, 200);
+  });
 }
 
 export async function handleInstructorAssignmentUpdate(c: InstructorContext): Promise<Response> {

@@ -1,3 +1,4 @@
+import { schedule } from "../scheduling/store";
 import type {
   AccessCodeLaunchActor,
   AssignmentPolicySnapshot,
@@ -125,6 +126,8 @@ export async function createCodeAttempt(input: {
       throw new LaunchRequestError(403, "Assignment is not active");
     }
 
+    if ((await schedule(input.db, record.assignment_id)).live)
+      throw new LaunchRequestError(403, "Scheduled exams require an authenticated learner");
     enforceAssignmentAvailability(assignmentPolicy!);
   }
 
