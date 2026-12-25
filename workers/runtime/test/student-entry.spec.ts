@@ -604,6 +604,20 @@ describe("institutional student entry", () => {
     expect(payload.launch.actor.kind).toBe("student-learner");
     expect(payload.launch.actor.learnerId).toBe(session.learner.id);
 
+    const helpPath = "/api/student/attempts/" + payload.attemptId + "/help";
+    expect(payload.helpAccess).toBeDefined();
+    const contact = await postJson(
+      helpPath,
+      { pending: 0, request: true, access: payload.helpAccess },
+      sebProofHeaders,
+    );
+    expect(await contact.json()).toMatchObject({ help: "Sent" });
+    const invalid = await postJson(
+      helpPath,
+      { pending: 0, access: { ...payload.helpAccess, signature: "invalid" } },
+      sebProofHeaders,
+    );
+    expect(invalid.status).toBe(401);
     const attemptEntry = await HARBOR_DB.prepare(
       "SELECT delivery_policy_snapshot FROM attempt_entries WHERE id = ?",
     )

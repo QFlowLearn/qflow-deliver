@@ -5,6 +5,7 @@ import type {
 } from "@harbor/attempt-protocol";
 
 export interface AttemptStatusState {
+  pausedAt?: string | null;
   attemptStatus: AttemptStatus;
   timing: AttemptTimingState;
   policy: AttemptPolicyState;
@@ -14,6 +15,7 @@ export function resolveAttemptStatus(
   storedState: AttemptStatusState,
   now = new Date().toISOString(),
 ): AttemptStatus {
+  if (storedState.pausedAt) return storedState.attemptStatus;
   if (storedState.attemptStatus === "submitted") {
     return storedState.attemptStatus;
   }

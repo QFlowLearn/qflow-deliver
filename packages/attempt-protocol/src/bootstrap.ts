@@ -155,6 +155,7 @@ export interface BootstrapSessionState {
 }
 
 export interface BootstrapPayload {
+  helpAccess?: { expires: number; signature: string };
   attemptId: string;
   assessmentVersionId: string;
   deliveryPolicy: DeliveryPolicySnapshot;

@@ -1591,3 +1591,23 @@ export function readChecks(id: string, command?: { learnerId: string; reason: st
   type Response = { rows: CheckRow[]; canArrange: boolean };
   return command ? postJson<Response>(url, command) : getJson<Response>(url);
 }
+
+export function supervision<T = import("@harbor/attempt-protocol").Watch>(
+  id: string,
+  body?: unknown,
+) {
+  const path = "/api/instructor/assignments/" + encodeURIComponent(id) + "/supervision";
+  return body ? postJson<T>(path, body) : getJson<T>(path);
+}
+export function contactStaff(
+  attempt: string,
+  request: boolean,
+  pending: number,
+  submitting: boolean,
+  access?: import("@harbor/attempt-protocol").BootstrapPayload["helpAccess"],
+) {
+  return postJson<import("@harbor/attempt-protocol").HelpState>(
+    "/api/student/attempts/" + encodeURIComponent(attempt) + "/help",
+    { request, pending, submitting, access },
+  );
+}

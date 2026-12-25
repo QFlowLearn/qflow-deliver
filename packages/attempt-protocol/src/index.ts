@@ -27,3 +27,4 @@ export * from "./response-checkpoint";
 export * from "./validation";
 export * from "./performance-report";
 export * from "./competency-evidence";
+export * from "./supervision";

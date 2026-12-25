@@ -4,6 +4,7 @@ import type { StoredScopedTimingState, StoredTimingScope } from "./attempt-timin
 export type AttemptDeadlineJobStatus = "pending" | "fired" | "canceled" | "superseded";
 
 export interface AttemptDeadlineJobProjectionState {
+  pausedAt?: string | null;
   attemptId: string;
   assessmentVersionId: string;
   assignmentId: string | null;
@@ -35,7 +36,7 @@ export async function syncAttemptDeadlineJobs(input: {
   state: AttemptDeadlineJobProjectionState;
   now: string;
 }): Promise<void> {
-  if (input.state.attemptStatus === "submitted") {
+  if (input.state.pausedAt || input.state.attemptStatus === "submitted") {
     await closeAttemptDeadlineJobs({
       db: input.db,
       attemptId: input.state.attemptId,

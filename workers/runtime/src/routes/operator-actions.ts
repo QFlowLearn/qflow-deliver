@@ -328,7 +328,11 @@ function mapAccommodationSnapshotEvidence(row: {
 export async function applyOperatorActionToAttempt(input: {
   env: OperatorActionsEnv;
   attemptId: string;
-  action: OperatorAttemptActionRequest;
+  action:
+    | OperatorAttemptActionRequest
+    | (Omit<import("@harbor/attempt-protocol").ClockCommand, "issuedAt" | "commandId"> & {
+        actionId: string;
+      });
 }): Promise<AttemptPolicyReadResponse> {
   const stub = input.env.ATTEMPT_COORDINATOR.get(
     input.env.ATTEMPT_COORDINATOR.idFromName(input.attemptId),

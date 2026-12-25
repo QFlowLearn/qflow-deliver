@@ -21,6 +21,8 @@ export const ATTEMPT_POLICY_PATH_TEMPLATE = "/api/attempts/:attemptId/policy";
 export const INTERNAL_ATTEMPT_POLICY_PATH_TEMPLATE = "/internal/attempts/:attemptId/policy";
 
 export const ATTEMPT_POLICY_COMMAND_TYPES = [
+  "pause-exam",
+  "resume-exam",
   "transfer-workstation",
   "extend-time",
   "reopen-attempt",
@@ -407,7 +409,9 @@ export interface TransferWorkstationPolicyCommand extends AttemptPolicyCommandBa
   clientSessionId: string;
 }
 
+export type ClockCommand = AttemptPolicyCommandBase<"pause-exam" | "resume-exam">;
 export type AttemptPolicyCommand =
+  | ClockCommand
   | TransferWorkstationPolicyCommand
   | ExtendTimePolicyCommand
   | ReopenAttemptPolicyCommand

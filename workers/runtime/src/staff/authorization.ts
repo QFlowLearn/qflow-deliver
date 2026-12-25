@@ -123,6 +123,7 @@ export async function authorizeStaffRoute(
           "/assignments/:assignmentId",
           "/assignments/:assignmentId/capabilities",
           "/assignments/:assignmentId/roster",
+          "/assignments/:assignmentId/supervision",
           "/assignments/:assignmentId/readiness",
         ].includes(route.path)
       )

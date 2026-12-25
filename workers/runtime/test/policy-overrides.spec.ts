@@ -508,6 +508,8 @@ describe("policy-overlay protocol contracts", () => {
     const commands: AttemptPolicyCommand[] = [extendTime, reopenAttempt, operatorMessage];
 
     expect(ATTEMPT_POLICY_COMMAND_TYPES).toEqual([
+      "pause-exam",
+      "resume-exam",
       "transfer-workstation",
       "extend-time",
       "reopen-attempt",

@@ -49,6 +49,16 @@ Each attempt uses a fixed published assessment version. Later authoring changes 
 
 The learner and instructor interfaces support accommodations, timing policies, manual scoring, and reporting. LMS connections use Learning Tools Interoperability (LTI) 1.3 for Deep Linking, grade return, and roster access. OneRoster supports roster provisioning. Deliver records integration processing and audit events separately from learner responses.
 
+### Supervise a live exam
+
+Apply D1 migration `0055_supervision.sql` with the other migrations. Open **Roster → Supervise exam**. The monitor refreshes every ten seconds. It marks the view stale after a failed refresh, loss of connectivity or 25 seconds without fresh data. Refresh before taking action. The student player checks in every five seconds. After 45 seconds without contact the last reported work may be outdated. Contact loss alone says nothing about conduct.
+
+Each student occupies one attendance column. Attention can overlap any column. A submitted attempt needs a server receipt. Mark late arrivals and absences explicitly. Select a student for a redacted timeline or **Transfer workstation** using the code on the replacement device. A student can request help directly from the exam. Acknowledging assigns the incident to you. Resolve it with a short operational note.
+
+Choose a student, sitting or authorized cohort under **Take action**. Review eligible students, exclusions and deadlines. Authorize the preview within five minutes. Pause suspends the deadline and blocks commits. Resume restores elapsed pause time rounded up to the next second. A disconnected device sees changes after reconnecting. Check individual outcomes in **Interventions**.
+
+At close, review pending submissions and open incidents. **Administration record** opens a printable snapshot of all authorized sittings, independent of search filters. It omits scores, answers, notes, message text, reasons and resolution narratives. Printing leaves the exam open. Use the existing assignment close action to close entry.
+
 ### Check a device before an exam
 
 Apply D1 migration `0054_device_readiness.sql` before serving the updated player. Signed-in learners select **Check this device** on an upcoming or open assessment. Use the intended exam browser, check any required media and inputs, then select a shape, review it and submit. The player saves practice separately. Only a saved choice followed by a confirmed submission verifies readiness. An incomplete check leaves the normal launch rules in place.

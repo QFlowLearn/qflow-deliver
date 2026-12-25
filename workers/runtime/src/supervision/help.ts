@@ -1,0 +1,66 @@
+import { allowsHelp } from "./access";
+import type { HelpState } from "@harbor/attempt-protocol";
+import { LaunchRequestError } from "../launch/create-preview-attempt";
+import { requireHarborSessionContext } from "../routes/auth/session";
+import type { AppContext } from "../routes/hono-utils";
+import { readAttemptIdParam } from "../routes/route-params";
+import { readJsonObject } from "../routes/route-request-utils";
+import { schedule, seatFor } from "../scheduling/store";
+import { liveAttempt } from "./watch";
+
+export async function help(c: AppContext) {
+  const db = c.env.HARBOR_DB,
+    attempt = readAttemptIdParam(c);
+  const body = await readJsonObject(c.req.raw);
+  const entry = await db
+    .prepare(
+      "SELECT assignment_id,actor_id FROM attempt_entries WHERE id=? AND actor_kind='student-learner'",
+    )
+    .bind(attempt)
+    .first<{ assignment_id: string | null; actor_id: string }>();
+  if (!entry?.assignment_id) throw new LaunchRequestError(403, "Attempt unavailable");
+  const assignment = entry.assignment_id;
+  if (!(await allowsHelp(c.env.BOOTSTRAP_SIGNING_SECRET, attempt, body.access))) {
+    const auth = await requireHarborSessionContext(c.req.raw, c.env);
+    if (auth.learner.id !== entry.actor_id)
+      throw new LaunchRequestError(403, "This session cannot access that attempt.");
+  }
+  const state = await liveAttempt(c.env, attempt);
+  const now = new Date().toISOString();
+  if (!Number.isSafeInteger(body.pending) || Number(body.pending) < 0)
+    throw new LaunchRequestError(400, "Invalid pending count");
+  await db
+    .prepare(
+      "INSERT OR REPLACE INTO exam_signals(attempt_id,seen_at,pending,submitting) VALUES(?,?,?,?)",
+    )
+    .bind(attempt, now, Number(body.pending), Number(body.submitting === true))
+    .run();
+  const previous = await db
+    .prepare(
+      "SELECT acknowledged,resolved FROM exam_incidents WHERE attempt_id=? AND category='Student help' ORDER BY opened DESC LIMIT 1",
+    )
+    .bind(attempt)
+    .first<{ acknowledged: string | null; resolved: string | null }>();
+  let help: HelpState["help"] = !previous
+    ? null
+    : previous.resolved
+      ? "Resolved"
+      : previous.acknowledged
+        ? "Acknowledged"
+        : "Sent";
+  if (body.request === true && (!previous || previous.resolved) && state.status !== "submitted") {
+    const { live } = await schedule(db, assignment);
+    const room = live ? seatFor(live, entry.actor_id).name : "Assignment";
+    await db
+      .prepare(
+        "INSERT INTO exam_incidents(id,assignment_id,room,learner_id,attempt_id,category,reporter,opened,notes) VALUES(?,?,?,?,?,'Student help',?,?,'')",
+      )
+      .bind(crypto.randomUUID(), assignment, room, entry.actor_id, attempt, entry.actor_id, now)
+      .run();
+    help = "Sent";
+  }
+  return Response.json(
+    { help, paused: state.paused, revision: state.revision } satisfies HelpState,
+    { headers: { "cache-control": "no-store" } },
+  );
+}

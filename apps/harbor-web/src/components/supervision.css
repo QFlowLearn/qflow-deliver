@@ -1,0 +1,59 @@
+dialog.readiness.supervision {
+  width: min(90rem, 96vw);
+  height: 92vh;
+  max-height: 94vh;
+  color: #182f41;
+}
+.supervision .check-actions:first-child {
+  margin-top: 0;
+}
+.supervision label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.88rem;
+}
+.supervision select {
+  max-width: 18rem !important;
+}
+.supervision button[aria-pressed="true"],
+.supervision tr[aria-selected="true"],
+.supervision tfoot {
+  background: #e0f2ef !important;
+  color: #09584c !important;
+}
+.supervision .watch-count {
+  background: #f5f8fa;
+  font-variant-numeric: tabular-nums;
+}
+.supervision .watch-count :is(td, th) {
+  padding: 0.4rem 0.85rem;
+}
+.supervision .watch-list {
+  max-height: 45vh;
+  overflow: auto;
+}
+.supervision .watch-list thead {
+  position: sticky;
+  top: 0;
+  background: #f5f8fa;
+}
+.supervision article {
+  border-top: 1px solid #ccd6de;
+}
+.watch-notes {
+  white-space: pre-line;
+}
+dialog[aria-label="Exam paused"]::backdrop {
+  background: #172835;
+}
+.supervision .check-actions button:focus-visible,
+.supervision .watch-list button:focus-visible {
+  outline: 3px solid #2864bc;
+  outline-offset: 2px;
+}
+.supervision .watch-list th {
+  min-width: 8rem;
+}
+.supervision .watch-list td {
+  min-width: 6rem;
+}

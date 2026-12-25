@@ -66,7 +66,12 @@ test("instructor workspace handles assessment lifecycle, live intervention, and 
   await page.getByTestId("nav-link-assessments").click();
   await expect(page).toHaveURL(/\/assessments$/);
   await page.setViewportSize({ width: 390, height: 844 });
+  // Wait for the previous assignment to load before creating the test draft.
+  await expect(
+    page.locator(".intro-actions").getByRole("button", { name: "Refresh", exact: true }),
+  ).toBeEnabled();
   await page.getByTestId("assessment-new-button").click();
+  await expect(page.getByTestId("assessment-title-input")).toHaveValue("");
   await expect(page.getByTestId("assessment-title-input")).toBeInViewport();
   await page.setViewportSize({ width: 1440, height: 900 });
 

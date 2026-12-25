@@ -12,9 +12,12 @@ type AlarmStorage = Pick<
 
 /** Select the next eligible server submission, preserving grace and minimum-time policy. */
 export function findAttemptDeadlineAlarm(
-  state: Pick<StoredAttemptState, "attemptStatus" | "scopedTiming" | "timing" | "deliveryPolicy">,
+  state: Pick<
+    StoredAttemptState,
+    "pausedAt" | "attemptStatus" | "scopedTiming" | "timing" | "deliveryPolicy"
+  >,
 ): { readonly at: number; readonly scope: StoredTimingScope } | null {
-  if (state.attemptStatus === "submitted") return null;
+  if (state.pausedAt || state.attemptStatus === "submitted") return null;
   let minimumReady = -Infinity;
   for (const scope of state.scopedTiming.scopes) {
     if (

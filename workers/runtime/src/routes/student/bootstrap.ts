@@ -1,3 +1,4 @@
+import { helpAccess } from "../../supervision/access";
 import { parseCandidateResponseCheckpoint } from "@harbor/attempt-protocol";
 import { recordSecureBrowserEvidence } from "../../security/secure-browser-evidence";
 import type {
@@ -165,7 +166,14 @@ export async function bootstrapStudentAttempt(input: {
     });
   }
 
-  return Response.json(payload, { status: 200 });
+  if (
+    attempt.actor_kind === "student-learner" &&
+    !attempt.id.startsWith("practice_") &&
+    (deliveryPolicy.secureBrowserRequired || attempt.launch_mode === "lti")
+  ) {
+    payload.helpAccess = await helpAccess(input.env.BOOTSTRAP_SIGNING_SECRET, attempt.id);
+  }
+  return Response.json(payload, { status: 200, headers: { "cache-control": "no-store" } });
 }
 
 async function readAuthoritativeSession(

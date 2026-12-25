@@ -116,6 +116,7 @@ export class AttemptCommitOutbox {
         attemptId: state.attemptId,
         assessmentVersionId: state.assessmentVersionId,
         assignmentId: state.assignmentId,
+        pausedAt: state.pausedAt,
         scopedTiming: state.scopedTiming,
         attemptStatus: state.attemptStatus,
       },

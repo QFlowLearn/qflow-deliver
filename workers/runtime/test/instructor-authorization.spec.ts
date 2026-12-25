@@ -1,4 +1,11 @@
 import {
+  totals,
+  type Watch,
+  type Preview,
+  type Intervention,
+  type HelpState,
+} from "@harbor/attempt-protocol";
+import {
   buildGeneratedSafeExamBrowserSettings,
   computeSafeExamBrowserConfigKeyHash,
 } from "../src/security/generated-safe-exam-browser-config";
@@ -1213,5 +1220,272 @@ describe("scheduled administrations with authenticated users", () => {
     });
     expect(boot.status, await boot.clone().text()).toBe(200);
     expect((await boot.json<BootstrapPayload>()).attemptId).toMatch(/^practice_/);
+  });
+  function monitor(exam: Awaited<ReturnType<typeof setup>>, cookie = exam.manager.cookie) {
+    const call = (body?: unknown) =>
+      request(exam.path + "/supervision", { cookie, ...(body ? { body, method: "POST" } : {}) });
+    async function read<T>(body?: unknown) {
+      const res = await call(body);
+      if (!res.ok) throw Error(res.status + " " + (await res.text()));
+      return res.json<T>();
+    }
+    const apply = (id: string) => read<Intervention[]>({ kind: "apply", id, authorized: true });
+    return {
+      call,
+      read,
+      apply,
+      status: () => read<Watch>(),
+      preview: (body: object) =>
+        read<Preview>({ kind: "preview", reason: "Power interruption", ...body }),
+    };
+  }
+  async function startStudent(exam: Awaited<ReturnType<typeof setup>>, cookie: string) {
+    const launch = await exam.launch(cookie);
+    expect(launch.status, await launch.clone().text()).toBe(201);
+    const { bootstrapToken } = await launch.json<BootstrapEnvelope>();
+    const boot = await request("/api/bootstrap", {
+      method: "POST",
+      cookie,
+      body: { bootstrapToken, clientSessionId: "monitor-client" },
+    });
+    return boot.json<BootstrapPayload>();
+  }
+  function event(boot: BootstrapPayload, sequenceNumber: number, type: string, payload: unknown) {
+    const attemptId = boot.attemptId;
+    return request("/api/attempts/" + attemptId + "/events", {
+      method: "POST",
+      body: {
+        attemptId,
+        sequenceNumber,
+        clientSessionId: "monitor-client",
+        clientTimestamp: new Date().toISOString(),
+        eventId: "ev" + sequenceNumber,
+        idempotencyKey: "idem" + sequenceNumber,
+        itemRef: boot.session.currentItemRef,
+        type,
+        payload,
+      },
+    });
+  }
+  it("supervision reconciles all 240 seats and only extends the 33 active Room B students", async () => {
+    const lead = await identity(),
+      supervisor = await identity();
+    const exam = await setup([lead.learner.id]);
+    await grant(supervisor.learner.id, "invigilator", exam.assignmentId);
+    const db = env.HARBOR_DB;
+    await db
+      .prepare(`WITH RECURSIVE series(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM series WHERE i<239)
+ INSERT INTO harbor_learners(id,tenant_id,display_name,created_at,updated_at) SELECT 'seat'||i,'tenant_auth','Seat '||i,datetime('now'),datetime('now') FROM series`)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO assignment_learner_targets(id,assignment_id,learner_id,created_at) SELECT 'target'||id,?,id,datetime('now') FROM harbor_learners WHERE id LIKE 'seat%'",
+      )
+      .bind(exam.assignmentId)
+      .run();
+    const ids = [lead.learner.id, ...Array.from({ length: 239 }, (_, i) => "seat" + (i + 1))];
+    const rooms = ["Main hall", "Room B", "Testing center", "Remote"].map((name, i) => ({
+      ...sitting(name, ids[0]!),
+      capacity: 240,
+      learners: ids.slice([0, 180, 215, 230][i], [180, 215, 230, 240][i]),
+      supervisors: i === 1 ? [supervisor.learner.id] : [],
+    }));
+    const published = await exam.read(plan(...rooms));
+    expect(published.published, JSON.stringify(published.issues)).toBe(true);
+    const boot = await startStudent(exam, lead.cookie);
+    await db
+      .prepare(`INSERT INTO attempt_entries(id,assessment_version_id,assignment_id,launch_mode,actor_kind,actor_id,actor_display_name,delivery_policy_snapshot,assignment_policy_snapshot,launch_snapshot_json,manifest_object_key,current_item_id,current_item_href,created_at)
+ SELECT 'attempt_'||l.id,e.assessment_version_id,e.assignment_id,e.launch_mode,e.actor_kind,l.id,l.display_name,e.delivery_policy_snapshot,e.assignment_policy_snapshot,e.launch_snapshot_json,e.manifest_object_key,e.current_item_id,e.current_item_href,e.created_at FROM attempt_entries e JOIN harbor_learners l ON l.id LIKE 'seat%' WHERE e.id=? AND l.id NOT IN ('seat179','seat214','seat239')`)
+      .bind(boot.attemptId)
+      .run();
+    for (const n of [175, 176, 177, 178, 213, 238]) {
+      const res = await event({ ...boot, attemptId: "attempt_seat" + n }, 1, "submit.requested", {
+        requestedAt: new Date().toISOString(),
+      });
+      expect(await res.json()).toMatchObject({ outcome: "accepted" });
+    }
+    const admin = monitor(exam),
+      local = monitor(exam, supervisor.cookie);
+    await admin.read({
+      kind: "open",
+      category: "Connection",
+      learner: "seat2",
+      notes: "Network down",
+    });
+    await local.read({
+      kind: "open",
+      category: "Device",
+      learner: "seat180",
+      notes: "Loaner required",
+    });
+    await local.read({ kind: "attendance", learner: "seat214", mark: "Absent" });
+    await db
+      .prepare(
+        "INSERT INTO readiness_checks(assignment_id,learner_id,configuration,device,reference,checked_at,issue) VALUES(?,'seat239','old','dev','ref',?,'secure')",
+      )
+      .bind(exam.assignmentId, new Date().toISOString())
+      .run();
+    const before = await admin.status();
+    expect(totals(before.rows)).toEqual({
+      active: 231,
+      submitted: 6,
+      waiting: 3,
+      unknown: 0,
+      attention: 3,
+    });
+    expect(
+      rooms.map((room) => totals(before.rows.filter((r) => r.room === room.name)).attention),
+    ).toEqual([1, 1, 0, 1]);
+    const connection = before.incidents.find((i) => i.category === "Connection")!;
+    await admin.read({ kind: "resolve", id: connection.id, resolution: "Reconnected" });
+    const help = await request("/api/student/attempts/" + boot.attemptId + "/help", {
+      cookie: lead.cookie,
+      method: "POST",
+      body: { pending: 1, request: true },
+    });
+    expect(help.status).toBe(200);
+    const later = await admin.status();
+    expect(totals(later.rows).attention).toBe(3);
+    expect(later.rows.find((r) => r.id === "seat2")?.flags).toEqual([]);
+    expect(later.rows.find((r) => r.id === lead.learner.id)?.flags).toContain("Open incident");
+    expect(later.rows.find((r) => r.id === "seat214")?.mark).toBe("Absent");
+    expect(
+      later.incidents
+        .filter((i) => !i.resolved)
+        .map((i) => i.category)
+        .sort(),
+    ).toEqual(["Device", "Student help"]);
+    const restricted = await local.status();
+    expect(restricted.rows).toHaveLength(35);
+    expect(JSON.stringify(restricted)).not.toContain(lead.learner.id);
+    for (const room of ["", "Main hall"])
+      expect(
+        (
+          await local.call({
+            kind: "preview",
+            action: "Extend",
+            minutes: 5,
+            reason: "Outage",
+            room,
+          })
+        ).status,
+      ).toBe(403);
+    const extra = await local.preview({ learner: "seat181", action: "Extend", minutes: 2 });
+    await local.apply(extra.id);
+    const preview = await local.preview({ room: "Room B", action: "Extend", minutes: 5 });
+    expect(preview.targets.filter((t) => !t.excluded)).toHaveLength(33);
+    expect(
+      preview.targets
+        .filter((t) => t.excluded)
+        .map((t) => t.id)
+        .sort(),
+    ).toEqual(["seat213", "seat214"]);
+    expect((await local.call({ kind: "apply", id: preview.id })).status).toBe(403);
+    expect((await admin.call({ kind: "apply", id: preview.id, authorized: true })).status).toBe(
+      403,
+    );
+    const applied = await local.apply(preview.id);
+    expect(applied.filter((a) => a.outcome === "Applied")).toHaveLength(33);
+    const after = await admin.status();
+    for (const row of after.rows) {
+      const old = before.rows.find((r) => r.id === row.id)!;
+      if (row.room === "Room B" && row.attendance === "Active") {
+        expect(Date.parse(row.live!.deadline!) - Date.parse(old.live!.deadline!)).toBe(
+          row.id === "seat181" ? 420000 : 300000,
+        );
+      } else expect(row.live?.deadline).toEqual(old.live?.deadline);
+    }
+    expect(
+      after.history.every(
+        (h) => h.actor === supervisor.learner.id && h.reason === "Power interruption",
+      ),
+    ).toBe(true);
+  }, 60000);
+  it("supervision enforces pauses at commit, separates pending work and redacts evidence", async () => {
+    const student = await identity(),
+      other = await identity();
+    const exam = await setup([student.learner.id]);
+    const admin = monitor(exam);
+    const boot = await startStudent(exam, student.cookie);
+    const path = "/api/student/attempts/" + boot.attemptId + "/help";
+    const body = { pending: 2, submitting: true, request: true };
+    expect((await request(path, { method: "POST", cookie: other.cookie, body })).status).toBe(403);
+    const signal = async () =>
+      (await request(path, { method: "POST", cookie: student.cookie, body })).json<HelpState>();
+    expect((await signal()).help).toBe("Sent");
+    const first = await admin.status();
+    expect(first.rows[0]).toMatchObject({ pending: 2, submitting: true, attendance: "Active" });
+    const id = first.incidents[0]!.id;
+    await admin.read({ kind: "acknowledge", id });
+    expect((await signal()).help).toBe("Acknowledged");
+    const pause = await admin.preview({ action: "Pause" });
+    expect(await admin.apply(pause.id)).toMatchObject([{ outcome: "Applied" }]);
+    expect((await signal()).paused).toBeTruthy();
+    const save = () =>
+      event(boot, 1, "response.changed", {
+        responseKey: "RESPONSE",
+        responseState: {
+          itemState: { responseVariables: [{ identifier: "RESPONSE", value: "private-response" }] },
+        },
+      });
+    expect((await save()).status).toBe(423);
+    const resume = await admin.preview({ action: "Resume" });
+    expect(await admin.apply(resume.id)).toMatchObject([{ outcome: "Applied" }]);
+    expect((await save()).status).toBe(200);
+    await admin.read({ kind: "resolve", id, resolution: "Fixed" });
+    const status = await admin.status();
+    expect(status.incidents).toHaveLength(1);
+    expect(status.rows[0]?.live?.saved).toBeTruthy();
+    const audit = await admin.read({ kind: "timeline", learner: student.learner.id });
+    expect(JSON.stringify([audit, status])).not.toContain("private-response");
+    expect(JSON.stringify(audit)).toContain("override");
+  });
+
+  it("supervision records each disposition when a candidate has finished by authorization", async () => {
+    const a = await identity(),
+      b = await identity();
+    const exam = await setup([a.learner.id, b.learner.id]);
+    const admin = monitor(exam);
+    const first = await startStudent(exam, a.cookie);
+    const second = await startStudent(exam, b.cookie);
+    await admin.read({ kind: "attendance", learner: b.learner.id, mark: "Late" });
+    const preview = await admin.preview({ action: "Extend", minutes: 5 });
+    expect(preview.targets.filter((t) => !t.excluded)).toHaveLength(2);
+    const receipt = await event(first, 1, "submit.requested", {
+      requestedAt: new Date().toISOString(),
+    });
+    expect(await receipt.json()).toMatchObject({ outcome: "accepted", attemptStatus: "submitted" });
+    const result = await admin.apply(preview.id);
+    expect(result.find((r) => r.attempt_id === first.attemptId)).toMatchObject({
+      outcome: "Excluded: Submitted",
+    });
+    expect(result.find((r) => r.attempt_id === second.attemptId)).toMatchObject({
+      outcome: "Applied",
+    });
+    const data = await admin.status();
+    expect(data.history).toHaveLength(2);
+    expect(data.rows.find((r) => r.id === b.learner.id)?.mark).toBe("Late");
+    expect(data.rows.find((r) => r.id === a.learner.id)?.live?.receipt).toBeTruthy();
+    expect((await admin.call({ kind: "apply", id: preview.id, authorized: true })).status).toBe(
+      403,
+    );
+    const transfer = await admin.preview({
+      action: "Transfer",
+      learner: b.learner.id,
+      code: "loaner-client",
+    });
+    expect(await admin.apply(transfer.id)).toMatchObject([
+      { outcome: "Applied", attempt_id: second.attemptId },
+    ]);
+    const ns = env.ATTEMPT_COORDINATOR;
+    const session = (client: string) =>
+      ns.get(ns.idFromName(second.attemptId)).fetch("https://harbor-attempt.local/session", {
+        headers: {
+          "x-harbor-attempt-id": second.attemptId,
+          "x-harbor-client-session-id": client,
+        },
+      });
+    expect((await session("monitor-client")).status).toBe(409);
+    expect((await session("loaner-client")).status).toBe(200);
   });
 });

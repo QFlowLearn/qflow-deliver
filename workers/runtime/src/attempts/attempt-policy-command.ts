@@ -28,6 +28,7 @@ export async function readAttemptPolicyCommand(request: Request): Promise<Attemp
     effectiveAt: readRequiredString(body.effectiveAt, "effectiveAt is required"),
   };
 
+  if (type === "pause-exam" || type === "resume-exam") return { ...baseCommand, type };
   if (type === "transfer-workstation") {
     if (
       Object.keys(body).some(

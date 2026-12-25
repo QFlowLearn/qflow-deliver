@@ -171,6 +171,19 @@ export class AttemptDurableObject {
         "attempt id header is required",
       );
 
+      if (request.method === "GET" && url.pathname === "/supervision") {
+        const state =
+          (await this.state.storage.get<StoredAttemptState>(STATE_KEY)) ??
+          (await this.ensureAttemptState(attemptId));
+        return Response.json({
+          status: resolveAttemptStatus(state),
+          deadline: state.timing.softCloseAt ?? null,
+          paused: state.pausedAt ?? null,
+          saved: state.lastSave ?? state.responseCheckpoint?.serverTimestamp ?? null,
+          receipt: state.submissionReceipt?.receiptId ?? null,
+          revision: state.policy.overlayRevision,
+        } satisfies import("@harbor/attempt-protocol").LiveAttempt);
+      }
       if (request.method === "POST" && url.pathname === "/commit") {
         const event = await readAttemptEvent(request);
         if (event.attemptId !== attemptId) {
@@ -181,6 +194,11 @@ export class AttemptDurableObject {
         }
 
         const storedState = await this.ensureAttemptState(attemptId);
+        if (storedState.pausedAt)
+          throw new AttemptDurableObjectRequestError(
+            423,
+            "Exam paused. Keep this tab open until staff resume the exam.",
+          );
         try {
           await requireAllowedDeliveryContext({
             request: createDeliveryContextRequest(request),
@@ -587,6 +605,7 @@ export class AttemptDurableObject {
       serverTimestamp,
     };
 
+    if (event.type === "response.changed") nextState.lastSave = serverTimestamp;
     const persistedState =
       nextState.attemptStatus === "submitted"
         ? {
@@ -753,7 +772,35 @@ export class AttemptDurableObject {
       const transferred = await transferWorkstation(this.state.storage, storedState, command);
       return buildPolicyReadResponse(transferred);
     }
-    const nextState = applyAttemptPolicyCommand(storedState, command);
+    const clock = command.type === "pause-exam" || command.type === "resume-exam";
+    if (storedState.pausedAt && command.type !== "resume-exam")
+      throw new AttemptDurableObjectRequestError(409, "Resume before changing policy");
+    if (
+      clock &&
+      ((command.type === "resume-exam" && !storedState.pausedAt) ||
+        resolveAttemptStatus(storedState) !== "active")
+    )
+      throw new AttemptDurableObjectRequestError(409, "Clock change unavailable");
+    const now = new Date().toISOString();
+    const seconds = storedState.pausedAt
+      ? Math.ceil((Date.parse(now) - Date.parse(storedState.pausedAt)) / 1000)
+      : 0;
+    const nextState = applyAttemptPolicyCommand(
+      storedState,
+      command.type === "resume-exam"
+        ? { ...command, type: "extend-time", additionalTimeSeconds: seconds }
+        : command,
+    );
+    if (command.type === "pause-exam") nextState.pausedAt = now;
+    if (command.type === "resume-exam") {
+      nextState.pausedAt = null;
+      for (const scope of nextState.scopedTiming.scopes) {
+        if (!scope.activeSince) continue;
+        scope.activeSince = new Date(Date.parse(scope.activeSince) + seconds * 1000).toISOString();
+        if (scope.scopeType !== "assessment-test" && scope.deadlineAt)
+          scope.deadlineAt = new Date(Date.parse(scope.deadlineAt) + seconds * 1000).toISOString();
+      }
+    }
     const updatedAt = new Date().toISOString();
 
     await this.env.HARBOR_DB.batch([
@@ -788,7 +835,11 @@ export class AttemptDurableObject {
     ]);
 
     await this.commitOutbox.commitState(nextState);
-    if (command.type === "extend-time" || command.type === "reopen-attempt") {
+    if (
+      command.type === "extend-time" ||
+      command.type === "reopen-attempt" ||
+      command.type === "resume-exam"
+    ) {
       await insertTimingEvidenceEvent({
         db: this.env.HARBOR_DB,
         storedState: nextState,

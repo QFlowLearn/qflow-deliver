@@ -1,3 +1,4 @@
+import { ExamHelp } from "./ExamHelp";
 import { groupText } from "@/lib/group-language";
 import { GroupMaterial } from "./session/GroupMaterial";
 import { reportUiError } from "@/lib/ui-errors";
@@ -206,6 +207,13 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
               )}
 
               <div class="assessment-topbar__actions">
+                {!practice &&
+                  bootstrappedSession.value.payload.launch.actor.kind === "student-learner" && (
+                    <ExamHelp
+                      key={bootstrappedSession.value.payload.attemptId}
+                      attempt={bootstrappedSession.value.payload.attemptId}
+                    />
+                  )}
                 <button
                   class="text-action session-utility-action"
                   type="button"
