@@ -68,11 +68,45 @@ export function createDeliverySessionRecoveryActions(ctx: DeliverySessionContext
     const attemptId = state.bootstrappedSession.value.payload.attemptId;
     const pending = await attemptJournal.list(attemptId);
     state.pendingReplayCount.value = pending.length;
+    const receipts = await attemptReplayReceiptStore.list(attemptId);
+    const session = state.bootstrappedSession.value.payload.session;
+    const saves = receipts.filter(
+      (r) =>
+        r.eventType === "response.changed" &&
+        (!session.transferredAt || (r.serverTimestamp ?? "") >= session.transferredAt),
+    );
+    const accepted = saves.filter((r) => r.outcome === "accepted" || r.outcome === "duplicate");
+    const latest = accepted.sort((a, b) => b.sequenceNumber - a.sequenceNumber)[0];
+    state.recoverySummary.value = {
+      confirmed: [
+        ...Object.keys(session.responseCheckpoint?.items ?? {}),
+        ...accepted.flatMap((r) => (r.itemId ? [r.itemId] : [])),
+      ],
+      pending: [
+        ...new Set(
+          pending
+            .filter(({ event }) => event.type === "response.changed")
+            .map(({ event }) => event.itemRef.itemId),
+        ),
+      ],
+      review: [
+        ...new Set(
+          saves.flatMap((r) => (r.outcome === "late_preserved" && r.itemId ? [r.itemId] : [])),
+        ),
+      ],
+      receipt: latest?.receiptId ?? session.lastSaveReceiptId ?? "",
+    };
     state.submissionState.value = recoverSubmissionState(
       pending,
-      await attemptReplayReceiptStore.list(attemptId),
+      receipts,
       state.policyState.value.reopen.reopenedAt,
     );
+    if (
+      clientState.attemptStatus === "submitted" &&
+      session.submissionReceiptId &&
+      state.submissionState.value.status === "none"
+    )
+      state.submissionState.value = { status: "confirmed", receiptId: session.submissionReceiptId };
     await writeAttemptRecoveryMetadata();
     await purgeSubmittedItemSnapshots();
   }

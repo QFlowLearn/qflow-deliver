@@ -6,7 +6,7 @@ import type {
   AttemptPolicyState,
   AuthoritativeAttemptSessionState,
 } from "@harbor/attempt-protocol";
-import { createEmptyAttemptPolicyState } from "@harbor/attempt-protocol";
+import { projectCandidateItemState, createEmptyAttemptPolicyState } from "@harbor/attempt-protocol";
 
 import {
   createAttemptClient,
@@ -64,6 +64,7 @@ export function createDeliverySessionBootstrapActions(ctx: DeliverySessionContex
     state.deliveryContextState.value = session.payload.deliveryContext ?? null;
     state.runtimeManifest.value = null;
     state.currentItemPayload.value = null;
+    state.offlineWindow.items.value = {};
     state.authoritativeCurrentItemRef.value = session.payload.session.currentItemRef;
     const pending = await attemptJournal.list(session.payload.attemptId);
     const receipts = await attemptReplayReceiptStore.list(session.payload.attemptId);
@@ -82,7 +83,9 @@ export function createDeliverySessionBootstrapActions(ctx: DeliverySessionContex
       state.responseSaveStatus.value = "Saved locally; server confirmation pending";
     const recovery = recoverResponseStates({
       checkpoint: session.payload.session.responseCheckpoint,
-      localStates: await state.recoveryCache.readCachedItemStates(session.payload.attemptId),
+      localStates: session.payload.session.transferredAt
+        ? {}
+        : await state.recoveryCache.readCachedItemStates(session.payload.attemptId),
       pending,
       clientSessionId:
         state.currentClientSessionId.value || state.recoveryCache.readOrCreateClientSessionId(),
@@ -137,6 +140,37 @@ export function createDeliverySessionBootstrapActions(ctx: DeliverySessionContex
       receiptStore: attemptReplayReceiptStore,
       transport: createFetchAttemptTransport(),
       receiptRetentionMs: ATTEMPT_RECOVERY_RETENTION_MS,
+      onAccepted(event, receipt) {
+        // A resumed session can carry a checkpoint from another device. Keep that
+        // baseline current for subsequent reloads without admitting unconfirmed drafts.
+        const current = state.bootstrappedSession.value;
+        if (!current || current.payload.attemptId !== event.attemptId) return;
+        const cached = current.payload.session;
+        if (!cached.transferredAt && !cached.responseCheckpoint) return;
+        if (receipt.attemptStatus === "submitted") {
+          delete cached.responseCheckpoint;
+          return;
+        }
+        if (
+          !("responseState" in event.payload) ||
+          receipt.acceptedSequenceNumber <= (cached.responseCheckpoint?.acceptedSequenceNumber ?? 0)
+        )
+          return;
+        const value = event.payload.responseState;
+        const candidate = projectCandidateItemState(
+          value && typeof value === "object" && "itemState" in value ? value.itemState : null,
+        );
+        if (candidate)
+          cached.responseCheckpoint = {
+            acceptedSequenceNumber: receipt.acceptedSequenceNumber,
+            serverTimestamp: receipt.serverTimestamp,
+            items: { ...cached.responseCheckpoint?.items, [event.itemRef.itemId]: candidate },
+          };
+      },
+      onStorageFailure() {
+        state.storageFailure.value = true;
+        state.responseSaveStatus.value = "Local save failed";
+      },
       onEventsJournaled(events) {
         if (events.some((event) => isSubmissionEvent(event.type)))
           state.submissionState.value = { status: "pending" };
@@ -186,6 +220,7 @@ export function createDeliverySessionBootstrapActions(ctx: DeliverySessionContex
     state.itemLifecycleState.value = restoredCurrentItemState;
     state.rendererRestoreState.value = restoredCurrentItemState;
     state.currentItemPayload.value = shellContent.currentItem;
+    state.offlineWindow.prepare(manifest, shellContent.currentItem);
   }
 
   async function refreshAssessmentHistory(

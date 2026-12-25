@@ -33,6 +33,8 @@ import { initializeTestSequence, type StoredTestSequence } from "./test-session-
 export const STATE_KEY = "attempt-state";
 
 export interface StoredAttemptState {
+  lastSaveReceiptId?: string;
+  transferredAt?: string;
   lastSave?: string;
   pausedAt?: string | null;
   responseCheckpoint?: CandidateResponseCheckpoint;

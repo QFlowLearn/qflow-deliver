@@ -1605,9 +1605,10 @@ export function contactStaff(
   pending: number,
   submitting: boolean,
   access?: import("@harbor/attempt-protocol").BootstrapPayload["helpAccess"],
+  transferredAt?: string,
 ) {
   return postJson<import("@harbor/attempt-protocol").HelpState>(
     "/api/student/attempts/" + encodeURIComponent(attempt) + "/help",
-    { request, pending, submitting, access },
+    { request, pending, submitting, access, transferredAt },
   );
 }

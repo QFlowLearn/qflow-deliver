@@ -42,13 +42,15 @@ function proposal(body: Record<string, unknown>, data: Watch): Proposal {
   const minutes = action === "Extend" ? Number(body.minutes) : 0;
   if (action === "Extend" && (!Number.isInteger(minutes) || minutes < 1 || minutes > 180))
     invalid("Enter 1 to 180 whole minutes.");
+  if (action === "Transfer" && body.identityVerified !== "verified")
+    invalid("Verify the student’s identity first.");
   if (action === "Transfer" && !learner) invalid("Select one learner for transfer.");
   return {
     room,
     learner,
     action,
     minutes,
-    reason: field(body.reason, true),
+    reason: (action === "Transfer" ? "Identity verified · " : "") + field(body.reason, true),
     message: action === "Announce" ? field(body.message, true) : "",
     code: action === "Transfer" ? field(body.code, true) : "",
   };

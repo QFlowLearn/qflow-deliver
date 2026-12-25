@@ -146,6 +146,9 @@ export interface BootstrapTimingState {
 }
 
 export interface BootstrapSessionState {
+  transferredAt?: string;
+  lastSaveReceiptId?: string;
+  submissionReceiptId?: string;
   responseCheckpoint?: CandidateResponseCheckpoint;
   currentItemRef: CurrentItemRef;
   sequence: BootstrapSequenceState | null;

@@ -60,7 +60,10 @@ export interface AttemptClient {
   queueAndSend<TType extends AttemptEventType>(
     input: QueueAttemptEventInput<TType>,
   ): Promise<AttemptEventCommitResponse>;
-  queueAndSendBatch(input: QueueAttemptEventBatchInput[]): Promise<AttemptEventCommitResponse[]>;
+  queueAndSendBatch(
+    input: QueueAttemptEventBatchInput[],
+    mode?: "defer-navigation",
+  ): Promise<AttemptEventCommitResponse[]>;
   replayPending(): Promise<AttemptEventCommitResponse[]>;
   /**
    * Interrupt only the unconfirmed transport; durable events/receipts remain available for replay.
@@ -99,6 +102,11 @@ export function createAttemptClient(input: {
   createId?: () => string;
   now?: () => string;
   receiptRetentionMs?: number;
+  onAccepted?(
+    event: AttemptEventEnvelope,
+    receipt: Extract<AttemptEventCommitResponse, { outcome: "accepted" }>,
+  ): void;
+  onStorageFailure?(): void;
   onEventsJournaled?(events: readonly AttemptEventEnvelope[]): void;
 }): AttemptClient {
   const createId = input.createId ?? defaultIdFactory;
@@ -134,7 +142,10 @@ export function createAttemptClient(input: {
     const controller = new AbortController();
     pendingSend = controller;
     try {
-      return await input.transport.commit(event, { signal: controller.signal });
+      const response = await input.transport.commit(event, { signal: controller.signal });
+      if (response.outcome === "accepted") input.onAccepted?.(event, response);
+      else if (response.outcome === "duplicate") input.onAccepted?.(event, response.storedReceipt);
+      return response;
     } catch (cause: unknown) {
       if (controller.signal.aborted) throw new AttemptClientSendInterruptedError();
       if (
@@ -191,6 +202,7 @@ export function createAttemptClient(input: {
           sequenceNumber = await readQueueSequenceNumber();
         } catch (cause: unknown) {
           state = stateBeforeQueue;
+          input.onStorageFailure?.();
           throw cause;
         }
         const event = buildAttemptEvent({
@@ -210,6 +222,7 @@ export function createAttemptClient(input: {
           entries = await input.journal.append(event);
         } catch (cause: unknown) {
           state = stateBeforeQueue;
+          input.onStorageFailure?.();
           throw cause;
         }
         input.onEventsJournaled?.([event]);
@@ -242,7 +255,7 @@ export function createAttemptClient(input: {
       });
     },
 
-    queueAndSendBatch(eventInputs) {
+    queueAndSendBatch(eventInputs, mode) {
       return runSerially(async () => {
         const stateBeforeQueue = state;
         for (const eventInput of eventInputs) state = applyOptimisticEvent(state, eventInput);
@@ -251,6 +264,7 @@ export function createAttemptClient(input: {
           sequenceNumber = await readQueueSequenceNumber();
         } catch (cause: unknown) {
           state = stateBeforeQueue;
+          input.onStorageFailure?.();
           throw cause;
         }
         const events = eventInputs.map((eventInput, index) =>
@@ -272,10 +286,16 @@ export function createAttemptClient(input: {
           queuedEntries = await input.journal.appendMany(events);
         } catch (cause: unknown) {
           state = stateBeforeQueue;
+          input.onStorageFailure?.();
           throw cause;
         }
 
         input.onEventsJournaled?.(events);
+        const last = eventInputs.at(-1);
+        if (mode === "defer-navigation" && last?.type === "navigation.requested") {
+          state = { ...state, currentItemRef: last.payload.targetItemRef };
+          return [];
+        }
 
         const responses: AttemptEventCommitResponse[] = [];
         for (const event of events) {
@@ -548,6 +568,7 @@ async function writeReceiptRecord(input: {
     idempotencyKey: input.event.idempotencyKey,
     sequenceNumber: input.event.sequenceNumber,
     eventType: input.event.type,
+    itemId: input.event.itemRef.itemId,
     outcome: input.response.outcome,
     receiptId: readReceiptId(input.response),
     serverTimestamp: readServerTimestamp(input.response),

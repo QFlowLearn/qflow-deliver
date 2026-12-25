@@ -36,6 +36,18 @@ export async function publishLtiOutcomeForAttemptResult(input: {
   resultFinalizationId: string;
   scoredAt?: string;
 }): Promise<void> {
+  // A replay of the same finalized submission must not post another grade.
+  // Explicit rescoring uses the original finalization with a new scoredAt.
+  if (
+    !input.scoredAt &&
+    (await input.db
+      .prepare(
+        "SELECT 1 FROM lti_outcome_deliveries WHERE result_finalization_id=? AND status='complete'",
+      )
+      .bind(input.resultFinalizationId)
+      .first())
+  )
+    return;
   const intent = await ensurePendingLtiOutcomeDeliveryForAttemptResult(input);
   if (!intent) {
     return;

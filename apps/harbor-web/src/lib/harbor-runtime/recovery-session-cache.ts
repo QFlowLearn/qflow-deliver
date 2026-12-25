@@ -36,6 +36,7 @@ export interface RuntimeRecoveryCache {
 }
 
 export function createRuntimeRecoveryCache(input: {
+  onUnavailable?: () => void;
   itemStateStore: AttemptItemStateStore;
   currentClientSessionId: RefLike<string>;
   bootstrappedSession: RefLike<BootstrappedSession | null>;
@@ -75,13 +76,17 @@ export function createRuntimeRecoveryCache(input: {
   }
 
   function writeCachedBootstrappedSession(session: BootstrappedSession): void {
-    window.sessionStorage.setItem(
-      BOOTSTRAPPED_SESSION_KEY,
-      JSON.stringify({
-        launchKey: readLaunchKey(),
-        session,
-      }),
-    );
+    try {
+      window.sessionStorage.setItem(
+        BOOTSTRAPPED_SESSION_KEY,
+        JSON.stringify({
+          launchKey: readLaunchKey(),
+          session,
+        }),
+      );
+    } catch {
+      input.onUnavailable?.();
+    }
   }
 
   function readCachedBootstrappedSession(): BootstrappedSession | null {
@@ -124,11 +129,21 @@ export function createRuntimeRecoveryCache(input: {
       closedAt,
     };
 
-    window.localStorage.setItem(buildRecoverySessionStorageKey(), JSON.stringify(cached));
+    try {
+      window.localStorage.setItem(buildRecoverySessionStorageKey(), JSON.stringify(cached));
+    } catch {
+      input.onUnavailable?.();
+    }
   }
 
   function readRecoverySession(): BootstrappedSession | null {
-    const rawValue = window.localStorage.getItem(buildRecoverySessionStorageKey());
+    let rawValue;
+    try {
+      rawValue = window.localStorage.getItem(buildRecoverySessionStorageKey());
+    } catch {
+      input.onUnavailable?.();
+      return null;
+    }
     if (!rawValue) {
       return null;
     }

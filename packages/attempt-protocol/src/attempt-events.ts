@@ -225,6 +225,9 @@ export interface AttemptTimingDecision {
 }
 
 export interface AuthoritativeAttemptSessionState {
+  transferredAt?: string;
+  lastSaveReceiptId?: string;
+  submissionReceiptId?: string;
   responseCheckpoint?: CandidateResponseCheckpoint;
   currentItemRef: CurrentItemRef;
   sequence: BootstrapSequenceState;

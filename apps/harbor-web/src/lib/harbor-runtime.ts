@@ -6,17 +6,24 @@ import { onBeforeUnmount, onMounted } from "./preact-reactivity";
 function createHarborRuntimeController() {
   const wiring = createHarborRuntimeWiring();
 
+  function warnBeforeLeaving(event: BeforeUnloadEvent) {
+    if (wiring.deliverySession.unresolvedWork.value) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  }
   onMounted(async () => {
+    window.addEventListener("beforeunload", warnBeforeLeaving);
     window.addEventListener("online", wiring.deliveryLifecycle.handleBrowserOnline);
     document.addEventListener("visibilitychange", wiring.deliveryLifecycle.handleVisibilityChange);
     window.addEventListener("pagehide", wiring.deliveryLifecycle.handlePageHide);
     document.addEventListener("freeze", wiring.deliveryLifecycle.handlePageFreeze);
     wiring.deliveryLifecycle.startTimingClock();
     wiring.deliverySession.loading.value = true;
-    wiring.deliverySession.currentClientSessionId.value =
-      wiring.deliveryLifecycle.recoveryCache.readOrCreateClientSessionId();
-
     try {
+      wiring.deliverySession.currentClientSessionId.value =
+        wiring.deliveryLifecycle.recoveryCache.readOrCreateClientSessionId();
+
       const location = new URL(window.location.href);
       const session = isDeliverySessionLocation(location)
         ? (wiring.deliveryLifecycle.recoveryCache.readCachedBootstrappedSession() ??
@@ -41,13 +48,17 @@ function createHarborRuntimeController() {
       }
     } catch (error) {
       wiring.deliveryLifecycle.maybeProjectDeliveryContextError(error);
-      wiring.deliverySession.errorMessage.value = formatError(error);
+      wiring.deliverySession.errorMessage.value =
+        error instanceof DOMException
+          ? "Browser storage unavailable. Keep this tab open and contact exam staff."
+          : formatError(error);
     } finally {
       wiring.deliverySession.loading.value = false;
     }
   });
 
   onBeforeUnmount(() => {
+    window.removeEventListener("beforeunload", warnBeforeLeaving);
     window.removeEventListener("online", wiring.deliveryLifecycle.handleBrowserOnline);
     document.removeEventListener(
       "visibilitychange",

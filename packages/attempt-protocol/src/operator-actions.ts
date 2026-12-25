@@ -51,6 +51,7 @@ export interface PostMessageOperatorAttemptAction extends OperatorAttemptActionB
 
 /** Transfer to the replacement workstation explicitly authorized by exam supervision. */
 export interface TransferWorkstationOperatorAttemptAction extends OperatorAttemptActionBase<"transfer-workstation"> {
+  identityVerified?: boolean;
   clientSessionId: string;
 }
 

@@ -32,13 +32,23 @@ export function administrationRecord(data: Watch, title: string) {
         <caption>Attendance and submission reconciliation</caption>
         <thead>
           <tr>
-            {["Student", "Sitting", "Attendance", "Start (UTC)", "Submission", "Receipt"].map(
-              (h) => (
-                <th key={h} scope="col">
-                  {h}
-                </th>
-              ),
-            )}
+            {[
+              "Student",
+              "Sitting",
+              "Attendance",
+              "Start (UTC)",
+              "Submission",
+              "Receipt",
+              "Reference",
+              "Last save (UTC)",
+              "Save receipt",
+              "Last reported pending",
+              "Review",
+            ].map((h) => (
+              <th key={h} scope="col">
+                {h}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -54,6 +64,11 @@ export function administrationRecord(data: Watch, title: string) {
               <td>{r.started ?? "—"}</td>
               <td>{r.submitting ? "Pending" : r.attendance}</td>
               <td>{r.live?.receipt ?? "—"}</td>
+              <td>{r.attempt?.slice(-8) ?? "—"}</td>
+              <td>{r.live?.saved ?? "—"}</td>
+              <td>{r.live?.lastSaveReceiptId ?? "—"}</td>
+              <td>{r.pending ?? "Unknown"}</td>
+              <td>{r.flags.join(" · ")}</td>
             </tr>
           ))}
         </tbody>

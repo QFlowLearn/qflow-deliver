@@ -554,11 +554,21 @@ describe("staff authorization boundary", () => {
     const transferAction = {
       actionId: crypto.randomUUID(),
       type: "transfer-workstation",
+      identityVerified: true,
       clientSessionId: "replacement-secret-code",
       reason: "Verified replacement workstation",
       effectiveAt: new Date().toISOString(),
       actor: { role: "system", actorId: "forged" },
     };
+    expect(
+      (
+        await request(`/api/instructor/attempts/${attempt.attemptId}/actions`, {
+          method: "POST",
+          cookie: invigilator.cookie,
+          body: { ...transferAction, identityVerified: false },
+        })
+      ).status,
+    ).toBe(400);
     const transfer = await request(`/api/instructor/attempts/${attempt.attemptId}/actions`, {
       method: "POST",
       cookie: invigilator.cookie,
@@ -1431,11 +1441,15 @@ describe("scheduled administrations with authenticated users", () => {
     expect((await save()).status).toBe(423);
     const resume = await admin.preview({ action: "Resume" });
     expect(await admin.apply(resume.id)).toMatchObject([{ outcome: "Applied" }]);
-    expect((await save()).status).toBe(200);
+    const accepted = await save();
+    expect(accepted.status).toBe(200);
+    const saved = await accepted.json<{ receiptId: string }>();
     await admin.read({ kind: "resolve", id, resolution: "Fixed" });
     const status = await admin.status();
     expect(status.incidents).toHaveLength(1);
     expect(status.rows[0]?.live?.saved).toBeTruthy();
+    expect(status.rows[0]?.live?.lastSaveReceiptId).toBe(saved.receiptId);
+    expect(status.rows[0]?.flags).toContain("Updates pending");
     const audit = await admin.read({ kind: "timeline", learner: student.learner.id });
     expect(JSON.stringify([audit, status])).not.toContain("private-response");
     expect(JSON.stringify(audit)).toContain("override");
@@ -1454,7 +1468,15 @@ describe("scheduled administrations with authenticated users", () => {
     const receipt = await event(first, 1, "submit.requested", {
       requestedAt: new Date().toISOString(),
     });
-    expect(await receipt.json()).toMatchObject({ outcome: "accepted", attemptStatus: "submitted" });
+    const final = await receipt.json<{ receiptId: string }>();
+    expect(final).toMatchObject({ outcome: "accepted", attemptStatus: "submitted" });
+    const delayed = await event(first, 2, "response.changed", {
+      responseKey: "RESPONSE",
+      responseState: {
+        itemState: { responseVariables: [{ identifier: "RESPONSE", value: "private-late" }] },
+      },
+    });
+    expect(await delayed.json()).toMatchObject({ outcome: "late_preserved" });
     const result = await admin.apply(preview.id);
     expect(result.find((r) => r.attempt_id === first.attemptId)).toMatchObject({
       outcome: "Excluded: Submitted",
@@ -1465,12 +1487,42 @@ describe("scheduled administrations with authenticated users", () => {
     const data = await admin.status();
     expect(data.history).toHaveLength(2);
     expect(data.rows.find((r) => r.id === b.learner.id)?.mark).toBe("Late");
-    expect(data.rows.find((r) => r.id === a.learner.id)?.live?.receipt).toBeTruthy();
+    expect(data.rows.find((r) => r.id === a.learner.id)?.live?.receipt).toBe(final.receiptId);
+    expect(data.rows.find((r) => r.id === a.learner.id)?.flags).toContain("Late work for review");
+    expect(JSON.stringify(data)).not.toContain("private-late");
+    await admin.read({
+      kind: "open",
+      category: "Submission",
+      learner: a.learner.id,
+      notes: "Review delayed updates",
+    });
+    const incident = (await admin.status()).incidents.find((i) => i.attempt_id === first.attemptId);
+    expect(incident).toBeDefined();
+    await admin.read({
+      kind: "resolve",
+      id: incident!.id,
+      resolution: "Confirmed the original receipt",
+    });
+    const reviewed = (await admin.status()).rows.find((r) => r.id === a.learner.id);
+    expect(reviewed?.flags).not.toContain("Late work for review");
+    expect(reviewed?.live?.receipt).toBe(final.receiptId);
     expect((await admin.call({ kind: "apply", id: preview.id, authorized: true })).status).toBe(
       403,
     );
+    expect(
+      (
+        await admin.call({
+          kind: "preview",
+          action: "Transfer",
+          learner: b.learner.id,
+          code: "loaner-client",
+          reason: "Broken display",
+        })
+      ).status,
+    ).toBe(400);
     const transfer = await admin.preview({
       action: "Transfer",
+      identityVerified: "verified",
       learner: b.learner.id,
       code: "loaner-client",
     });

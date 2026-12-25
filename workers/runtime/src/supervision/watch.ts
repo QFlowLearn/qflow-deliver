@@ -35,6 +35,13 @@ export async function watch(
     .prepare("SELECT * FROM exam_signals WHERE attempt_id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify([...latest.values()].map((a) => a.attempt_id)))
     .all<{ attempt_id: string; seen_at: string; pending: number; submitting: number }>();
+  const late = await db
+    .prepare(
+      "SELECT attempt_id,MAX(server_timestamp) AS received FROM attempt_evidence_events WHERE attempt_id IN (SELECT value FROM json_each(?)) AND outcome='late_preserved' GROUP BY attempt_id",
+    )
+    .bind(JSON.stringify([...latest.values()].map((a) => a.attempt_id)))
+    .all<{ attempt_id: string; received: string }>();
+  const review = new Map(late.results.map((r) => [r.attempt_id, r.received]));
   const devices = new Map(signals.results.map((s) => [s.attempt_id, s]));
   const marks = await db
     .prepare("SELECT learner_id,mark FROM exam_attendance WHERE assignment_id=?")
@@ -64,7 +71,11 @@ export async function watch(
           const state = attempt ? await liveAttempt(c.env, attempt).catch(() => null) : null;
           const confirmed = state?.status === "submitted" && state.receipt;
           const active = state?.status === "active" || state?.status === "reopened";
-          const signal = attempt ? devices.get(attempt) : null;
+          const observation = attempt ? devices.get(attempt) : null;
+          const signal =
+            state?.transferredAt && observation && observation.seen_at <= state.transferredAt
+              ? null
+              : observation;
           const stale = signal && Date.now() - Date.parse(signal.seen_at) > 45000;
           const flags: string[] = [];
           if (
@@ -76,7 +87,21 @@ export async function watch(
           if (!attempt && p.status === "Needs attention") flags.push("Device: " + p.issue);
           if (!attempt && p.help && p.status !== "Ready" && p.status !== "Alternative")
             flags.push("Device help");
+          const received = attempt && review.get(attempt);
+          if (
+            received &&
+            !incidents.some(
+              (i) =>
+                i.attempt_id === attempt &&
+                i.category === "Submission" &&
+                i.resolved &&
+                i.resolved >= received,
+            )
+          )
+            flags.push("Late work for review");
           if (!confirmed && attempt) {
+            if (signal?.pending) flags.push("Updates pending");
+            if (state?.transferredAt && !signal) flags.push("Awaiting replacement");
             if (!active) flags.push("Unconfirmed status");
             if (signal?.submitting) flags.push("Submission pending");
             if (stale) flags.push("Contact overdue");

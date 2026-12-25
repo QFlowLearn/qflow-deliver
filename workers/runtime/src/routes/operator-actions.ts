@@ -469,7 +469,17 @@ function readBatchOperatorAttemptActionRequest(
 async function readOperatorAttemptActionRequest(
   request: Request,
 ): Promise<OperatorAttemptActionRequest> {
-  return readOperatorAttemptActionRequestFromObject(await readJsonObject(request));
+  const body = await readJsonObject(request);
+  if (
+    body.type === "transfer-workstation" &&
+    new URL(request.url).pathname.startsWith("/api/instructor/")
+  ) {
+    if (body.identityVerified !== true)
+      throw new LaunchRequestError(400, "Verify the student’s identity first.");
+    delete body.identityVerified;
+    body.reason = "Identity verified · " + readRequiredString(body.reason, "reason is required");
+  }
+  return readOperatorAttemptActionRequestFromObject(body);
 }
 
 function readOperatorAttemptActionRequestFromObject(

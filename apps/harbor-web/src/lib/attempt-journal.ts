@@ -24,6 +24,7 @@ export interface AttemptItemStateStore {
 }
 
 export interface AttemptReplayReceiptRecord {
+  itemId?: string;
   receiptKey: string;
   attemptId: string;
   eventId: string;

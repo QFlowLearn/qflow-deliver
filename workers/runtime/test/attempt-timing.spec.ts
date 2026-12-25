@@ -1290,6 +1290,7 @@ describe("phase 2 timing bootstrap and receipt projection", () => {
     expect(submittedBootstrap.status).toBe(200);
     const submittedPayload = await submittedBootstrap.json<BootstrapPayload>();
     expect(submittedPayload.session.attemptStatus).toBe("submitted");
+    expect(submittedPayload.session.submissionReceiptId).toBe(submitReceipt.receiptId);
 
     const lateWrite = await commitAttemptEvent(attemptId, {
       attemptId,

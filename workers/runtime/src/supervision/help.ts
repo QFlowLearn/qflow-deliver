@@ -26,6 +26,8 @@ export async function help(c: AppContext) {
       throw new LaunchRequestError(403, "This session cannot access that attempt.");
   }
   const state = await liveAttempt(c.env, attempt);
+  if (state.transferredAt && body.transferredAt !== state.transferredAt)
+    throw new LaunchRequestError(409, "Workstation changed");
   const now = new Date().toISOString();
   if (!Number.isSafeInteger(body.pending) || Number(body.pending) < 0)
     throw new LaunchRequestError(400, "Invalid pending count");

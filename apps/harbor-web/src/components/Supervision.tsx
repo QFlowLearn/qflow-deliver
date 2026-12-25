@@ -366,7 +366,21 @@ export function Supervision({ id, title }: { id: string; title: string }) {
                             {r.mark}
                           </td>
                           <td>{remaining(r, now)}</td>
-                          <td>{time(r.live?.saved)}</td>
+                          <td>
+                            {time(r.live?.saved)}
+                            {r.attempt && (
+                              <details>
+                                <summary>Receipts</summary>Help reference · {r.attempt.slice(-8)}
+                                <br />
+                                Last save · {r.live?.lastSaveReceiptId ?? "Unconfirmed"}
+                                <br />
+                                Submission · {r.live?.receipt ?? "Unconfirmed"}
+                                {r.live?.transferredAt && (
+                                  <p>Transferred {time(r.live.transferredAt)}</p>
+                                )}
+                              </details>
+                            )}
+                          </td>
                           <td>{time(r.seen)}</td>
                           <td>
                             {r.pending === null

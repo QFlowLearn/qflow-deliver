@@ -25,7 +25,11 @@ export async function transferWorkstation(
       throw new AttemptDurableObjectRequestError(409, "Transfer command was changed or superseded");
     return state;
   }
-  const next = { ...state, currentClientSessionId: command.clientSessionId };
+  const next = {
+    ...state,
+    transferredAt: new Date().toISOString(),
+    currentClientSessionId: command.clientSessionId,
+  };
   await storage.put({ [STATE_KEY]: next, [key]: command });
   return next;
 }

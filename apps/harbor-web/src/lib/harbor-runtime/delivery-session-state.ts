@@ -1,3 +1,4 @@
+import { createOfflineWindow } from "../offline-window";
 import type {
   AttemptPolicyState,
   AuthoritativeAttemptSessionState,
@@ -38,6 +39,14 @@ export function createDeliverySessionState(input: { getLocationHref(this: void):
   const responseSaveStatus = ref("No response changes yet");
   const lastConfirmedSaveAt = ref<string | null>(null);
   const replayStatus = ref("Responses are saved automatically as you move through the assessment.");
+  const offlineWindow = createOfflineWindow();
+  const storageFailure = ref(false);
+  const recoverySummary = ref({
+    confirmed: [] as string[],
+    pending: [] as string[],
+    review: [] as string[],
+    receipt: "",
+  });
   const pendingReplayCount = ref(0);
   const highestCommittedSequence = ref(0);
   const nextSequenceNumber = ref(1);
@@ -73,6 +82,9 @@ export function createDeliverySessionState(input: { getLocationHref(this: void):
   const autoSubmittedDeadlineKeys = new Set<string>();
 
   const recoveryCache = createRuntimeRecoveryCache({
+    onUnavailable: () => {
+      storageFailure.value = true;
+    },
     itemStateStore: attemptItemStateStore,
     currentClientSessionId,
     bootstrappedSession,
@@ -372,7 +384,19 @@ export function createDeliverySessionState(input: { getLocationHref(this: void):
     responseSaveStatus,
     lastConfirmedSaveAt,
     replayStatus,
+    unresolvedWork: computed(
+      () =>
+        submissionState.value.status !== "confirmed" &&
+        (storageFailure.value ||
+          pendingReplayCount.value > 0 ||
+          ["Changes on this workstation", "Saving to server", "Local save failed"].includes(
+            responseSaveStatus.value,
+          )),
+    ),
     pendingReplayCount,
+    offlineWindow,
+    storageFailure,
+    recoverySummary,
     highestCommittedSequence,
     nextSequenceNumber,
     currentClientSessionId,

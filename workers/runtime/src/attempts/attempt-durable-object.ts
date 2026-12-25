@@ -179,6 +179,8 @@ export class AttemptDurableObject {
           status: resolveAttemptStatus(state),
           deadline: state.timing.softCloseAt ?? null,
           paused: state.pausedAt ?? null,
+          transferredAt: state.transferredAt,
+          lastSaveReceiptId: state.lastSaveReceiptId,
           saved: state.lastSave ?? state.responseCheckpoint?.serverTimestamp ?? null,
           receipt: state.submissionReceipt?.receiptId ?? null,
           revision: state.policy.overlayRevision,
@@ -366,6 +368,26 @@ export class AttemptDurableObject {
     const attemptStatus = resolveAttemptStatus(storedState);
     const serverTimestamp = acceptedAt ?? new Date().toISOString();
 
+    if (
+      storedState.currentClientSessionId &&
+      storedState.currentClientSessionId !== event.clientSessionId &&
+      event.clientSessionId !== SERVER_DEADLINE_AUTO_SUBMIT_CLIENT_SESSION_ID
+    ) {
+      return {
+        outcome: "stale_session",
+        attemptId,
+        highestCommittedSequence: storedState.highestCommittedSequence,
+        expectedNextSequence: storedState.highestCommittedSequence + 1,
+        attemptStatus,
+        currentItemRef: storedState.currentItemRef,
+        timing,
+        policy: storedState.policy,
+        deliveryPreferences: resolveAttemptDeliveryPreferences(storedState),
+        requestedSequenceNumber: event.sequenceNumber,
+        currentClientSessionId: null,
+        requestedClientSessionId: event.clientSessionId,
+      };
+    }
     if (attemptStatus === "submitted") {
       const storedReceiptForSubmittedAttempt =
         await this.state.storage.get<CommitAttemptEventReceipt>(receiptKey(event.idempotencyKey));
@@ -422,27 +444,6 @@ export class AttemptDurableObject {
         attemptStatus,
         serverTimestamp,
       });
-    }
-
-    if (
-      storedState.currentClientSessionId &&
-      storedState.currentClientSessionId !== event.clientSessionId &&
-      event.clientSessionId !== SERVER_DEADLINE_AUTO_SUBMIT_CLIENT_SESSION_ID
-    ) {
-      return {
-        outcome: "stale_session",
-        attemptId,
-        highestCommittedSequence: storedState.highestCommittedSequence,
-        expectedNextSequence: storedState.highestCommittedSequence + 1,
-        attemptStatus,
-        currentItemRef: storedState.currentItemRef,
-        timing,
-        policy: storedState.policy,
-        deliveryPreferences: resolveAttemptDeliveryPreferences(storedState),
-        requestedSequenceNumber: event.sequenceNumber,
-        currentClientSessionId: null,
-        requestedClientSessionId: event.clientSessionId,
-      };
     }
 
     const storedReceipt = await this.state.storage.get<CommitAttemptEventReceipt>(
@@ -605,7 +606,10 @@ export class AttemptDurableObject {
       serverTimestamp,
     };
 
-    if (event.type === "response.changed") nextState.lastSave = serverTimestamp;
+    if (event.type === "response.changed" || event.type === "item.submit-requested") {
+      nextState.lastSave = serverTimestamp;
+      nextState.lastSaveReceiptId = receipt.receiptId;
+    }
     const persistedState =
       nextState.attemptStatus === "submitted"
         ? {
@@ -702,6 +706,12 @@ export class AttemptDurableObject {
     }
 
     return {
+      transferredAt: claimedState.transferredAt,
+      lastSaveReceiptId: claimedState.lastSaveReceiptId,
+      submissionReceiptId:
+        claimedState.attemptStatus === "submitted"
+          ? claimedState.submissionReceipt?.receiptId
+          : undefined,
       ...(claimedState.responseCheckpoint
         ? { responseCheckpoint: claimedState.responseCheckpoint }
         : {}),

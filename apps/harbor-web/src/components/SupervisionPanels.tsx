@@ -115,7 +115,7 @@ export function ActionPanel({
 }) {
   return !preview ? (
     <form
-      key={scopeName}
+      key={learner || scopeName}
       onSubmit={(e) => {
         e.preventDefault();
         return void command("preview", Object.fromEntries(new FormData(e.currentTarget)));
@@ -138,9 +138,16 @@ export function ActionPanel({
           </label>
         )}
         {action === "Transfer" && (
-          <label>
-            Replacement workstation code <input name="code" required />
-          </label>
+          <>
+            <label>
+              Replacement workstation code <input name="code" required />
+            </label>
+            <label>
+              <input type="checkbox" name="identityVerified" value="verified" required /> I verified
+              this student’s identity under institutional procedure. Only confirmed work transfers.
+              The previous device loses access.
+            </label>
+          </>
         )}
         {action === "Announce" && (
           <label>

@@ -77,6 +77,7 @@ export default function HarborInstructorRosterPage(props: {
 
   const state = useSetup(() => {
     const replacementWorkstationCode = ref("");
+    const identityVerified = ref(false);
     const transferReason = ref("");
     const incidentReason = ref("");
     const incidentMinutes = ref("5");
@@ -170,6 +171,9 @@ export default function HarborInstructorRosterPage(props: {
       () => selectedAttemptId.value,
       () => {
         incidentReason.value = "";
+        identityVerified.value = false;
+        replacementWorkstationCode.value = "";
+        transferReason.value = "";
       },
     );
 
@@ -365,6 +369,7 @@ export default function HarborInstructorRosterPage(props: {
 
     return {
       replacementWorkstationCode,
+      identityVerified,
       transferReason,
       incidentReason,
       incidentMinutes,
@@ -392,6 +397,7 @@ export default function HarborInstructorRosterPage(props: {
     if (
       !state.selectedAttemptId.value ||
       !state.replacementWorkstationCode.value.trim() ||
+      !state.identityVerified.value ||
       !state.transferReason.value.trim()
     )
       return;
@@ -401,6 +407,7 @@ export default function HarborInstructorRosterPage(props: {
         action: {
           actionId: buildActionId("transfer"),
           type: "transfer-workstation",
+          identityVerified: state.identityVerified.value,
           effectiveAt: new Date().toISOString(),
           clientSessionId: state.replacementWorkstationCode.value.trim(),
           reason: state.transferReason.value.trim(),
@@ -408,6 +415,7 @@ export default function HarborInstructorRosterPage(props: {
       });
       state.replacementWorkstationCode.value = "";
       state.transferReason.value = "";
+      state.identityVerified.value = false;
     } catch (error: unknown) {
       instructorRosterError.value = formatError(error);
     }
@@ -780,7 +788,17 @@ export default function HarborInstructorRosterPage(props: {
                   <div class="transfer-actions">
                     <p class="detail-copy">
                       The learner must open this assessment on the new device to get a code.
-                      Transferring ends access on the previous device.
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={state.identityVerified.value}
+                          onChange={(e) => {
+                            state.identityVerified.value = e.currentTarget.checked;
+                          }}
+                        />{" "}
+                        I verified this student’s identity under institutional procedure.
+                      </label>
+                      Transferring ends access on the previous device. Only confirmed work follows.
                     </p>
                     <button
                       class="secondary-action"
@@ -788,6 +806,7 @@ export default function HarborInstructorRosterPage(props: {
                       disabled={
                         instructorWorkspaceBusy.value ||
                         !state.replacementWorkstationCode.value.trim() ||
+                        !state.identityVerified.value ||
                         !state.transferReason.value.trim()
                       }
                     >

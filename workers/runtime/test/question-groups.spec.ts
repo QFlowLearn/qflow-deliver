@@ -190,6 +190,24 @@ it("enforces disclosure on the item, asset and write paths, survives relaunch an
   expect(resumed.session.currentItemRef.itemId).toBe("B");
   expect((await content(attemptId)).items.A).toMatchObject({ stage: { locked: true } });
   expect((await send(3, "response.changed", change)).status).toBe(409);
+  const transfer = await post("/internal/attempts/" + attemptId + "/actions", {
+    actionId: crypto.randomUUID(),
+    type: "transfer-workstation",
+    clientSessionId: "loaner",
+    actor: { role: "operator", actorId: "staff" },
+    reason: "Verified device failure",
+    effectiveAt: new Date().toISOString(),
+  });
+  expect(transfer.status, await transfer.clone().text()).toBe(200);
+  const replacement = await bootstrap(accessCode, "reader_one", "loaner");
+  expect(replacement.assessmentVersionId).toEqual(first.assessmentVersionId);
+  expect(replacement.session.currentItemRef.itemId).toBe("B");
+  expect(replacement.session.transferredAt).toBeTruthy();
+  expect(replacement.session.lastSaveReceiptId).toBeTruthy();
+  expect(replacement.session.timing?.softCloseAt).toEqual(first.session.timing?.softCloseAt);
+  const restored = await content(attemptId);
+  expect(restored.itemOrder).toEqual(initial.itemOrder);
+  expect(restored.items.A).toMatchObject({ stage: { locked: true } });
   attemptId = (await bootstrap(accessCode, "deadline", "client")).attemptId;
   const requestedAt = new Date().toISOString();
   expect((await send(1, "submit.requested", { requestedAt })).status).toBe(409);

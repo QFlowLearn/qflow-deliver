@@ -146,6 +146,9 @@ export async function bootstrapStudentAttempt(input: {
       actor: buildLaunchActor(attempt),
     },
     session: {
+      transferredAt: session.transferredAt,
+      lastSaveReceiptId: session.lastSaveReceiptId,
+      submissionReceiptId: session.submissionReceiptId,
       ...(session.responseCheckpoint ? { responseCheckpoint: session.responseCheckpoint } : {}),
       currentItemRef: session.currentItemRef,
       sequence: session.sequence,
@@ -245,6 +248,9 @@ function parseAuthoritativeSession(value: unknown): AuthoritativeAttemptSessionS
   if (record.responseCheckpoint !== undefined && !checkpoint)
     throw new LaunchRequestError(502, "Invalid response checkpoint");
   return {
+    transferredAt: readOptionalPayloadString(record, "transferredAt"),
+    lastSaveReceiptId: readOptionalPayloadString(record, "lastSaveReceiptId"),
+    submissionReceiptId: readOptionalPayloadString(record, "submissionReceiptId"),
     ...(checkpoint ? { responseCheckpoint: checkpoint } : {}),
     currentItemRef: parseCurrentItemRef(record.currentItemRef),
     sequence: parseSequence(record.sequence),

@@ -78,7 +78,13 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
       recordResponseReceipt(response, revision);
     } catch (error: unknown) {
       actions.maybeProjectDeliveryContextError(error);
-      state.responseSaveStatus.value = "Saved locally; server confirmation pending";
+      if (
+        state.responseSaveStatus.value === "Local save failed" ||
+        (error instanceof DOMException && error.name !== "AbortError")
+      ) {
+        state.storageFailure.value = true;
+        state.responseSaveStatus.value = "Local save failed";
+      } else state.responseSaveStatus.value = "Saved locally; server confirmation pending";
     } finally {
       await actions.syncRecoveryState();
     }
@@ -258,6 +264,16 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
       state.errorMessage.value = groupText.locked;
       return;
     }
+    if (
+      !navigator.onLine &&
+      (commitStage ||
+        !state.offlineWindow.items.value[targetItem.id] ||
+        state.runtimeManifest.value.itemOrder.indexOf(targetItem.id) !==
+          state.runtimeManifest.value.itemOrder.indexOf(activeItemId) + 1)
+    ) {
+      state.errorMessage.value = "Reconnect to open this question. Keep this tab open.";
+      return;
+    }
     if (commitStage && !window.confirm(groupText.confirm)) return;
     if (activeItemId === targetItem.id) {
       return;
@@ -304,19 +320,33 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
           state.errorMessage.value = groupText.required;
           return;
         }
-        const saveResponse = await state.attemptClient.value!.queueAndSend({
-          type: "response.changed",
+        const save = {
+          type: "response.changed" as const,
           payload: {
             clientEditRevision: responseRevision,
             ...navigationSaveIntent(),
             responseKey: activeItemId,
-            responseState: {
-              capturedAt: new Date().toISOString(),
-              itemState,
-            },
+            responseState: { capturedAt: new Date().toISOString(), itemState },
           },
-        });
-
+        };
+        const navigation = {
+          type: "navigation.requested" as const,
+          payload: {
+            ...(commitStage ? { commitStage: true as const } : {}),
+            targetItemRef: { itemId: targetItem.id, itemHref: targetItem.itemHref },
+          },
+        };
+        if (!navigator.onLine) {
+          await state.attemptClient.value!.queueAndSendBatch(
+            [save, navigation],
+            "defer-navigation",
+          );
+          await actions.syncRecoveryState();
+          await syncDisplayedCurrentItem(targetItem.id);
+          state.responseSaveStatus.value = "Saved locally; server confirmation pending";
+          return;
+        }
+        const saveResponse = await state.attemptClient.value!.queueAndSend(save);
         await handleCommitResponse(saveResponse);
         recordResponseReceipt(saveResponse, responseRevision);
         if (
@@ -326,17 +356,7 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
         )
           return;
 
-        const response = await state.attemptClient.value!.queueAndSend({
-          type: "navigation.requested",
-          payload: {
-            ...(commitStage ? { commitStage: true } : {}),
-            targetItemRef: {
-              itemId: targetItem.id,
-              itemHref: targetItem.itemHref,
-            },
-          },
-        });
-
+        const response = await state.attemptClient.value!.queueAndSend(navigation);
         await handleCommitResponse(response);
         await actions.syncRecoveryState();
       },
@@ -713,13 +733,15 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
     if (sameItem && !(current.adaptive && options.refreshAdaptiveTurn)) return;
 
     if (!sameItem) state.itemReady.value = false;
-    const item = await loadRuntimeItem(
-      {
-        attemptId: state.bootstrappedSession.value.payload.attemptId,
-        itemId,
-      },
-      options,
-    );
+    const item =
+      (!navigator.onLine && state.offlineWindow.items.value[itemId]) ||
+      (await loadRuntimeItem(
+        {
+          attemptId: state.bootstrappedSession.value.payload.attemptId,
+          itemId,
+        },
+        options,
+      ));
     options.signal?.throwIfAborted();
     if (sameItem && current.xml === item.item.xml) {
       state.currentItemPayload.value = item;
@@ -730,6 +752,7 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
     state.itemLifecycleState.value = restoredItemState;
     state.rendererRestoreState.value = restoredItemState;
     state.currentItemPayload.value = item;
+    if (navigator.onLine) state.offlineWindow.prepare(state.runtimeManifest.value, item);
     if (!sameItem && !options.signal) recordCurrentItemPresented("navigation").catch(reportUiError);
   }
 

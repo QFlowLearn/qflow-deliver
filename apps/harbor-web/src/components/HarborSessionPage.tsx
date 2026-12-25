@@ -1,3 +1,4 @@
+import { RecoveryPanel } from "./RecoveryPanel";
 import { ExamHelp } from "./ExamHelp";
 import { groupText } from "@/lib/group-language";
 import { GroupMaterial } from "./session/GroupMaterial";
@@ -157,7 +158,10 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
             </button>
           </section>
         ) : (
-          <Completion navigateTo={props.navigateTo} />
+          <>
+            {runtime.recoverySummary.value.review.length > 0 && <RecoveryPanel />}
+            <Completion navigateTo={props.navigateTo} />
+          </>
         )
       ) : (
         <>
@@ -218,7 +222,13 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                   class="text-action session-utility-action"
                   type="button"
                   data-testid="session-home-button"
-                  onClick={() => props.navigateTo("home")}
+                  onClick={() => {
+                    if (
+                      !runtime.unresolvedWork.value ||
+                      window.confirm("Work may remain on this device. Leave before confirmation?")
+                    )
+                      props.navigateTo("home");
+                  }}
                 >
                   Home
                 </button>
@@ -253,6 +263,7 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
 
           <main class="assessment-workspace">
             <section class="assessment-item-panel">
+              {!practice && <RecoveryPanel />}
               <section class="item-context">
                 <h1 data-testid="current-item-position">{currentItemPositionLabel.value}</h1>
                 <div class="item-meta-row">

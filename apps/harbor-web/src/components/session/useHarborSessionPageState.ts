@@ -361,7 +361,7 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
         return {
           tone: "warning" as const,
           title: "Connection interrupted",
-          body: "Work is saved on this workstation. Stay on this question and ask an invigilator. Loading another question or reopening the assessment needs a connection. The exam timer continues.",
+          body: "Keep this tab open. The exam timer continues. Retry when connected or ask an invigilator for help.",
         };
       }
 

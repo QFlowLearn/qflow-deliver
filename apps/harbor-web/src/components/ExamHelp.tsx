@@ -19,6 +19,7 @@ export function ExamHelp({ attempt }: { attempt: string }) {
           runtime.pendingReplayCount.value,
           runtime.submissionState.value.status === "pending",
           runtime.bootstrappedSession.value?.payload.helpAccess,
+          runtime.bootstrappedSession.value?.payload.session.transferredAt,
         );
         setSignal(next);
         if (request) setFailed(false);

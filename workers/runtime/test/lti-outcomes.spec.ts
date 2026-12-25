@@ -327,7 +327,7 @@ describe("lti outcome delivery", () => {
       error_message: "Grade passback is not supported for adaptive assessments.",
     });
   });
-  it("submits finalized scores through lti-tool AGS and records delivery", async () => {
+  it("returns a finalized grade only once when the same submission replays", async () => {
     const seeded = await seedLtiResult();
     const serviceCalls: Array<{ url: string; body: unknown }> = [];
     network.use(
@@ -352,6 +352,12 @@ describe("lti outcome delivery", () => {
         throw new Error(`Unhandled LTI platform request: ${input.method} ${input.url}`);
       }),
     );
+
+    await publishLtiOutcomeForAttemptResult({
+      db: getTestEnv().HARBOR_DB,
+      env: getTestEnv(),
+      ...seeded,
+    });
 
     await publishLtiOutcomeForAttemptResult({
       db: getTestEnv().HARBOR_DB,

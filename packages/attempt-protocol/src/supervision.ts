@@ -2,6 +2,8 @@ export interface LiveAttempt {
   status: string;
   deadline: string | null;
   paused: string | null;
+  transferredAt?: string;
+  lastSaveReceiptId?: string;
   saved: string | null;
   receipt: string | null;
   revision: number;

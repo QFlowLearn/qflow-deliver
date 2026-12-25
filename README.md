@@ -6,6 +6,22 @@ Assessment traffic often arrives in bursts. A cohort starts together, saves answ
 
 Use [QFlow Author](https://github.com/QFlowLearn/qflow-author), or import Question and Test Interoperability (QTI) packages from another authoring system. The independent [QTI library](https://github.com/QFlowLearn/qti3) renders items and processes responses.
 
+## Recovering an interrupted exam
+
+Start or reopen the exam online. Open **Save and recovery** for question numbers, the latest server receipt, the deadline and a help reference. A checkpoint records the state of a question, including a cleared answer. It does not imply a correct or complete answer.
+
+| Situation                   | What to do                                                                                                                                                                                                                                                           |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Brief disconnect            | Keep the tab open. Responses are journaled in this browser. Use Next only for questions listed as available offline. Reconnect here and wait for server confirmation. Use Retry if the network recovers without a browser connection event.                          |
+| Extended outage             | Contact the invigilator with the help reference. The exam clock continues. Finish remains pending until acknowledged. The server applies the deadline and any configured grace period. Late evidence goes to staff for review and does not change a submitted score. |
+| Closed tab or browser       | Reconnect and reopen the session in the same browser profile with site data intact. The browser replays pending events. After a crash allow the previous tab’s activity marker to expire. Do not clear site data.                                                    |
+| Storage unavailable or full | Keep the current tab open and contact staff. A failed journal write cannot be confirmed. If only the restart cache failed, online saves can still be confirmed. A restart may lose local work.                                                                       |
+| Device lost                 | Have staff verify identity under institutional procedure. Open the same exam on a compliant replacement and give staff the replacement code privately. Only server-confirmed work can be restored. Review answers before continuing.                                 |
+
+For free navigation, the tab can hold up to five consecutive upcoming self-contained choice, text-entry or extended-text questions in memory. It stops at unsupported content. Offline movement is forward only. Assets, external resources, adaptive turns, individual submissions, timed items or sections, grouped or staged material, linear navigation and secure-browser sessions need a connection to advance. Already displayed content may remain visible. Reloading, downloading a whole exam for offline use and starting offline are unsupported.
+
+In **Supervise exam**, inspect **Receipts** and the last contact before authorizing a transfer. Pending counts are last reported updates, including navigation. A disconnected device can have additional unknown work. Record the reason and verify the student’s identity. Transfer revokes the original device’s write access and retains the form, timing, adjustments and accommodations. Any time extension requires a separate decision. Compare the replacement receipt and the administration record. For late work, open a Submission incident for the learner, review evidence under institutional procedures, and record the disposition. Resolving the incident acknowledges review without changing grades.
+
 ## Why edge workers fit assessment delivery
 
 [Cloudflare Workers](https://developers.cloudflare.com/workers/reference/how-workers-works/) distribute HTTP request handling across Cloudflare’s network. Cloudflare manages the compute capacity as traffic changes.
