@@ -112,8 +112,8 @@ test("faculty review survives a cancelled preview, an applied correction and reo
   request,
 }, info) => {
   await submittedExam(page, request, info.parallelIndex);
-  const open = page.getByRole("button", { name: "Review exam" });
-  const review = page.getByRole("dialog", { name: "Exam review" });
+  const open = page.getByRole("link", { name: "Review exam" });
+  const review = page.getByRole("region", { name: "Exam review" });
   const finish = review.getByRole("button", { name: "Finish review" });
   await open.press("Enter");
   await expect(review.getByText("12 open")).toBeVisible();
@@ -166,14 +166,15 @@ test("faculty review survives a cancelled preview, an applied correction and reo
   await expect(review.getByText("0 of 12 questions")).toBeVisible();
   await finish.press("Enter");
   await expect(review.getByText("Review completed")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(open).toBeFocused();
+  await page.goBack();
+  await expect(review).toBeHidden();
+  await expect(page.getByRole("link", { name: "Overview" })).toBeFocused();
   await open.press("Enter");
   await expect(review.getByText(/Completed ·/)).toBeVisible();
   await expect(review.getByText(/Two readings supported/)).toBeVisible();
   await expect(review.getByText(/Ambiguous wording/)).toBeVisible();
-  await review.getByRole("button", { name: "Performance report" }).click();
-  const dialog = page.getByRole("dialog", { name: "Assessment performance report" });
+  await page.getByRole("link", { name: "Performance report" }).click();
+  const dialog = page.getByRole("region", { name: "Assessment performance report" });
   const proof = dialog.getByRole("article");
   await dialog.getByLabel("Faculty summary").fill("Review completed by the block team.");
   await dialog.getByLabel("Item 01 rationale").fill("Clarify wording before the next sitting.");

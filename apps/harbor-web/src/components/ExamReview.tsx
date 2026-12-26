@@ -1,6 +1,4 @@
-import { FollowUp } from "./FollowUp";
-import { PerformanceReportButton } from "./PerformanceReport";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import {
   NEXT_USE_ACTIONS,
   type ExamReview,
@@ -10,7 +8,7 @@ import {
   type ExamReviewReason,
   type ExamItemStatistics,
 } from "@harbor/attempt-protocol";
-import { useHarborRuntime } from "@/lib/harbor-runtime";
+
 import { requestExamReview } from "@/lib/runtime-session";
 import { ScoreCorrections, describeCorrection } from "./ScoreCorrections";
 
@@ -39,55 +37,21 @@ function attribution(event: ExamReviewEvent) {
   );
 }
 
-export function ExamReviewButton({ assignmentId }: { assignmentId: string }) {
-  const runtime = useHarborRuntime();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [opened, setOpened] = useState(false);
-  return (
-    <>
-      {runtime.instructorAssignmentCapabilities.value?.canScoreResults && (
-        <button
-          class="primary-action"
-          type="button"
-          ref={trigger}
-          onClick={() => {
-            setOpened(true);
-            dialog.current?.showModal();
-          }}
-        >
-          Review exam
-        </button>
-      )}
-      <dialog
-        class="exam-review"
-        ref={dialog}
-        aria-label="Exam review"
-        onClose={() => {
-          setOpened(false);
-          trigger.current?.focus();
-        }}
-      >
-        <header>
-          <h2>{runtime.selectedInstructorAssignmentTitle.value}</h2>
-          <button class="secondary-action" type="button" onClick={() => dialog.current?.close()}>
-            Close review
-          </button>
-        </header>
-        {opened && <ReviewWorkspace assignmentId={assignmentId} />}
-      </dialog>
-    </>
-  );
-}
-
-function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
+type Filters = { reason: string; state: string; selected: string };
+export function ReviewWorkspace({
+  assignmentId,
+  filters,
+  updateFilters,
+}: {
+  assignmentId: string;
+  filters: Filters;
+  updateFilters: (patch: Partial<Filters>) => void;
+}) {
   const [review, setReview] = useState<ExamReview | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
-  const [reason, setReason] = useState("");
-  const [state, setState] = useState("");
-  const [selected, setSelected] = useState("");
+  const { reason, state, selected } = filters;
   useEffect(() => {
     requestExamReview(assignmentId).then(setReview, (e) => setError(String(e)));
   }, [assignmentId]);
@@ -135,11 +99,12 @@ function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
             {review.attemptCount} scored {review.attemptCount === 1 ? "attempt" : "attempts"}
           </b>{" "}
           including retakes · {review.revisionCount} item score revisions
-          <small>Version {review.versionId}</small>
+          <details>
+            <summary>Version ID</summary>
+            {review.versionId}
+          </details>
         </div>
         <div>
-          <FollowUp assignmentId={assignmentId} />{" "}
-          <PerformanceReportButton assignmentId={assignmentId} />
           <strong>{open} open</strong>
           {review.completed ? (
             <span>Completed · {attribution(review.completed)}</span>
@@ -252,7 +217,10 @@ function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
           <div class="exam-filters">
             <label>
               State
-              <select value={state} onChange={(e) => setState(e.currentTarget.value)}>
+              <select
+                value={state}
+                onChange={(e) => updateFilters({ state: e.currentTarget.value })}
+              >
                 <option value="">All states</option>
                 {Object.entries(states).map(([id, label]) => (
                   <option key={id} value={id}>
@@ -263,7 +231,10 @@ function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
             </label>
             <label>
               Reason
-              <select value={reason} onChange={(e) => setReason(e.currentTarget.value)}>
+              <select
+                value={reason}
+                onChange={(e) => updateFilters({ reason: e.currentTarget.value })}
+              >
                 <option value="">All reasons</option>
                 {Object.entries(reasons).map(([id, label]) => (
                   <option key={id} value={id}>
@@ -282,7 +253,7 @@ function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
                 key={i.analysis.itemId}
                 type="button"
                 aria-pressed={i === item}
-                onClick={() => setSelected(i.analysis.itemId)}
+                onClick={() => updateFilters({ selected: i.analysis.itemId })}
               >
                 <b>
                   {review.items.indexOf(i) + 1}. {title(i)}

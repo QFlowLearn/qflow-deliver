@@ -1,5 +1,5 @@
 import { CompetencyEvidence } from "./CompetencyEvidence";
-import { ExamReviewButton } from "./ExamReview";
+import { ExamTasks } from "./ExamTasks";
 import { ScoreCorrections } from "./ScoreCorrections";
 import { computed, onMounted, ref, useSetup, watch } from "@/lib/preact-reactivity";
 import type { HarborPage } from "@/App";
@@ -61,7 +61,6 @@ export default function HarborInstructorAnalyticsPage(props: {
     resultsOpsRows,
     resultsOpsSummary,
     selectedInstructorAssignmentId,
-    selectedInstructorAssignmentTitle,
   } = runtime;
 
   const state = useSetup(() => {
@@ -344,321 +343,324 @@ export default function HarborInstructorAnalyticsPage(props: {
 
   return (
     <section class="analytics-page" data-testid="analytics-page">
-      <section class="analytics-hero">
-        <div class="analytics-hero__copy">
-          <h1 data-testid="analytics-page-title">Analytics</h1>
-          {selectedInstructorAssignmentTitle.value && (
-            <p>{selectedInstructorAssignmentTitle.value}</p>
-          )}
-        </div>
-
-        <div class="analytics-actions">
-          <CompetencyEvidence assignmentId={selectedInstructorAssignmentId.value ?? ""} />
-          {selectedInstructorAssignmentId.value && (
-            <ExamReviewButton
-              key={selectedInstructorAssignmentId.value}
-              assignmentId={selectedInstructorAssignmentId.value}
-            />
-          )}
-          <button
-            class="secondary-action"
-            type="button"
-            disabled={Boolean(state.analyticsLoading.value)}
-            data-testid="analytics-refresh-button"
-            onClick={() => void state.refreshAnalytics()}
-          >
-            {state.analyticsLoading.value ? "Refreshing" : "Refresh"}
-          </button>
-          <button
-            class="primary-action"
-            type="button"
-            disabled={!selectedInstructorAssignmentId.value || state.exportBusy.value !== ""}
-            data-testid="analytics-export-roster"
-            onClick={() => void exportReport("roster")}
-          >
-            {state.exportBusy.value === "roster" ? "Exporting" : "Export learner CSV"}
-          </button>
-        </div>
-      </section>
-
-      {state.analyticsUnavailable.value ? (
-        <section class="analytics-empty analytics-empty--error" role="alert">
-          <strong>Analytics unavailable</strong>
-          <p>{state.analyticsUnavailable.value}</p>
+      <ExamTasks
+        key={selectedInstructorAssignmentId.value}
+        id={selectedInstructorAssignmentId.value}
+        allowed={
+          runtime.instructorAssignmentCapabilities.value?.canScoreResults ??
+          (runtime.instructorReportingLoading.value ? undefined : false)
+        }
+      >
+        <section class="analytics-hero">
+          <div class="analytics-hero__copy">
+            <h1 data-testid="analytics-page-title">Analytics</h1>
+          </div>
+          <div class="analytics-actions">
+            <CompetencyEvidence assignmentId={selectedInstructorAssignmentId.value ?? ""} />
+            <button
+              class="secondary-action"
+              type="button"
+              disabled={Boolean(state.analyticsLoading.value)}
+              data-testid="analytics-refresh-button"
+              onClick={() => void state.refreshAnalytics()}
+            >
+              {state.analyticsLoading.value ? "Refreshing" : "Refresh"}
+            </button>
+            <button
+              class="secondary-action"
+              type="button"
+              disabled={!selectedInstructorAssignmentId.value || state.exportBusy.value !== ""}
+              data-testid="analytics-export-roster"
+              onClick={() => void exportReport("roster")}
+            >
+              {state.exportBusy.value === "roster" ? "Exporting" : "Export learner CSV"}
+            </button>
+          </div>
         </section>
-      ) : !selectedInstructorAssignmentId.value ? (
-        <section class="analytics-empty">
-          <strong>Select an assessment</strong>
-          <p>Choose an assessment before reviewing learner outcomes and delivery health.</p>
-          <button
-            class="primary-action"
-            type="button"
-            onClick={() => props.navigateTo("assessments")}
-          >
-            Open Assessments
-          </button>
-        </section>
-      ) : (
-        <>
-          <section class="metric-grid" aria-label="Analytics summary">
-            {state.executiveMetrics.value.map((metric) => (
-              <article key={metric.label} class="metric-card" data-tone={metric.tone}>
-                <p class="metric-label">{metric.label}</p>
-                <strong>{metric.value}</strong>
-                {metric.signal && <span class="metric-signal">{metric.signal}</span>}
-                <span>{metric.detail}</span>
-              </article>
-            ))}
+
+        {state.analyticsUnavailable.value ? (
+          <section class="analytics-empty analytics-empty--error" role="alert">
+            <strong>Analytics unavailable</strong>
+            <p>{state.analyticsUnavailable.value}</p>
           </section>
-
-          <section class="analytics-layout">
-            <article class="analytics-panel">
-              <div class="panel-heading">
-                <div>
-                  <h2>Score distribution</h2>
-                </div>
-                <span>{formatNumber(state.scoredCount.value)} scored</span>
-              </div>
-
-              {state.scoredCount.value === 0 ? (
-                <p class="empty-copy">No finalized scores yet.</p>
-              ) : (
-                <div
-                  class="score-chart"
-                  role="img"
-                  aria-label={
-                    "Score distribution by percent band. " +
-                    state.scoreDistributionBins.value
-                      .map((b) => b.label + "%: " + b.count)
-                      .join(", ")
-                  }
-                >
-                  {state.scoreDistributionBins.value.map((bin) => (
-                    <div key={bin.label} class="score-bin">
-                      <div class="score-bin__track">
-                        <span style={{ height: bin.height }} />
-                      </div>
-                      <strong>{bin.count}</strong>
-                      <small>{bin.label}</small>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </article>
-
-            <article class="analytics-panel">
-              <div class="panel-heading">
-                <div>
-                  <h2>Item analysis</h2>
-                  <p>Answered share across submitted attempts.</p>
-                </div>
-                <ScoreCorrections
-                  key={selectedInstructorAssignmentId.value}
-                  assignmentId={selectedInstructorAssignmentId.value}
-                  items={state.selectedReport.value?.itemAnalysis ?? []}
-                />
-              </div>
-
-              <div class="engagement-list">
-                {state.itemEngagementRows.value.map((item) => (
-                  <article key={item.id} class="engagement-row" data-tone={item.tone}>
-                    <div>
-                      <strong>{item.title}</strong>
-                      <span>{item.value}</span>
-                    </div>
-                    <div class="engagement-track">
-                      <span style={{ width: item.width }} />
-                    </div>
-                    <p>{item.detail}</p>
-                  </article>
-                ))}
-                {state.itemEngagementRows.value.length === 0 && (
-                  <p class="empty-copy">Engagement appears after learners submit attempts.</p>
-                )}
-              </div>
-            </article>
-
-            <article class="analytics-panel">
-              <div class="panel-heading">
-                <div>
-                  <h2>Delivery health</h2>
-                  <p>Operational signals from receipts, scoring, exports, and remediations.</p>
-                </div>
-                <button
-                  class="secondary-action"
-                  type="button"
-                  onClick={() => props.navigateTo("results-ops")}
-                >
-                  Open Results
-                </button>
-              </div>
-
-              <div class="health-grid">
-                {state.deliveryHealthCards.value.map((metric) => (
-                  <article key={metric.label} class="health-card" data-tone={metric.tone}>
-                    <span>{metric.signal}</span>
-                    <strong>{metric.value}</strong>
-                    <p>{metric.label}</p>
-                    <small>{metric.detail}</small>
-                  </article>
-                ))}
-              </div>
-            </article>
-
-            <article class="analytics-panel">
-              <div class="panel-heading">
-                <div>
-                  <h2>Recovery risk</h2>
-                  <p>Attempts needing scoring, export, or remediation attention.</p>
-                </div>
-              </div>
-
-              <div class="risk-list">
-                {state.recoveryRiskRows.value.map((row) => (
-                  <article key={row.attemptId} class="risk-row" data-tone={readRiskTone(row)}>
-                    <strong>{readRiskLabel(row)}</strong>
-                    <span>{row.context.assignmentTitle ?? row.context.assessmentTitle}</span>
-                    <p>
-                      {formatTimestamp(readRiskUpdatedAt(row))} · {row.attemptId}
-                    </p>
-                  </article>
-                ))}
-                {state.recoveryRiskRows.value.length === 0 && (
-                  <p class="empty-copy">No open recovery risk for this assessment.</p>
-                )}
-              </div>
-            </article>
+        ) : !selectedInstructorAssignmentId.value ? (
+          <section class="analytics-empty">
+            <strong>Select an assessment</strong>
+            <p>Choose an assessment before reviewing learner outcomes and delivery health.</p>
+            <button
+              class="primary-action"
+              type="button"
+              onClick={() => props.navigateTo("assessments")}
+            >
+              Open Assessments
+            </button>
           </section>
-
-          <section class="export-center" data-testid="analytics-export-center">
-            <div class="panel-heading">
-              <div>
-                <h2>Export center</h2>
-                <p>
-                  Downloadable artifacts for procurement review, instructor analysis, and evidence
-                  handoff.
-                </p>
-              </div>
-              <div class="export-center__actions">
-                <button
-                  class="secondary-action"
-                  type="button"
-                  disabled={state.exportBusy.value !== ""}
-                  data-testid="analytics-export-dictionary"
-                  onClick={() => void exportDictionary()}
-                >
-                  {state.exportBusy.value === "dictionary" ? "Exporting" : "Data Dictionary"}
-                </button>
-                <button
-                  class="primary-action"
-                  type="button"
-                  disabled={!selectedInstructorAssignmentId.value || state.exportBusy.value !== ""}
-                  data-testid="analytics-export-bundle"
-                  onClick={() => void exportBundle()}
-                >
-                  {state.exportBusy.value === "bundle" ? "Building" : "Result Bundle"}
-                </button>
-              </div>
-            </div>
-
-            <div class="export-summary">
-              <article>
-                <span>Catalog</span>
-                <strong>{formatNumber(state.exportCatalogEntries.value.length)}</strong>
-                <p>Assessment-administration artifacts</p>
-              </article>
-              <article>
-                <span>Dictionary</span>
-                <strong>{formatNumber(state.dictionaryRowCount.value)}</strong>
-                <p>Documented columns</p>
-              </article>
-              <article>
-                <span>Bundle</span>
-                <strong>ZIP</strong>
-                <p>Manifest, CSVs, evidence, and lineage</p>
-              </article>
-            </div>
-
-            <div class="export-grid">
-              {state.exportCatalogEntries.value.map((entry) => (
-                <article key={entry.artifactType} class="export-artifact">
-                  <div>
-                    <strong>{entry.label}</strong>
-                    <span>{entry.filename}</span>
-                  </div>
-                  <p>{entry.description}</p>
-                  {renderExportAction(entry.artifactType)}
+        ) : (
+          <>
+            <section class="metric-grid" aria-label="Analytics summary">
+              {state.executiveMetrics.value.map((metric) => (
+                <article key={metric.label} class="metric-card" data-tone={metric.tone}>
+                  <p class="metric-label">{metric.label}</p>
+                  <strong>{metric.value}</strong>
+                  {metric.signal && <span class="metric-signal">{metric.signal}</span>}
+                  <span>{metric.detail}</span>
                 </article>
               ))}
-            </div>
-          </section>
+            </section>
 
-          <section class="learner-panel">
-            <div class="panel-heading">
-              <div>
-                <h2>Individual student performance</h2>
-              </div>
-              <div class="learner-tools">
-                <input
-                  value={state.learnerSearch.value}
-                  type="search"
-                  placeholder="Filter by learner..."
-                  aria-label="Filter learners"
-                  data-testid="analytics-learner-filter"
-                  onInput={(event) => {
-                    state.learnerSearch.value = event.currentTarget.value;
-                  }}
-                />
-                <button
-                  class="secondary-action"
-                  type="button"
-                  disabled={!selectedInstructorAssignmentId.value || state.exportBusy.value !== ""}
-                  onClick={() => void exportReport("items")}
-                >
-                  {state.exportBusy.value === "items" ? "Exporting" : "Export Items CSV"}
-                </button>
-              </div>
-            </div>
+            <section class="analytics-layout">
+              <article class="analytics-panel">
+                <div class="panel-heading">
+                  <div>
+                    <h2>Score distribution</h2>
+                  </div>
+                  <span>{formatNumber(state.scoredCount.value)} scored</span>
+                </div>
 
-            <div class="learner-table-wrap">
-              <table class="learner-table">
-                <thead>
-                  <tr>
-                    <th>Learner</th>
-                    <th>Status</th>
-                    <th>Score</th>
-                    <th>Submitted</th>
-                    <th>Finalized</th>
-                    <th>Signal</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.filteredLearnerRows.value.map((row) => (
-                    <tr key={row.learner.id}>
-                      <td data-label="Learner">
-                        <strong>{row.learner.displayName}</strong>
-                        <span>{row.learner.email ?? row.learner.id}</span>
-                      </td>
-                      <td data-label="Status">{formatStatus(row.resultStatus)}</td>
-                      <td data-label="Score">{formatScore(row)}</td>
-                      <td data-label="Submitted">{formatTimestamp(row.submittedAt)}</td>
-                      <td data-label="Finalized">{formatTimestamp(row.finalizedAt)}</td>
-                      <td data-label="Signal">
-                        <span class="signal-pill" data-tone={readLearnerTone(row)}>
-                          {readLearnerSignal(row)}
-                        </span>
-                      </td>
-                    </tr>
+                {state.scoredCount.value === 0 ? (
+                  <p class="empty-copy">No finalized scores yet.</p>
+                ) : (
+                  <div
+                    class="score-chart"
+                    role="img"
+                    aria-label={
+                      "Score distribution by percent band. " +
+                      state.scoreDistributionBins.value
+                        .map((b) => b.label + "%: " + b.count)
+                        .join(", ")
+                    }
+                  >
+                    {state.scoreDistributionBins.value.map((bin) => (
+                      <div key={bin.label} class="score-bin">
+                        <div class="score-bin__track">
+                          <span style={{ height: bin.height }} />
+                        </div>
+                        <strong>{bin.count}</strong>
+                        <small>{bin.label}</small>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </article>
+
+              <article class="analytics-panel">
+                <div class="panel-heading">
+                  <div>
+                    <h2>Item analysis</h2>
+                    <p>Answered share across submitted attempts.</p>
+                  </div>
+                  <ScoreCorrections
+                    key={selectedInstructorAssignmentId.value}
+                    assignmentId={selectedInstructorAssignmentId.value}
+                    items={state.selectedReport.value?.itemAnalysis ?? []}
+                  />
+                </div>
+
+                <div class="engagement-list">
+                  {state.itemEngagementRows.value.map((item) => (
+                    <article key={item.id} class="engagement-row" data-tone={item.tone}>
+                      <div>
+                        <strong>{item.title}</strong>
+                        <span>{item.value}</span>
+                      </div>
+                      <div class="engagement-track">
+                        <span style={{ width: item.width }} />
+                      </div>
+                      <p>{item.detail}</p>
+                    </article>
                   ))}
-                </tbody>
-              </table>
-              {state.filteredLearnerRows.value.length === 0 && (
-                <p class="empty-copy">No learners match this filter.</p>
-              )}
-            </div>
-          </section>
-        </>
-      )}
+                  {state.itemEngagementRows.value.length === 0 && (
+                    <p class="empty-copy">Engagement appears after learners submit attempts.</p>
+                  )}
+                </div>
+              </article>
+
+              <article class="analytics-panel">
+                <div class="panel-heading">
+                  <div>
+                    <h2>Delivery health</h2>
+                    <p>Operational signals from receipts, scoring, exports, and remediations.</p>
+                  </div>
+                  <button
+                    class="secondary-action"
+                    type="button"
+                    onClick={() => props.navigateTo("results-ops")}
+                  >
+                    Open Results
+                  </button>
+                </div>
+
+                <div class="health-grid">
+                  {state.deliveryHealthCards.value.map((metric) => (
+                    <article key={metric.label} class="health-card" data-tone={metric.tone}>
+                      <span>{metric.signal}</span>
+                      <strong>{metric.value}</strong>
+                      <p>{metric.label}</p>
+                      <small>{metric.detail}</small>
+                    </article>
+                  ))}
+                </div>
+              </article>
+
+              <article class="analytics-panel">
+                <div class="panel-heading">
+                  <div>
+                    <h2>Recovery risk</h2>
+                    <p>Attempts needing scoring, export, or remediation attention.</p>
+                  </div>
+                </div>
+
+                <div class="risk-list">
+                  {state.recoveryRiskRows.value.map((row) => (
+                    <article key={row.attemptId} class="risk-row" data-tone={readRiskTone(row)}>
+                      <strong>{readRiskLabel(row)}</strong>
+                      <span>{row.context.assignmentTitle ?? row.context.assessmentTitle}</span>
+                      <p>
+                        {formatTimestamp(readRiskUpdatedAt(row))} · {row.attemptId}
+                      </p>
+                    </article>
+                  ))}
+                  {state.recoveryRiskRows.value.length === 0 && (
+                    <p class="empty-copy">No open recovery risk for this assessment.</p>
+                  )}
+                </div>
+              </article>
+            </section>
+
+            <section class="export-center" data-testid="analytics-export-center">
+              <div class="panel-heading">
+                <div>
+                  <h2>Export center</h2>
+                  <p>
+                    Downloadable artifacts for procurement review, instructor analysis, and evidence
+                    handoff.
+                  </p>
+                </div>
+                <div class="export-center__actions">
+                  <button
+                    class="secondary-action"
+                    type="button"
+                    disabled={state.exportBusy.value !== ""}
+                    data-testid="analytics-export-dictionary"
+                    onClick={() => void exportDictionary()}
+                  >
+                    {state.exportBusy.value === "dictionary" ? "Exporting" : "Data Dictionary"}
+                  </button>
+                  <button
+                    class="primary-action"
+                    type="button"
+                    disabled={
+                      !selectedInstructorAssignmentId.value || state.exportBusy.value !== ""
+                    }
+                    data-testid="analytics-export-bundle"
+                    onClick={() => void exportBundle()}
+                  >
+                    {state.exportBusy.value === "bundle" ? "Building" : "Result Bundle"}
+                  </button>
+                </div>
+              </div>
+
+              <div class="export-summary">
+                <article>
+                  <span>Catalog</span>
+                  <strong>{formatNumber(state.exportCatalogEntries.value.length)}</strong>
+                  <p>Assessment-administration artifacts</p>
+                </article>
+                <article>
+                  <span>Dictionary</span>
+                  <strong>{formatNumber(state.dictionaryRowCount.value)}</strong>
+                  <p>Documented columns</p>
+                </article>
+                <article>
+                  <span>Bundle</span>
+                  <strong>ZIP</strong>
+                  <p>Manifest, CSVs, evidence, and lineage</p>
+                </article>
+              </div>
+
+              <div class="export-grid">
+                {state.exportCatalogEntries.value.map((entry) => (
+                  <article key={entry.artifactType} class="export-artifact">
+                    <div>
+                      <strong>{entry.label}</strong>
+                      <span>{entry.filename}</span>
+                    </div>
+                    <p>{entry.description}</p>
+                    {renderExportAction(entry.artifactType)}
+                  </article>
+                ))}
+              </div>
+            </section>
+
+            <section class="learner-panel">
+              <div class="panel-heading">
+                <div>
+                  <h2>Individual student performance</h2>
+                </div>
+                <div class="learner-tools">
+                  <input
+                    value={state.learnerSearch.value}
+                    type="search"
+                    placeholder="Filter by learner..."
+                    aria-label="Filter learners"
+                    data-testid="analytics-learner-filter"
+                    onInput={(event) => {
+                      state.learnerSearch.value = event.currentTarget.value;
+                    }}
+                  />
+                  <button
+                    class="secondary-action"
+                    type="button"
+                    disabled={
+                      !selectedInstructorAssignmentId.value || state.exportBusy.value !== ""
+                    }
+                    onClick={() => void exportReport("items")}
+                  >
+                    {state.exportBusy.value === "items" ? "Exporting" : "Export Items CSV"}
+                  </button>
+                </div>
+              </div>
+
+              <div class="learner-table-wrap">
+                <table class="learner-table">
+                  <thead>
+                    <tr>
+                      <th>Learner</th>
+                      <th>Status</th>
+                      <th>Score</th>
+                      <th>Submitted</th>
+                      <th>Finalized</th>
+                      <th>Signal</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {state.filteredLearnerRows.value.map((row) => (
+                      <tr key={row.learner.id}>
+                        <td data-label="Learner">
+                          <strong>{row.learner.displayName}</strong>
+                          <span>{row.learner.email ?? row.learner.id}</span>
+                        </td>
+                        <td data-label="Status">{formatStatus(row.resultStatus)}</td>
+                        <td data-label="Score">{formatScore(row)}</td>
+                        <td data-label="Submitted">{formatTimestamp(row.submittedAt)}</td>
+                        <td data-label="Finalized">{formatTimestamp(row.finalizedAt)}</td>
+                        <td data-label="Signal">
+                          <span class="signal-pill" data-tone={readLearnerTone(row)}>
+                            {readLearnerSignal(row)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {state.filteredLearnerRows.value.length === 0 && (
+                  <p class="empty-copy">No learners match this filter.</p>
+                )}
+              </div>
+            </section>
+          </>
+        )}
+      </ExamTasks>
     </section>
   );
 

@@ -91,3 +91,24 @@
     color: var(--harbor-primary);
   }
 }
+
+.follow-row fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 0.85rem;
+  border: 0;
+  padding: 0.5rem 0;
+}
+.follow-row legend {
+  font-weight: 600;
+}
+.follow-row summary {
+  cursor: pointer;
+}
+.follow-panel :is(select, input:not([type="checkbox"]), textarea) {
+  border-radius: var(--harbor-radius-sm);
+  padding: 0.55rem;
+  min-height: 2.5rem;
+  max-width: 100%;
+  border: 1px solid var(--harbor-input-line);
+}

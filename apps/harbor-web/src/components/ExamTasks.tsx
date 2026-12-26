@@ -1,0 +1,70 @@
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { ReviewWorkspace } from "./ExamReview";
+import { ReportWorkspace } from "./PerformanceReport";
+import { FollowUp } from "./FollowUp";
+
+const tasks = {
+  "#exam-overview": "Overview",
+  "#exam-review": "Review exam",
+  "#exam-follow-up": "Follow-up",
+  "#exam-report": "Performance report",
+};
+const current = () => (Object.hasOwn(tasks, location.hash) ? location.hash : "#exam-overview");
+
+export function ExamTasks({
+  id,
+  allowed,
+  children,
+}: {
+  id: string;
+  allowed: boolean | undefined;
+  children: ComponentChildren;
+}) {
+  const [task, setTask] = useState(current);
+  const [filters, setFilters] = useState({ reason: "", state: "", selected: "" });
+  const nav = useRef<HTMLElement>(null);
+  // The parent keys this workspace by assignment. Keep a correction preview
+  // mounted while its own successful save refreshes the capabilities.
+  const [opened, setOpened] = useState(false);
+  useEffect(() => {
+    if (allowed !== undefined) setOpened(allowed);
+  }, [allowed]);
+  const active = (allowed ?? opened) && id ? task : "#exam-overview";
+  useEffect(() => {
+    const changed = () => {
+      setTask(current());
+      nav.current?.querySelector<HTMLAnchorElement>('a[href="' + current() + '"]')?.focus();
+    };
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+  return (
+    <>
+      {allowed && id && (
+        <nav class="exam-tasks" ref={nav} aria-label="Exam results">
+          {Object.entries(tasks).map(([hash, label]) => (
+            <a key={hash} href={hash} aria-current={active === hash ? "page" : undefined}>
+              {label}
+            </a>
+          ))}
+        </nav>
+      )}
+      <div class="analytics-overview" hidden={active !== "#exam-overview"}>
+        {children}
+      </div>
+      {active === "#exam-review" && (
+        <section class="exam-review" aria-label="Exam review">
+          <h1>Exam review</h1>
+          <ReviewWorkspace
+            assignmentId={id}
+            filters={filters}
+            updateFilters={(patch) => setFilters((old) => ({ ...old, ...patch }))}
+          />
+        </section>
+      )}
+      {active === "#exam-report" && <ReportWorkspace assignmentId={id} />}
+      {active === "#exam-follow-up" && <FollowUp assignmentId={id} />}
+    </>
+  );
+}

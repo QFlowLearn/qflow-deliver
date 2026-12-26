@@ -1083,3 +1083,34 @@
   border-bottom: 1px solid var(--harbor-line);
   padding-bottom: 1rem;
 }
+
+.analytics-overview:not([hidden]) {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+.analytics-page > section.exam-review {
+  width: 100%;
+  max-height: none;
+  min-width: 0;
+}
+.exam-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  border-bottom: 1px solid var(--harbor-line);
+}
+.exam-tasks a {
+  color: var(--harbor-copy);
+  font-size: 0.9375rem;
+  padding: 0.75rem 0.25rem;
+  text-decoration: none;
+}
+.exam-tasks a[aria-current] {
+  color: var(--harbor-primary);
+  box-shadow: inset 0 -3px;
+  font-weight: 600;
+}
+.exam-tasks a:hover {
+  text-decoration: underline;
+}
