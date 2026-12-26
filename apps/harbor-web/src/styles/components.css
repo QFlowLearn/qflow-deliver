@@ -420,13 +420,22 @@
 
 /* Staff controls share a compact rhythm across assignment, roster and reporting pages. */
 [data-workspace="instructor"] {
+  --harbor-bg: #f8fafc;
+  --harbor-surface-soft: #f1f4f8;
+  --harbor-surface-muted: #e9eef4;
+  --harbor-line: #d9e0e8;
+  --harbor-input-line: #858f9f;
+  --harbor-success-ink: #08675b;
+  --harbor-success-bg: #e5f5ef;
+  --harbor-shadow: none;
+  --harbor-radius-xl: 8px;
   --harbor-title-xl: clamp(1.375rem, 2vw, 1.75rem);
 }
 
 [data-workspace="instructor"] :is(.primary-action, .secondary-action) {
   width: auto;
   max-width: 100%;
-  min-height: 2.25rem;
+  min-height: 2.5rem;
   padding: 0.4375rem 0.75rem;
   align-self: center;
   justify-self: start;
@@ -488,7 +497,7 @@
   min-width: 0;
   background: var(--harbor-surface);
   padding: 0.4375rem 0.625rem;
-  min-height: 2.25rem;
+  min-height: 2.5rem;
   font-size: 0.9375rem;
 }
 
@@ -533,4 +542,15 @@
   [data-workspace="instructor"] :is(.primary-action, .secondary-action, .text-action) {
     min-height: 2.75rem;
   }
+}
+
+[data-workspace="instructor"] :focus-visible {
+  outline: 2px solid #445c9d;
+  outline-offset: 3px;
+}
+[data-workspace="instructor"] table {
+  font-variant-numeric: tabular-nums;
+}
+[data-workspace="instructor"] :is(th, td) {
+  border-color: var(--harbor-line);
 }

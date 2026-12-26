@@ -4,7 +4,7 @@ dialog.readiness {
   padding: 1.6rem;
   color: inherit;
   background: white;
-  border: 1px solid #ccd6de;
+  border: 1px solid var(--harbor-line);
   border-radius: 12px;
   text-align: left;
   white-space: normal;
@@ -25,7 +25,7 @@ dialog.readiness {
   text-align: left;
   vertical-align: top;
   padding: 0.75rem;
-  border-bottom: 1px solid #ccd6de;
+  border-bottom: 1px solid var(--harbor-line);
   overflow-wrap: anywhere;
 }
 .readiness :is(summary, button) {

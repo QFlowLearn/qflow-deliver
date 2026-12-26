@@ -3,7 +3,7 @@ dialog.exam-plan {
   max-height: 92dvh;
   margin: auto;
   padding: clamp(14px, 3vw, 32px);
-  border: 1px solid #bdcbd3;
+  border: 1px solid var(--harbor-line);
   border-radius: 14px;
   background: Canvas;
   color: CanvasText;
@@ -51,7 +51,7 @@ dialog.exam-plan {
 .plan-strip,
 .plan-preview {
   padding: 14px;
-  background: color-mix(in srgb, #27847b 9%, Canvas);
+  background: color-mix(in srgb, var(--harbor-primary) 9%, Canvas);
   border-radius: 8px;
 }
 .plan-strip strong {
@@ -93,7 +93,7 @@ dialog.exam-plan {
 }
 .exam-plan details {
   padding: 12px 0;
-  border-top: 1px solid #bdcbd3;
+  border-top: 1px solid var(--harbor-line);
 }
 .exam-plan summary,
 .exam-plan button {
@@ -117,10 +117,10 @@ dialog.exam-plan {
   text-align: left;
 }
 .plan-rooms {
-  border-bottom: 1px solid #bdcbd3;
+  border-bottom: 1px solid var(--harbor-line);
 }
 .plan-rooms button[aria-pressed="true"] {
-  box-shadow: inset 0 -3px #218981;
+  box-shadow: inset 0 -3px var(--harbor-primary);
   font-weight: bold;
 }
 .plan-issues,
@@ -143,7 +143,7 @@ dialog.exam-plan {
 .plan-roster th,
 .plan-roster td {
   padding: 10px;
-  border-bottom: 1px solid #bdcbd3;
+  border-bottom: 1px solid var(--harbor-line);
   text-align: left;
 }
 .plan-roster th {
@@ -198,5 +198,5 @@ dialog.exam-plan {
   align-items: center;
 }
 .plan-roster tr:has([aria-expanded="true"]) {
-  background: color-mix(in srgb, #27847b 9%, Canvas);
+  background: color-mix(in srgb, var(--harbor-primary) 9%, Canvas);
 }

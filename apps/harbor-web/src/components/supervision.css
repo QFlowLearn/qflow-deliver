@@ -19,10 +19,10 @@ dialog.readiness.supervision {
 .supervision tr[aria-selected="true"],
 .supervision tfoot {
   background: #e0f2ef !important;
-  color: #09584c !important;
+  color: var(--harbor-success-ink) !important;
 }
 .supervision .watch-count {
-  background: #f5f8fa;
+  background: var(--harbor-surface-soft);
   font-variant-numeric: tabular-nums;
 }
 .supervision .watch-count :is(td, th) {
@@ -35,10 +35,10 @@ dialog.readiness.supervision {
 .supervision .watch-list thead {
   position: sticky;
   top: 0;
-  background: #f5f8fa;
+  background: var(--harbor-surface-soft);
 }
 .supervision article {
-  border-top: 1px solid #ccd6de;
+  border-top: 1px solid var(--harbor-line);
 }
 .watch-notes {
   white-space: pre-line;

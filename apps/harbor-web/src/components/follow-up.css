@@ -88,6 +88,6 @@
     font-size: 13pt;
   }
   .student-follow a {
-    color: #193d5e;
+    color: var(--harbor-primary);
   }
 }
