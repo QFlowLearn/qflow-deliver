@@ -1,3 +1,4 @@
+import { readStandard } from "../../../results/standard";
 import { itemStatistics } from "./item-statistics";
 import {
   type InstructorAssignmentDistractorSignal,
@@ -46,6 +47,26 @@ export async function readInstructorAssignmentReporting(input: {
   });
   const rosterSummary = buildAssignmentReportingRosterSummary(roster.rows, resultByAttempt);
 
+  const policy = await readStandard(
+    input.db,
+    roster.assignment.assessmentVersionId,
+    input.assignmentId,
+  );
+  if (policy) {
+    const decisions = await input.db
+      .prepare(
+        `SELECT r.attempt_id, json_extract(d.snapshot,'$.state') state FROM standard_decisions d JOIN attempt_results r ON r.id=d.result_id WHERE r.assignment_id=? AND d.edition=? AND d.result_id IN (SELECT value FROM json_each(?)) ORDER BY d.rowid`,
+      )
+      .bind(input.assignmentId, policy.edition, JSON.stringify(scoredResultIds))
+      .all<{
+        attempt_id: string;
+        state: NonNullable<InstructorAssignmentReportingRosterRow["standardState"]>;
+      }>();
+    const latest = new Map(decisions.results.map((d) => [d.attempt_id, d.state]));
+    for (const row of rosterSummary)
+      if (row.latestAttemptId && row.submittedAt)
+        row.standardState = latest.get(row.latestAttemptId) ?? "Pending";
+  }
   return {
     assignment: roster.assignment,
     summary: buildAssignmentReportingSummary(rosterSummary),

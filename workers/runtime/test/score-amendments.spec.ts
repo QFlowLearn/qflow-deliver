@@ -1700,6 +1700,13 @@ describe("faculty exam review with real score revisions", () => {
         }),
       );
     const student = async (n: number) => (await visit(n)).json<AssignmentHistoryResponse>();
+    const dashboard = async () =>
+      (
+        await (
+          await getJson(base + "/reporting")
+        ).json<import("@harbor/attempt-protocol").InstructorAssignmentReportingResponse>()
+      ).rosterSummary.map((r) => r.standardState);
+    expect(await dashboard()).toEqual(["Below", "Meets"]);
     const jo = (await list()).rows[0];
     expect(jo).toMatchObject({ name: "Jo", status: "Proposed" });
     const release = {
@@ -1760,6 +1767,7 @@ describe("faculty exam review with real score revisions", () => {
       await post(corrections, { ...exclude, itemId }, 201)
     ).json<CreateScoreAmendmentResponse>();
     expect((await history(0)).releases?.[0].decision.state).toBe("Below");
+    expect(await dashboard()).toEqual(["Meets", "Below"]);
     expect((await student(0)).followUp?.[0].status).toContain("Paused");
     await post(path, { ...release, action: "Withdraw", reason: "Now meets" }, 409);
     await post(review, { ...keep, itemId });

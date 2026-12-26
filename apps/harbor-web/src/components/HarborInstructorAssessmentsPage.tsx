@@ -1,3 +1,4 @@
+import { PackagePicker } from "./PackagePicker";
 import { ExamSittings } from "./ExamSittings";
 import { reportUiError } from "@/lib/ui-errors";
 import { useRef } from "preact/hooks";
@@ -576,33 +577,15 @@ export default function HarborInstructorAssessmentsPage(_props: {
                 </div>
 
                 <div class="field-row">
-                  <label class="field field--span-two">
-                    <span>Assessment package</span>
-                    <select
-                      value={state.selectedPublishedVersionId.value}
-                      data-testid="assessment-package-select"
-                      disabled={instructorPublishedAssessmentVersionsLoading.value}
-                      onChange={(event) => {
-                        state.selectedPublishedVersionId.value = event.currentTarget.value;
-                      }}
-                    >
-                      <option value="">
-                        {instructorPublishedAssessmentVersionsLoading.value
-                          ? "Loading packages"
-                          : "Choose a published assessment"}
-                      </option>
-                      {state.context.value.versions.map((version) => (
-                        <option
-                          key={version.assessmentVersionId}
-                          value={version.assessmentVersionId}
-                        >
-                          {version.assessmentTitle} · v{version.versionNumber}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <PackagePicker
+                    versions={state.context.value.versions}
+                    selected={state.selectedPublishedVersionId.value}
+                    loading={instructorPublishedAssessmentVersionsLoading.value}
+                    choose={(id) => {
+                      state.selectedPublishedVersionId.value = id;
+                    }}
+                  />
                 </div>
-
                 {instructorPublishedAssessmentVersionsError.value && (
                   <p class="list-feedback list-feedback--error" role="alert">
                     {instructorPublishedAssessmentVersionsError.value}

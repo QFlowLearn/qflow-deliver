@@ -204,6 +204,7 @@ export interface InstructorAssignmentReportingSummary {
 }
 
 export interface InstructorAssignmentReportingRosterRow {
+  standardState?: import("./standard").Decision["state"];
   learner: HarborLearnerRecord;
   targetSource: "explicit" | "section";
   latestAttemptId: string | null;

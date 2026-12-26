@@ -88,12 +88,23 @@ export default function HarborInstructorAnalyticsPage(props: {
     const completionPercent = computed(() =>
       totalLearners.value > 0 ? (submittedCount.value / totalLearners.value) * 100 : null,
     );
-    const certificationReadyCount = computed(
-      () =>
-        selectedReport.value?.rosterSummary.filter(
-          (row) => row.percentScore !== null && row.percentScore >= 70,
-        ).length ?? 0,
-    );
+    const outcomes = computed<MetricCard[]>(() => {
+      const states =
+        selectedReport.value?.rosterSummary.flatMap((row) =>
+          row.standardState ? [row.standardState] : [],
+        ) ?? [];
+      if (!states.length) return [];
+      const count = (state: (typeof states)[number]) => states.filter((s) => s === state).length;
+      return [
+        {
+          label: "Meets standard",
+          value: formatNumber(count("Meets")),
+          detail: count("Below") + " below · " + count("Pending") + " pending",
+          signal: "",
+          tone: "primary",
+        },
+      ];
+    });
     const openDeliveryWorkCount = computed(
       () =>
         resultsOpsSummary.value.finalization.pendingCount +
@@ -116,7 +127,7 @@ export default function HarborInstructorAnalyticsPage(props: {
         label: "Average score",
         value: formatPercent(reportingSummary.value?.averagePercent ?? null),
         detail: `${formatNumber(scoredCount.value)} scored`,
-        signal: readScoreSignal(reportingSummary.value?.averagePercent ?? null),
+        signal: "",
         tone: "primary",
       },
       {
@@ -130,16 +141,7 @@ export default function HarborInstructorAnalyticsPage(props: {
         tone:
           completionPercent.value !== null && completionPercent.value >= 90 ? "success" : "warning",
       },
-      {
-        label: "Certification ready",
-        value: formatNumber(certificationReadyCount.value),
-        detail: ">= 70% threshold",
-        signal:
-          certificationReadyCount.value > 0
-            ? `${formatPercent((certificationReadyCount.value / Math.max(totalLearners.value, 1)) * 100)} ready`
-            : "No ready learners yet",
-        tone: "success",
-      },
+      ...outcomes.value,
     ]);
 
     const deliveryHealthCards = computed<MetricCard[]>(() => [
@@ -194,7 +196,7 @@ export default function HarborInstructorAnalyticsPage(props: {
 
       for (const row of selectedReport.value?.rosterSummary ?? []) {
         if (row.percentScore === null) continue;
-        const percent = clampPercent(row.percentScore);
+        const percent = row.percentScore;
         const binIndex =
           percent < 60 ? 0 : percent < 70 ? 1 : percent < 80 ? 2 : percent < 90 ? 3 : 4;
         bins[binIndex].count += 1;
@@ -203,7 +205,7 @@ export default function HarborInstructorAnalyticsPage(props: {
       const maxCount = Math.max(...bins.map((bin) => bin.count), 0);
       return bins.map((bin) => ({
         ...bin,
-        height: maxCount > 0 ? `${Math.max(10, (bin.count / maxCount) * 100)}%` : "0%",
+        height: maxCount > 0 ? `${(bin.count / maxCount) * 100}%` : "0%",
       }));
     });
 
@@ -403,7 +405,7 @@ export default function HarborInstructorAnalyticsPage(props: {
               <article key={metric.label} class="metric-card" data-tone={metric.tone}>
                 <p class="metric-label">{metric.label}</p>
                 <strong>{metric.value}</strong>
-                <span class="metric-signal">{metric.signal}</span>
+                {metric.signal && <span class="metric-signal">{metric.signal}</span>}
                 <span>{metric.detail}</span>
               </article>
             ))}
@@ -421,7 +423,16 @@ export default function HarborInstructorAnalyticsPage(props: {
               {state.scoredCount.value === 0 ? (
                 <p class="empty-copy">No finalized scores yet.</p>
               ) : (
-                <div class="score-chart" role="img" aria-label="Score distribution by percent band">
+                <div
+                  class="score-chart"
+                  role="img"
+                  aria-label={
+                    "Score distribution by percent band. " +
+                    state.scoreDistributionBins.value
+                      .map((b) => b.label + "%: " + b.count)
+                      .join(", ")
+                  }
+                >
                   {state.scoreDistributionBins.value.map((bin) => (
                     <div key={bin.label} class="score-bin">
                       <div class="score-bin__track">
@@ -586,7 +597,6 @@ export default function HarborInstructorAnalyticsPage(props: {
             <div class="panel-heading">
               <div>
                 <h2>Individual student performance</h2>
-                <p>Sorted by scoring risk and performance threshold.</p>
               </div>
               <div class="learner-tools">
                 <input
@@ -736,8 +746,13 @@ function readLearnerRiskRank(row: ReportRosterRow): number {
 function readLearnerSignal(row: ReportRosterRow): string {
   if (row.resultStatus === "failed") return "Scoring issue";
   if (row.resultStatus === "pending") return "Scoring pending";
-  if (row.percentScore !== null && row.percentScore < 70) return "Below threshold";
-  if (row.percentScore !== null) return "Ready";
+  if (row.standardState)
+    return row.standardState === "Below"
+      ? "Below standard"
+      : row.standardState === "Meets"
+        ? "Meets standard"
+        : "Decision pending";
+  if (row.percentScore !== null) return "Scored";
   if (row.latestAttemptId) return "Attempt open";
   return "Not started";
 }
@@ -745,8 +760,9 @@ function readLearnerSignal(row: ReportRosterRow): string {
 function readLearnerTone(row: ReportRosterRow): MetricTone {
   const signal = readLearnerSignal(row);
   if (signal === "Scoring issue") return "danger";
-  if (signal === "Scoring pending" || signal === "Below threshold") return "warning";
-  if (signal === "Ready") return "success";
+  if (signal === "Scoring pending" || signal === "Below standard" || signal === "Decision pending")
+    return "warning";
+  if (signal === "Meets standard") return "success";
   return "primary";
 }
 
@@ -835,11 +851,4 @@ function clampPercent(value: number): number {
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat().format(value);
-}
-
-function readScoreSignal(value: number | null): string {
-  if (value === null) return "Awaiting results";
-  if (value >= 85) return "Strong";
-  if (value >= 70) return "Passing";
-  return "Review needed";
 }
