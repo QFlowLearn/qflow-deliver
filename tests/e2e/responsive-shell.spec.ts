@@ -32,7 +32,7 @@ test("tablet assessments workspace stays usable without horizontal overflow", as
   await page.getByTestId("institutional-login-button").click();
   await page.getByTestId("nav-link-assessments").click();
 
-  await expect(page).toHaveURL(/\/assessments$/);
+  await expect(page).toHaveURL(/\/assessments(?:\?[^#]*)?$/);
   await expect(page.getByTestId("assessment-new-button")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 

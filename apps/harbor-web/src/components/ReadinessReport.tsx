@@ -118,14 +118,18 @@ export function ReadinessReport({ id }: { id: string }) {
                   <tr key={r.id}>
                     <th scope="row">
                       {r.name}
-                      <br />
-                      {r.reference}
+                      <details>
+                        <summary>Reference</summary>
+                        {r.reference}
+                      </details>
                     </th>
                     <td>{r.sitting}</td>
                     <td>
                       {r.checkedAt ? new Date(r.checkedAt).toLocaleString() : "—"}
-                      <br />
-                      {r.configuration}
+                      <details>
+                        <summary>Configuration</summary>
+                        {r.configuration}
+                      </details>
                     </td>
                     <td>
                       {r.status}

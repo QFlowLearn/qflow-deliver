@@ -137,7 +137,12 @@ export function ExamSittings({ id, title, originals, refresh, form }: Props) {
                 <strong>
                   {form ? form.assessmentTitle + " · v" + form.versionNumber : view.version}
                 </strong>
-                {form && <small>{view.version}</small>}
+                {form && (
+                  <details>
+                    <summary>Version ID</summary>
+                    {view.version}
+                  </details>
+                )}
               </div>
               <div>
                 Standard <strong>{view.standard}</strong>
@@ -503,7 +508,10 @@ export function ExamSittings({ id, title, originals, refresh, form }: Props) {
                         >
                           {p.name}
                         </button>
-                        <small>{p.id}</small>
+                        <details>
+                          <summary>Learner ID</summary>
+                          {p.id}
+                        </details>
                       </td>
                       <td>
                         <select

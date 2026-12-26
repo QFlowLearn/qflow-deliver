@@ -216,7 +216,7 @@ test("results ops page uses a dedicated route and renders Harbor-owned status ro
 
   await expect(page.getByTestId("nav-link-assessments")).toBeVisible();
   await page.getByTestId("nav-link-assessments").click();
-  await expect(page).toHaveURL(/\/assessments$/);
+  await expect(page).toHaveURL(/\/assessments(?:\?[^#]*)?$/);
   await expect(page.getByTestId("nav-link-results-ops")).toBeVisible();
   await page.getByTestId("nav-link-results-ops").click();
 

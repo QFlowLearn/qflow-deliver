@@ -582,3 +582,14 @@ details[open] > .advanced-summary::after {
 .assessments-page .workspace-grid:not(:has(.editor-card)) {
   grid-template-columns: minmax(0, 1fr);
 }
+
+.learner-options {
+  display: grid;
+  gap: 0.5rem;
+  max-height: 14rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.learner-options:empty {
+  display: none;
+}

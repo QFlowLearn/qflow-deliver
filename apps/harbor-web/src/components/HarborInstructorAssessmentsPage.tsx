@@ -1,3 +1,6 @@
+import { LearnerPicker } from "./LearnerPicker";
+import { DurationInput } from "./DurationInput";
+import { durationEntry, durationSeconds } from "@/lib/duration-entry";
 import { PackagePicker } from "./PackagePicker";
 import { ExamSittings } from "./ExamSittings";
 import { reportUiError } from "@/lib/ui-errors";
@@ -19,8 +22,8 @@ type AssignmentFormState = {
   availableUntil: string;
   reportingTimezone: string;
   maxAttempts: string;
-  timeLimitSeconds: string;
-  gracePeriodSeconds: string;
+  timeLimitEntry: string;
+  gracePeriodEntry: string;
   navigationMode: "linear" | "free";
   standaloneAllowed: boolean;
   iframeAllowed: boolean;
@@ -150,6 +153,10 @@ export default function HarborInstructorAssessmentsPage(_props: {
     );
 
     const canSaveAssignment = computed(() => {
+      if (
+        [form.timeLimitEntry, form.gracePeriodEntry].some((v) => Number.isNaN(durationSeconds(v)))
+      )
+        return false;
       if (!form.title.trim()) return false;
       if (draftMode.value === "edit") return true;
       return selectedPublishedVersion.value !== null;
@@ -183,14 +190,8 @@ export default function HarborInstructorAssessmentsPage(_props: {
           availableUntil: toDateTimeLocal(assignment.policySnapshot.availableUntil),
           reportingTimezone: assignment.policySnapshot.reportingTimezone,
           maxAttempts: String(assignment.policySnapshot.maxAttempts),
-          timeLimitSeconds:
-            assignment.policySnapshot.timeLimitSeconds === null
-              ? ""
-              : String(assignment.policySnapshot.timeLimitSeconds),
-          gracePeriodSeconds:
-            assignment.policySnapshot.gracePeriodSeconds === null
-              ? ""
-              : String(assignment.policySnapshot.gracePeriodSeconds),
+          timeLimitEntry: durationEntry(assignment.policySnapshot.timeLimitSeconds),
+          gracePeriodEntry: durationEntry(assignment.policySnapshot.gracePeriodSeconds),
           navigationMode: assignment.policySnapshot.navigationMode,
           standaloneAllowed: assignment.policySnapshot.standaloneAllowed,
           iframeAllowed: assignment.policySnapshot.iframeAllowed,
@@ -622,8 +623,8 @@ export default function HarborInstructorAssessmentsPage(_props: {
                     <span>
                       {state.form.maxAttempts || "1"} attempt
                       {state.form.maxAttempts === "1" ? "" : "s"} ·{" "}
-                      {state.form.timeLimitSeconds
-                        ? formatTimerDuration(Number(state.form.timeLimitSeconds))
+                      {state.form.timeLimitEntry
+                        ? formatTimerDuration(durationSeconds(state.form.timeLimitEntry) || 0)
                         : "No time limit"}
                     </span>
                   </span>
@@ -671,20 +672,18 @@ export default function HarborInstructorAssessmentsPage(_props: {
                       state.form.maxAttempts = value;
                     }}
                   />
-                  <TextInput
-                    label="Time Limit Seconds"
-                    value={state.form.timeLimitSeconds}
-                    inputMode="numeric"
+                  <DurationInput
+                    label="Time limit"
+                    value={state.form.timeLimitEntry}
                     onInput={(value) => {
-                      state.form.timeLimitSeconds = value;
+                      state.form.timeLimitEntry = value;
                     }}
                   />
-                  <TextInput
-                    label="Grace Seconds"
-                    value={state.form.gracePeriodSeconds}
-                    inputMode="numeric"
+                  <DurationInput
+                    label="Grace period"
+                    value={state.form.gracePeriodEntry}
                     onInput={(value) => {
-                      state.form.gracePeriodSeconds = value;
+                      state.form.gracePeriodEntry = value;
                     }}
                   />
                   <label class="field">
@@ -803,26 +802,33 @@ export default function HarborInstructorAssessmentsPage(_props: {
 
                 <div class="target-grid">
                   <section class="learner-target-picker">
-                    <div class="target-picker-header">
-                      <div>
-                        <strong>Learner Targets</strong>
-                        <p>{splitLinesOrCommas(state.form.learnerTargets).length} selected</p>
-                      </div>
-                    </div>
-                    <label class="field">
-                      <span>Learner IDs</span>
-                      <textarea
-                        value={state.form.learnerTargets}
-                        data-testid="assessment-learner-targets-input"
-                        rows={4}
-                        placeholder="learner_123"
-                        onInput={(event) => {
-                          state.form.learnerTargets = event.currentTarget.value;
-                        }}
-                      />
-                    </label>
+                    <LearnerPicker
+                      key={
+                        state.draftMode.value === "edit"
+                          ? selectedInstructorAssignmentId.value
+                          : "new"
+                      }
+                      selected={splitLinesOrCommas(state.form.learnerTargets)}
+                      change={(ids) => {
+                        state.form.learnerTargets = ids.join("\n");
+                      }}
+                    />
+                    <details>
+                      <summary>Paste learner IDs</summary>
+                      <label class="field">
+                        <span>Learner IDs</span>
+                        <textarea
+                          value={state.form.learnerTargets}
+                          data-testid="assessment-learner-targets-input"
+                          rows={4}
+                          placeholder="learner_123"
+                          onInput={(event) => {
+                            state.form.learnerTargets = event.currentTarget.value;
+                          }}
+                        />
+                      </label>
+                    </details>
                   </section>
-
                   <section class="section-target-picker">
                     <div class="target-picker-header">
                       <div>
@@ -940,8 +946,8 @@ function createEmptyForm(): AssignmentFormState {
     availableUntil: "",
     reportingTimezone: "America/New_York",
     maxAttempts: "1",
-    timeLimitSeconds: "1800",
-    gracePeriodSeconds: "30",
+    timeLimitEntry: "30",
+    gracePeriodEntry: "0:30",
     navigationMode: "free",
     standaloneAllowed: true,
     iframeAllowed: false,
@@ -965,8 +971,8 @@ function buildAssignmentRequest(form: AssignmentFormState): Omit<UpdateAssignmen
       availableUntil: toIsoStringOrNull(form.availableUntil),
       reportingTimezone: form.reportingTimezone.trim() || "America/New_York",
       maxAttempts: normalizeInteger(form.maxAttempts, 1),
-      timeLimitSeconds: normalizeNullableInteger(form.timeLimitSeconds),
-      gracePeriodSeconds: normalizeNullableInteger(form.gracePeriodSeconds),
+      timeLimitSeconds: durationSeconds(form.timeLimitEntry),
+      gracePeriodSeconds: durationSeconds(form.gracePeriodEntry),
       navigationMode: form.navigationMode,
       standaloneAllowed: form.standaloneAllowed,
       iframeAllowed: form.iframeAllowed,
@@ -1021,14 +1027,6 @@ function normalizeOptionalString(value: string): string | null {
 function normalizeInteger(value: string, fallback: number): number {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function normalizeNullableInteger(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-
-  const parsed = Number.parseInt(trimmed, 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function toDateTimeLocal(value: string | null): string {

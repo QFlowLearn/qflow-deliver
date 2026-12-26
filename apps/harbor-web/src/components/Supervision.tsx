@@ -408,7 +408,7 @@ export function Supervision({ id, title }: { id: string; title: string }) {
                   )}
                 </div>
                 {audit && (
-                  <details open>
+                  <details>
                     <summary>Timeline and evidence · {scopeName}</summary>
                     <ol>
                       {audit.map((a, i) => (
@@ -424,12 +424,9 @@ export function Supervision({ id, title }: { id: string; title: string }) {
                     <thead>
                       <tr>
                         <th>Student</th>
-                        <th>Sitting</th>
                         <th>Attendance</th>
                         <th>Remaining</th>
-                        <th>Confirmed save</th>
-                        <th>Last contact</th>
-                        <th>Local work</th>
+                        <th>Save and contact</th>
                         <th>Attention</th>
                       </tr>
                     </thead>
@@ -440,8 +437,8 @@ export function Supervision({ id, title }: { id: string; title: string }) {
                             <button type="button" onClick={() => select(r.id)}>
                               {r.name}
                             </button>
+                            <div>{r.room}</div>
                           </th>
-                          <td>{r.room}</td>
                           <td>
                             {r.attendance}
                             {r.proctor && (
@@ -457,7 +454,7 @@ export function Supervision({ id, title }: { id: string; title: string }) {
                           </td>
                           <td>{remaining(r, now)}</td>
                           <td>
-                            {time(r.live?.saved)}
+                            Saved {time(r.live?.saved)}
                             {r.attempt && (
                               <details>
                                 <summary>Receipts</summary>Help reference · {r.attempt.slice(-8)}
@@ -470,9 +467,7 @@ export function Supervision({ id, title }: { id: string; title: string }) {
                                 )}
                               </details>
                             )}
-                          </td>
-                          <td>{time(r.seen)}</td>
-                          <td>
+                            <div>Contact {time(r.seen)}</div>Local work ·
                             {r.pending === null
                               ? "Unknown"
                               : r.flags.includes("Contact overdue")

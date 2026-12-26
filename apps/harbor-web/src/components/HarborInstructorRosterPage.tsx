@@ -1,3 +1,5 @@
+import { DurationInput } from "./DurationInput";
+import { durationEntry, durationSeconds } from "@/lib/duration-entry";
 import { Supervision } from "./Supervision";
 import { ReadinessReport } from "./ReadinessReport";
 import { explainDecision } from "@harbor/attempt-protocol";
@@ -31,10 +33,10 @@ import {
 } from "@/components/instructor-roster/roster-page-helpers";
 
 type OverrideFormState = {
-  additionalTimeSeconds: string;
+  additionalTimeEntry: string;
   maxAttempts: string;
-  timeLimitSeconds: string;
-  gracePeriodSeconds: string;
+  timeLimitEntry: string;
+  gracePeriodEntry: string;
   singleColumn: boolean;
 };
 
@@ -85,10 +87,10 @@ export default function HarborInstructorRosterPage(props: {
     const selectedAccommodationProfileId = ref("");
     const createAndAssignProfile = ref(true);
     const overrideForm = reactive<OverrideFormState>({
-      additionalTimeSeconds: "",
+      additionalTimeEntry: "",
       maxAttempts: "",
-      timeLimitSeconds: "",
-      gracePeriodSeconds: "",
+      timeLimitEntry: "",
+      gracePeriodEntry: "",
       singleColumn: false,
     });
     let overrideDraft: {
@@ -318,12 +320,12 @@ export default function HarborInstructorRosterPage(props: {
     }
 
     function restoreOverrideForm(override: AssignmentLearnerOverrideRecord | null): void {
-      overrideForm.additionalTimeSeconds =
-        override?.policyOverrides.additionalTimeSeconds?.toString() ?? "";
+      overrideForm.additionalTimeEntry = durationEntry(
+        override?.policyOverrides.additionalTimeSeconds,
+      );
       overrideForm.maxAttempts = override?.policyOverrides.maxAttempts?.toString() ?? "";
-      overrideForm.timeLimitSeconds = override?.policyOverrides.timeLimitSeconds?.toString() ?? "";
-      overrideForm.gracePeriodSeconds =
-        override?.policyOverrides.gracePeriodSeconds?.toString() ?? "";
+      overrideForm.timeLimitEntry = durationEntry(override?.policyOverrides.timeLimitSeconds);
+      overrideForm.gracePeriodEntry = durationEntry(override?.policyOverrides.gracePeriodSeconds);
       overrideForm.singleColumn = override?.accommodations.rendererPnp.layoutSingleColumn ?? false;
     }
 
@@ -341,10 +343,10 @@ export default function HarborInstructorRosterPage(props: {
           assignmentId: draft.assignmentId,
           learnerId: draft.learnerId,
           policyOverrides: {
-            additionalTimeSeconds: normalizeOptionalInteger(overrideForm.additionalTimeSeconds),
+            additionalTimeSeconds: durationSeconds(overrideForm.additionalTimeEntry) ?? undefined,
             maxAttempts: normalizeOptionalInteger(overrideForm.maxAttempts),
-            timeLimitSeconds: normalizeOptionalInteger(overrideForm.timeLimitSeconds),
-            gracePeriodSeconds: normalizeOptionalInteger(overrideForm.gracePeriodSeconds),
+            timeLimitSeconds: durationSeconds(overrideForm.timeLimitEntry) ?? undefined,
+            gracePeriodSeconds: durationSeconds(overrideForm.gracePeriodEntry) ?? undefined,
           },
           accommodations: {
             rendererPnp: { layoutSingleColumn: overrideForm.singleColumn },
@@ -360,10 +362,10 @@ export default function HarborInstructorRosterPage(props: {
     }
 
     function resetOverrideForm(): void {
-      overrideForm.additionalTimeSeconds = "";
+      overrideForm.additionalTimeEntry = "";
       overrideForm.maxAttempts = "";
-      overrideForm.timeLimitSeconds = "";
-      overrideForm.gracePeriodSeconds = "";
+      overrideForm.timeLimitEntry = "";
+      overrideForm.gracePeriodEntry = "";
       overrideForm.singleColumn = false;
     }
 
@@ -637,22 +639,6 @@ export default function HarborInstructorRosterPage(props: {
                     <span class="status-pill">{row.latestAttempt.status}</span>
                   </div>
                   <p class="row-subline">{row.learner.email || row.learner.id}</p>
-                  <p class="row-meta">
-                    {row.latestScore && (
-                      <span>
-                        {formatScore(
-                          row.latestScore?.totalScore ?? null,
-                          row.latestScore?.maxScore ?? null,
-                        )}
-                      </span>
-                    )}
-                    {row.latestResultStatus && (
-                      <span>{formatResultStatus(row.latestResultStatus)}</span>
-                    )}
-                    <span>
-                      {row.attemptCount} attempt{row.attemptCount === 1 ? "" : "s"}
-                    </span>
-                  </p>
                 </button>
               ))}
             </section>
@@ -816,10 +802,14 @@ export default function HarborInstructorRosterPage(props: {
                 </form>
               )}
 
-            <details class="advanced-learner-panel" data-testid="learner-advanced-panel" open>
+            <details
+              class="advanced-learner-panel"
+              data-testid="learner-advanced-panel"
+              key={state.selectedLearnerId.value}
+            >
               <summary class="advanced-summary">
                 <span class="advanced-summary-copy">
-                  <strong>Advanced learner controls</strong>
+                  <strong>Overrides, accommodations and audit</strong>
                 </span>
               </summary>
 
@@ -830,20 +820,12 @@ export default function HarborInstructorRosterPage(props: {
                   </div>
 
                   <div class="field-grid">
-                    <label class="field">
-                      <span>Extra time seconds</span>
-                      <input
-                        value={state.overrideForm.additionalTimeSeconds}
-                        data-testid="override-additional-time-input"
-                        inputMode="numeric"
-                        onInput={(event) => {
-                          state.updateOverrideField(
-                            "additionalTimeSeconds",
-                            event.currentTarget.value,
-                          );
-                        }}
-                      />
-                    </label>
+                    <DurationInput
+                      label="Extra time"
+                      testId="override-additional-time-input"
+                      value={state.overrideForm.additionalTimeEntry}
+                      onInput={(value) => state.updateOverrideField("additionalTimeEntry", value)}
+                    />
                     <OverrideInput
                       label="Max Attempts"
                       value={state.overrideForm.maxAttempts}
@@ -851,20 +833,18 @@ export default function HarborInstructorRosterPage(props: {
                         state.updateOverrideField("maxAttempts", value);
                       }}
                     />
-                    <OverrideInput
+                    <DurationInput
                       label="Time limit"
-                      placeholder="Seconds"
-                      value={state.overrideForm.timeLimitSeconds}
+                      value={state.overrideForm.timeLimitEntry}
                       onInput={(value) => {
-                        state.updateOverrideField("timeLimitSeconds", value);
+                        state.updateOverrideField("timeLimitEntry", value);
                       }}
                     />
-                    <OverrideInput
+                    <DurationInput
                       label="Grace period"
-                      placeholder="Seconds"
-                      value={state.overrideForm.gracePeriodSeconds}
+                      value={state.overrideForm.gracePeriodEntry}
                       onInput={(value) => {
-                        state.updateOverrideField("gracePeriodSeconds", value);
+                        state.updateOverrideField("gracePeriodEntry", value);
                       }}
                     />
                   </div>
@@ -885,7 +865,14 @@ export default function HarborInstructorRosterPage(props: {
                       class="primary-action"
                       type="button"
                       data-testid="save-learner-override-button"
-                      disabled={instructorWorkspaceBusy.value}
+                      disabled={
+                        instructorWorkspaceBusy.value ||
+                        [
+                          state.overrideForm.additionalTimeEntry,
+                          state.overrideForm.timeLimitEntry,
+                          state.overrideForm.gracePeriodEntry,
+                        ].some((v) => Number.isNaN(durationSeconds(v)))
+                      }
                       onClick={() => void state.saveOverride()}
                     >
                       Save override

@@ -60,8 +60,9 @@ test("schedule 240 students, correct an import and preserve personal time across
     .selectOption((await published.json()).assessmentVersionId);
   await page.getByTestId("assessment-title-input").fill(seed);
   await page.getByText("Scheduling and attempt rules", { exact: true }).click();
-  await page.getByLabel("Time Limit Seconds").fill("7200");
+  await page.getByLabel("Time limit (minutes)").fill("120");
   await page.getByText("Targets", { exact: true }).click();
+  await page.getByText("Paste learner IDs", { exact: true }).click();
   await page.getByTestId("assessment-learner-targets-input").fill(learners.join("\n"));
   await page.getByTestId("assessment-section-targets-input").fill(section.id);
   await page.getByTestId("assessment-save-button").click();

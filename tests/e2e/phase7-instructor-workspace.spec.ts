@@ -64,7 +64,7 @@ test("instructor workspace handles assessment lifecycle, live intervention, and 
   const updatedAssignmentTitle = `${assignmentTitle} Final`;
 
   await page.getByTestId("nav-link-assessments").click();
-  await expect(page).toHaveURL(/\/assessments$/);
+  await expect(page).toHaveURL(/\/assessments(?:\?[^#]*)?$/);
   await page.setViewportSize({ width: 390, height: 844 });
   // Wait for the previous assignment to load before creating the test draft.
   await expect(
@@ -78,6 +78,7 @@ test("instructor workspace handles assessment lifecycle, live intervention, and 
   await page.getByTestId("assessment-package-select").selectOption(published.assessmentVersionId);
   await page.getByTestId("assessment-title-input").fill(assignmentTitle);
   await page.getByText("Targets", { exact: true }).click();
+  await page.getByText("Paste learner IDs", { exact: true }).click();
   await page.getByTestId("assessment-learner-targets-input").fill(learnerId);
   await page.getByTestId("assessment-save-button").click();
 
@@ -109,7 +110,7 @@ test("instructor workspace handles assessment lifecycle, live intervention, and 
   await expect(student.getByTestId("delivery-state")).toHaveText("active");
 
   await page.getByTestId("nav-link-roster").click();
-  await expect(page).toHaveURL(/\/roster$/);
+  await expect(page).toHaveURL(/\/roster(?:\?[^#]*)?$/);
 
   const learnerRow = page.getByTestId(`roster-row-${learnerId}`);
   await expect(learnerRow).toBeVisible();
@@ -119,9 +120,10 @@ test("instructor workspace handles assessment lifecycle, live intervention, and 
   await expect(transfer).toBeDisabled();
   await expect(learnerRow).not.toContainText("Submitted");
 
-  await page.getByTestId("override-additional-time-input").fill("600");
+  await page.getByTestId("learner-advanced-panel").locator("summary").first().click();
+  await page.getByTestId("override-additional-time-input").fill("10");
   await page.getByTestId("save-learner-override-button").click();
-  await expect(page.getByTestId("override-additional-time-input")).toHaveValue("600");
+  await expect(page.getByTestId("override-additional-time-input")).toHaveValue("10");
 
   await page.getByLabel("Incident reason", { exact: true }).fill("Verified network interruption");
   await page.getByLabel("Minutes", { exact: true }).fill("5");

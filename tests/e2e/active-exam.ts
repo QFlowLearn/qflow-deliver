@@ -1,3 +1,4 @@
+import { durationEntry } from "../../apps/harbor-web/src/lib/duration-entry";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -94,7 +95,7 @@ export async function activeExam(
   const assignmentTitle = `Scoring review ${parallelIndex}-${Date.now()}`;
 
   await page.getByTestId("nav-link-assessments").click();
-  await expect(page).toHaveURL(/\/assessments$/);
+  await expect(page).toHaveURL(/\/assessments(?:\?[^#]*)?$/);
   // Finish loading the previously selected assignment before opening the editor.
   await expect(
     page.locator(".intro-actions").getByRole("button", { name: "Refresh", exact: true }),
@@ -104,10 +105,11 @@ export async function activeExam(
   await page.getByTestId("assessment-title-input").fill(assignmentTitle);
   if (timeLimitSeconds) {
     await page.getByText("Scheduling and attempt rules", { exact: true }).click();
-    await page.getByLabel("Time Limit Seconds").fill(String(timeLimitSeconds));
-    await page.getByLabel("Grace Seconds").fill("0");
+    await page.getByLabel("Time limit (minutes)").fill(durationEntry(timeLimitSeconds));
+    await page.getByLabel("Grace period (minutes)").fill("0");
   }
   await page.getByText("Targets", { exact: true }).click();
+  await page.getByText("Paste learner IDs", { exact: true }).click();
   await page.getByTestId("assessment-learner-targets-input").fill(learnerId);
   await page.getByTestId("assessment-save-button").click();
 
