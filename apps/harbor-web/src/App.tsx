@@ -1,5 +1,6 @@
 import { InstitutionPage } from "@/components/InstitutionPage";
-import { institutionAccess } from "@/lib/runtime-session";
+import { SupportDesk } from "./components/SupportDesk";
+import { deskRequest, institutionAccess } from "@/lib/runtime-session";
 import { useRef, useState } from "preact/hooks";
 import { reportUiError } from "@/lib/ui-errors";
 import { examHref, examPages } from "@/lib/exam-navigation";
@@ -32,6 +33,7 @@ export type HarborPage =
   | "assessments"
   | "analytics"
   | "roster"
+  | "support"
   | "institution"
   | "manual-scoring"
   | "lms"
@@ -54,6 +56,7 @@ const PATH_BY_PAGE: Record<HarborPage, string> = {
   assessments: "/assessments",
   analytics: "/analytics",
   roster: "/roster",
+  support: "/support",
   institution: "/institution",
   "manual-scoring": "/manual-scoring",
   lms: "/lms",
@@ -80,6 +83,8 @@ function readPageFromLocation(): HarborPage {
       return "analytics";
     case "/roster":
       return "roster";
+    case "/support":
+      return "support";
     case "/institution":
       return "institution";
     case "/manual-scoring":
@@ -142,6 +147,7 @@ export default function App() {
       "assessments",
       "analytics",
       "roster",
+      "support",
       "institution",
       "manual-scoring",
       "lms",
@@ -259,10 +265,20 @@ export default function App() {
       }
       return items;
     });
+    const support = ref(false);
     const institution = ref({ manage: false, annual: false });
     watch(
       () => isOperatorWorkspace.value,
       (active) => {
+        if (active)
+          void deskRequest<{ authorized: boolean }>({ action: "access" }).then(
+            (v) => {
+              support.value = v.authorized;
+            },
+            () => {
+              support.value = false;
+            },
+          );
         if (active)
           void institutionAccess().then(
             (value) => {
@@ -294,6 +310,8 @@ export default function App() {
         items.push(createNavItem("institution", "Institution"));
       items.push(createNavItem("lms", "LMS"));
       items.push(createNavItem("results-ops", "Results"));
+      if (support.value || currentPage.value === "support")
+        items.push(createNavItem("support", "Support desk"));
       items.push(createNavItem("launch", "Launch"));
       return items;
     });
@@ -308,6 +326,7 @@ export default function App() {
     const railStatusLabel = computed(() => {
       if (isOperatorWorkspace.value) {
         if (currentPage.value === "results-ops") return "Results";
+        if (currentPage.value === "support") return "Support desk";
         if (currentPage.value === "institution") return "Institution";
         if (currentPage.value === "manual-scoring") return "Manual scoring";
         if (currentPage.value === "analytics") return "Analytics";
@@ -615,6 +634,7 @@ function renderPage(
   if (page === "home") return <HarborHomePage navigateTo={navigateTo} />;
   if (page === "assessments") return <HarborInstructorAssessmentsPage navigateTo={navigateTo} />;
   if (page === "analytics") return <HarborInstructorAnalyticsPage navigateTo={navigateTo} />;
+  if (page === "support") return <SupportDesk />;
   if (page === "institution") return <InstitutionPage />;
   if (page === "manual-scoring") return <HarborManualScoringPage />;
   if (page === "roster") return <HarborInstructorRosterPage navigateTo={navigateTo} />;

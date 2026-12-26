@@ -45,6 +45,8 @@ test("device readiness uses synthetic practice and a confirmed receipt without s
   await expect(dialog.getByText("Start practice")).toBeDisabled();
   await dialog.getByText("Request help").press("Enter");
   await expect(dialog).toContainText("Help requested");
+  const ref = (await dialog.innerText()).match(/Received · ([A-F0-9]{12})/)?.[1];
+  expect(ref).toBeTruthy();
   const report = async () =>
     (await page.request.get("/api/instructor/assignments/" + assignmentId + "/readiness")).json();
   await expect.poll(async () => (await report()).rows[0].help).toBe(true);
@@ -58,8 +60,14 @@ test("device readiness uses synthetic practice and a confirmed receipt without s
   await expect(student.getByTestId("delivery-state")).toHaveText("active");
   await expect(student.getByTestId("attempt-id")).toHaveText(/^practice_/);
   await expect(student.locator("body")).not.toContainText("Thomas Jefferson");
+  await student.getByRole("button", { name: "Get help", exact: true }).press("Enter");
+  const help = student.getByRole("dialog", { name: "Exam help" });
+  await expect(help).toContainText("Received · " + ref);
+  await help.getByRole("button", { name: "Close" }).press("Enter");
   await student.getByRole("radio", { name: /Circle/ }).press("Space");
+  await expect(student.getByTestId("next-item-button")).toBeEnabled();
   await student.getByTestId("next-item-button").press("Enter");
+  await expect(student.getByTestId("previous-item-button")).toBeEnabled();
   await student.getByTestId("previous-item-button").press("Enter");
   await expect(student.getByRole("radio", { name: /Circle/ })).toBeChecked();
   await student.getByTestId("next-item-button").click();
@@ -68,6 +76,7 @@ test("device readiness uses synthetic practice and a confirmed receipt without s
   await student.route("**/api/attempts/**/events", (route) =>
     route.request().postDataJSON()?.type === "submit.requested" ? route.abort() : route.continue(),
   );
+  await expect(student.getByTestId("submit-attempt-button")).toBeEnabled();
   await student.getByTestId("submit-attempt-button").press("Enter");
   await expect(student.getByTestId("pending-event-count")).toHaveText("1");
   expect((await report()).rows[0].status).toBe("In progress");

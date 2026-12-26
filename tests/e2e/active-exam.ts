@@ -94,9 +94,13 @@ export async function activeExam(
 
   const assignmentTitle = `Scoring review ${parallelIndex}-${Date.now()}`;
 
+  const existing = await page.request.get("/api/instructor/assignments");
+  expect(existing.ok()).toBe(true);
+  const hasSelection = (await existing.json()).assignments.length > 0;
   await page.getByTestId("nav-link-assessments").click();
   await expect(page).toHaveURL(/\/assessments(?:\?[^#]*)?$/);
-  // Finish loading the previously selected assignment before opening the editor.
+  // Refresh can be enabled before the initial roster has started loading.
+  if (hasSelection) await expect(page.getByTestId("selected-assessment-status")).toBeVisible();
   await expect(
     page.locator(".intro-actions").getByRole("button", { name: "Refresh", exact: true }),
   ).toBeEnabled();

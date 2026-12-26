@@ -1,5 +1,7 @@
 import { Advising } from "./Advising";
 import { ProctorEntry, ProctorCheck } from "./ProctorCheck";
+import { SupportPractice } from "./SupportPractice";
+import { SupportHelp } from "./SupportHelp";
 import { DeviceCheck } from "./DeviceCheck";
 import { SittingSummary } from "./SittingSummary";
 import { computed, useSetup } from "@/lib/preact-reactivity";
@@ -177,10 +179,17 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
       </section>
 
       {institutionalSession.value && (
-        <Advising
-          key={institutionalSession.value.learner.id}
-          actor={institutionalSession.value.learner.id}
-        />
+        <>
+          <details>
+            <summary>Exam-day practice</summary>
+            <SupportPractice />
+          </details>
+          <SupportHelp actor={institutionalSession.value.learner.id} />
+          <Advising
+            key={institutionalSession.value.learner.id}
+            actor={institutionalSession.value.learner.id}
+          />
+        </>
       )}
       {(institutionalSession.value || errorMessage.value.includes("another workstation")) && (
         <section class="assessment-board" aria-label="Assessments">
@@ -259,6 +268,10 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
                             {buildActionLabel(assignment)}
                           </button>
                         )}
+                        <SupportHelp
+                          actor={institutionalSession.value!.learner.id}
+                          assignment={assignment.assignmentId}
+                        />
                         {assignment.readinessAvailable && (
                           <DeviceCheck id={assignment.assignmentId} />
                         )}

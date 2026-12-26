@@ -1628,10 +1628,12 @@ export function contactStaff(
   submitting: boolean,
   access?: import("@harbor/attempt-protocol").BootstrapPayload["helpAccess"],
   transferredAt?: string,
+  symptom?: string,
+  thread?: boolean,
 ) {
   return postJson<import("@harbor/attempt-protocol").HelpState>(
     "/api/student/attempts/" + encodeURIComponent(attempt) + "/help",
-    { request, pending, submitting, access, transferredAt },
+    { request, pending, submitting, access, transferredAt, symptom, thread },
   );
 }
 
@@ -1648,3 +1650,9 @@ export function institutionAction<T>(command: Record<string, unknown>, token?: s
 }
 export const annualSources = () =>
   getJson<import("@harbor/attempt-protocol").EvidenceCatalog>(evidenceUrl + "?annual=1");
+export const deskRequest = <T>(body: Record<string, unknown>) => postJson<T>("/api/support", body);
+export const studentSupport = (body: Record<string, unknown>) =>
+  postJson<{ ticket?: import("@harbor/attempt-protocol").StudentTicket }>(
+    "/api/student/support",
+    body,
+  );

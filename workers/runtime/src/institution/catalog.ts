@@ -57,7 +57,7 @@ export async function catalog(
       "SELECT scope,minutes,readiness FROM institution_policies WHERE tenant=?",
     ),
     grants: await rows<"grants">(
-      "SELECT id,scope,actor,role,issuer,expires,revoked,issued FROM institution_grants WHERE tenant=? ORDER BY issued DESC",
+      "SELECT id,scope,actor,role,issuer,expires,revoked,issued FROM (SELECT * FROM institution_grants UNION ALL SELECT * FROM support_grants) WHERE tenant=? ORDER BY issued DESC",
     ),
     history: await rows<"history">(
       "SELECT at,actor,operation,scope,summary FROM institution_history WHERE tenant=? ORDER BY id DESC LIMIT 200",
@@ -71,6 +71,7 @@ export async function catalog(
  WHERE g.tenant=?1 AND g.role='invigilator' AND EXISTS (SELECT 1 FROM json_each(r.value,'$.supervisors') WHERE value=g.actor)`);
   const names = new Map([...all.units, ...all.exams].map((u) => [u.id, u.name]));
   for (const g of all.grants) {
+    if (g.role === "support") continue;
     g.effects = effects
       .filter((e) => e.id === g.id)
       .map((e) => [names.get(e.target), e.room].filter(Boolean).join(" · "));

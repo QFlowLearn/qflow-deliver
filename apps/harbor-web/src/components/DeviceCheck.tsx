@@ -115,7 +115,10 @@ export function DeviceCheck({ id }: { id: string }) {
           {busy ? "Checking…" : message}
           {info && (
             <p>
-              <strong>{info.status}</strong> · {nextStep(info)} {info.help && "Help requested."}
+              <strong>{info.status}</strong> · {nextStep(info)}{" "}
+              {info.caseId
+                ? "Help requested. Received · " + info.caseId
+                : info.help && "Help requested."}
             </p>
           )}
         </div>

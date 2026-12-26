@@ -6,6 +6,7 @@ export interface CheckRecord {
   device: string;
   reference: string;
   checked_at: string;
+  last_ready_at?: string | null;
   issue: CheckIssue | null;
   receipt: string | null;
   help_at: string | null;
@@ -84,7 +85,7 @@ export async function confirmPractice(
   if (event.type === "submit.requested" && receipt.attemptStatus === "submitted") {
     await db
       .prepare(
-        `UPDATE readiness_checks SET receipt=CASE WHEN saved_at IS NOT NULL THEN ? END,issue=CASE WHEN saved_at IS NULL THEN 'submission' END,checked_at=? WHERE practice_id=?`,
+        `UPDATE readiness_checks SET receipt=CASE WHEN saved_at IS NOT NULL THEN ? END,issue=CASE WHEN saved_at IS NULL THEN 'submission' END,checked_at=?2,last_ready_at=CASE WHEN saved_at IS NOT NULL THEN ?2 ELSE last_ready_at END WHERE practice_id=?3`,
       )
       .bind(receipt.receiptId, receipt.serverTimestamp, receipt.attemptId)
       .run();

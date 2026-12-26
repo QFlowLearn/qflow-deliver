@@ -235,12 +235,15 @@ export function InstitutionForms({
       <input type="search" value={search} onInput={(e) => filter(e.currentTarget.value)} />
     </label>
   );
-  const grantScopes = ["manager", "lead", "advisor", "approver"].includes(role)
-    ? list("school", "program", ...(role === "manager" ? [] : ["cohort"]))
-    : [
-        ...(role === "invigilator" ? [] : list("school", "program", "cohort", "course")),
-        ...exams.filter((e) => e.course),
-      ];
+  const grantScopes =
+    role === "support"
+      ? schools
+      : ["manager", "lead", "advisor", "approver"].includes(role)
+        ? list("school", "program", ...(role === "manager" ? [] : ["cohort"]))
+        : [
+            ...(role === "invigilator" ? [] : list("school", "program", "cohort", "course")),
+            ...exams.filter((e) => e.course),
+          ];
   return (
     <>
       <div class="campus-title">

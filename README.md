@@ -1,5 +1,7 @@
 # QFlow Deliver
 
+See [Exam-day support](docs/support.md) for scoped intake, room incidents, shift handoffs and practice.
+
 See [Institution administration](docs/institution.md) for school setup, delegated access, exam defaults and rollover.
 
 See [Annual accreditation review](docs/annual-review.md) for program measures and approved committee packets.

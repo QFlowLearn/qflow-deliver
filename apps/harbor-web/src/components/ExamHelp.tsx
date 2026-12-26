@@ -1,16 +1,24 @@
+import { SupportHelp } from "./SupportHelp";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { HelpState } from "@harbor/attempt-protocol";
 import { contactStaff } from "@/lib/runtime-session";
 import { useHarborRuntime } from "@/lib/harbor-runtime";
 
-export function ExamHelp({ attempt }: { attempt: string }) {
+export function ExamHelp({ attempt, submitted = false }: { attempt: string; submitted?: boolean }) {
   const runtime = useHarborRuntime();
   const [signal, setSignal] = useState<HelpState>();
-  const [failed, setFailed] = useState(false);
+  const key = "support-pending:" + attempt;
+  const [failed, setFailed] = useState(() => {
+    try {
+      return sessionStorage.getItem(key) ? "Saved on this device only." : "";
+    } catch {
+      return "";
+    }
+  });
   const [sending, setSending] = useState(false);
   const overlay = useRef<HTMLDialogElement>(null);
   const contact = useCallback(
-    async (request = false) => {
+    async (request = false, symptom?: string) => {
       if (request) setSending(true);
       try {
         const next = await contactStaff(
@@ -20,9 +28,19 @@ export function ExamHelp({ attempt }: { attempt: string }) {
           runtime.submissionState.value.status === "pending",
           runtime.bootstrappedSession.value?.payload.helpAccess,
           runtime.bootstrappedSession.value?.payload.session.transferredAt,
+          symptom,
+          true,
         );
         setSignal(next);
-        if (request) setFailed(false);
+        if (request) {
+          setFailed("");
+          try {
+            sessionStorage.removeItem(key);
+          } catch {
+            /*storage unavailable*/
+          }
+        }
+        if (submitted) return next.ticket;
         if (next.paused) {
           if (!overlay.current?.open) overlay.current?.showModal();
         } else {
@@ -35,15 +53,24 @@ export function ExamHelp({ attempt }: { attempt: string }) {
             await runtime.refreshAttemptPolicy();
           if (resumed && runtime.pendingReplayCount.value) await runtime.retryPendingWork();
         }
+        return next.ticket;
       } catch {
-        if (request) setFailed(true);
+        if (request) {
+          try {
+            sessionStorage.setItem(key, symptom ?? "Other");
+            setFailed("Saved on this device only.");
+          } catch {
+            setFailed("Help not confirmed.");
+          }
+        }
       } finally {
         if (request) setSending(false);
       }
     },
-    [attempt, runtime],
+    [attempt, runtime, key, submitted],
   );
   useEffect(() => {
+    if (submitted) return;
     const poll = () => void contact();
     poll();
     const timer = setInterval(poll, 5000);
@@ -52,26 +79,34 @@ export function ExamHelp({ attempt }: { attempt: string }) {
       clearInterval(timer);
       window.removeEventListener("online", poll);
     };
-  }, [attempt, contact]);
+  }, [attempt, contact, submitted]);
+  const thread = (
+    <SupportHelp
+      quick={submitted ? undefined : { busy: sending, send: () => void contact(true) }}
+      actor={attempt}
+      live={signal?.ticket}
+      contact={contact}
+    />
+  );
+  if (submitted) return thread;
   const controls = (
     <>
-      <button
-        class="text-action session-utility-action"
-        type="button"
-        disabled={sending || signal?.help === "Sent" || signal?.help === "Acknowledged"}
-        onClick={() => void contact(true)}
-      >
-        Request help
-      </button>
+      {thread}
       <span role="status">
         {failed
-          ? "Help not confirmed. Reconnect and retry or alert staff."
+          ? failed + " Reconnect and retry or alert the room supervisor."
           : sending
             ? "Sending…"
             : signal?.help
               ? "Help · " + signal.help
               : ""}
       </span>
+      {signal?.ticket && (
+        <span role="status">
+          {signal.ticket.team} ·{" "}
+          {signal.ticket.messages.at(-1)?.kind === "Reply" ? "New reply" : "Received"}
+        </span>
+      )}
     </>
   );
   return (

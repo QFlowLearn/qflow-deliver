@@ -62,6 +62,7 @@ export interface Watch {
   restricted: boolean;
 }
 export interface HelpState {
+  ticket?: import("./support").StudentTicket;
   continuity?: string;
   help: "Sent" | "Acknowledged" | "Resolved" | null;
   paused: string | null;

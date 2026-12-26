@@ -1,4 +1,5 @@
 import { RecoveryPanel } from "./RecoveryPanel";
+import { SupportHelp } from "./SupportHelp";
 import { ExamHelp } from "./ExamHelp";
 import { groupText } from "@/lib/group-language";
 import { GroupMaterial } from "./session/GroupMaterial";
@@ -147,6 +148,7 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
         practice ? (
           <section class="assessment-card">
             <h1>Ungraded practice</h1>
+            <SupportHelp actor="practice" practice={bootstrappedSession.value.payload.attemptId} />
             <p role="status">
               {submissionState.value.status === "confirmed"
                 ? "Practice receipt " + submissionState.value.receiptId
@@ -160,6 +162,9 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
         ) : (
           <>
             {runtime.recoverySummary.value.review.length > 0 && <RecoveryPanel />}
+            {bootstrappedSession.value.payload.launch.actor.kind === "student-learner" && (
+              <ExamHelp submitted attempt={bootstrappedSession.value.payload.attemptId} />
+            )}
             <Completion navigateTo={props.navigateTo} />
           </>
         )
@@ -211,6 +216,12 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
               )}
 
               <div class="assessment-topbar__actions">
+                {practice && (
+                  <SupportHelp
+                    actor="practice"
+                    practice={bootstrappedSession.value.payload.attemptId}
+                  />
+                )}
                 {!practice &&
                   bootstrappedSession.value.payload.launch.actor.kind === "student-learner" && (
                     <ExamHelp

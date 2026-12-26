@@ -1,4 +1,5 @@
 export const institutionRoles = {
+  support: "Support agent",
   manager: "Program access manager",
   scheduler: "Scheduler",
   coordinator: "Exam coordinator",

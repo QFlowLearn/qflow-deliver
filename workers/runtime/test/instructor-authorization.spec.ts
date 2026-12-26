@@ -1,4 +1,7 @@
 import type {
+  SupportQueue,
+  SupportDetail,
+  StudentTicket,
   InstitutionWorkspace,
   InstitutionPreview,
   TimingPreview,
@@ -206,7 +209,7 @@ async function assignment(xml = itemXml) {
 beforeEach(async () => {
   await applyD1Migrations(env.HARBOR_DB, env.TEST_MIGRATIONS);
   await env.HARBOR_DB.exec(
-    "DELETE FROM institution_history; DELETE FROM institution_grants; DELETE FROM institution_policies; DELETE FROM institution_exams; DELETE FROM institution_sections; DELETE FROM institution_courses; DELETE FROM institution_units; DELETE FROM staff_access_events; DELETE FROM staff_grants; DELETE FROM harbor_sessions; DELETE FROM learner_identities; DELETE FROM harbor_learners;",
+    "DELETE FROM support_cases; DELETE FROM support_settings; DELETE FROM support_incidents; DELETE FROM support_exports; DELETE FROM institution_history; DELETE FROM institution_grants; DELETE FROM institution_policies; DELETE FROM institution_exams; DELETE FROM institution_sections; DELETE FROM institution_courses; DELETE FROM institution_units; DELETE FROM staff_access_events; DELETE FROM staff_grants; DELETE FROM harbor_sessions; DELETE FROM learner_identities; DELETE FROM harbor_learners;",
   );
 });
 describe("staff authorization boundary", () => {
@@ -889,6 +892,141 @@ describe("scheduled administrations with authenticated users", () => {
     const course = await create("course", "STAT", school, period);
     return { invoke, preview, apply, create, school, period, program, group, course, admin };
   }
+  it("runs seven support conversations, one room recovery and a private handoff without changing exam authority", async () => {
+    const { apply, create, school, group, course, admin } = await campusFixture();
+    const other = await create("school", "Design");
+    const [agent, next, outsider] = await Promise.all([identity(), identity(), identity()]);
+    for (const [staff, scope] of [
+      [agent, school],
+      [next, school],
+      [outsider, other],
+    ] as const)
+      await apply({ operation: "grant", role: "support", actor: staff.learner.id, scope });
+    const students = await Promise.all(Array.from({ length: 7 }, () => identity()));
+    const ids = students.map((s) => s.learner.id);
+    const exam = await setup(ids);
+    const assignment = exam.assignmentId;
+    await apply({ operation: "roster", scope: group, people: ids });
+    await apply({ operation: "map", scope: course, cohorts: [group], sections: [group] });
+    await apply({ operation: "place", scope: course, assignment, expected: "2028-05-07" });
+    const room = sitting("B12", ids[3]);
+    room.learners = ids.slice(3);
+    const hall = sitting("Hall", ids[0]);
+    hall.learners = ids.slice(0, 3);
+    expect((await exam.read(plan(hall, room))).published).toBe(true);
+    const desk = async (
+      action: string,
+      body: Record<string, unknown> = {},
+      who = agent,
+      status = 200,
+    ) => {
+      const r = await request("/api/support", {
+        cookie: who.cookie,
+        method: "POST",
+        body: { action, ...body },
+      });
+      expect(r.status, await r.clone().text()).toBe(status);
+      return r;
+    };
+    const help = async (i: number, send = true) => {
+      const r = await request("/api/student/support", {
+        cookie: students[i].cookie,
+        method: "POST",
+        body: {
+          assignment,
+          send,
+          symptom: ["Cannot start", "Device check", "Provider check-in"][i] ?? "Connection lost",
+          urgency: i < 3 ? "Blocked start" : "Timed interruption",
+        },
+      });
+      expect(r.status, await r.clone().text()).toBe(200);
+      return (await r.json<{ ticket: StudentTicket }>()).ticket;
+    };
+    const tickets = await Promise.all(students.map((_, i) => help(i)));
+    const repeat = await help(0);
+    expect(repeat.id).toBe(tickets[0].id);
+    expect(repeat.messages).toHaveLength(2);
+    const queue = async (who = agent) => (await desk("queue", {}, who)).json<SupportQueue>();
+    expect((await queue()).cases).toHaveLength(7);
+    expect((await queue(outsider)).cases).toEqual([]);
+    const id = tickets[6].id;
+    const detail = async (who = agent) => (await desk("detail", { id }, who)).json<SupportDetail>();
+    expect((await detail()).metrics.first).toBeNull();
+    expect((await request(exam.path + "/schedule", { cookie: agent.cookie })).status).toBe(403);
+    await desk("settings", { target: 3, coverage: "08–12", retention: 7 }, agent, 403);
+    await desk("settings", { target: 3, coverage: "08–12", retention: 7 }, admin);
+    await desk("group", { id, ids: [repeat.id] }, agent, 400);
+    await desk("group", { id, ids: tickets.slice(3, 6).map((t) => t.id) });
+    await desk("broadcast", { id, text: "Room team is checking connectivity" });
+    const linked = (await queue()).cases.filter((t) => t.incident);
+    expect(linked).toHaveLength(4);
+    expect(new Set(linked.map((t) => t.incident)).size).toBe(1);
+    expect((await help(0, false)).messages).toHaveLength(2);
+    for (const t of tickets.slice(3, 6))
+      await desk("resolve", { id: t.id, text: "Resume on your device" });
+    await desk("recover", { id });
+    await desk("note", { id, text: "Private shift detail" });
+    await desk("handoff", {
+      id,
+      owner: next.learner.id,
+      team: "Site lead",
+      text: "Replacement requested",
+    });
+    const handoff = await detail(next);
+    expect(handoff.ticket).toMatchObject({
+      owner: next.learner.id,
+      resolved: null,
+      recovered: expect.any(String),
+    });
+    expect(handoff.events.map((e) => e.detail)).toContain("Private shift detail");
+    expect((await queue()).cases.filter((t) => t.resolved)).toHaveLength(3);
+    const own = JSON.stringify(await help(6, false));
+    expect(own).toContain("Room team");
+    expect(own).not.toContain("Private");
+    expect(own).not.toContain("Replacement");
+    expect(own).not.toContain(ids[3]);
+    for (const action of ["detail", "export"]) {
+      await desk(action, { id }, outsider, 404);
+      await desk(action, { id }, students[0], 403);
+    }
+    const bundle = await (await desk("export", { id })).text();
+    expect(bundle).toContain("Connection lost");
+    for (const secret of [
+      ids[6],
+      students[6].learner.displayName,
+      "Private shift detail",
+      "Replacement requested",
+      "Room team",
+      agent.learner.id,
+    ])
+      expect(bundle).not.toContain(secret);
+    expect((await detail()).exports).toMatchObject([{ actor: agent.learner.id }]);
+    await desk("accept", { id }, next);
+    await desk("unblock", { id }, next);
+    expect((await detail()).ticket).toMatchObject({ urgency: "Routine", resolved: null });
+    await env.HARBOR_DB.prepare("UPDATE support_cases SET resolved='2000-01-01' WHERE id=?")
+      .bind(tickets[4].id)
+      .run();
+    await desk("purge", {}, agent, 403);
+    await desk("purge", {}, admin);
+    expect((await queue()).cases).toHaveLength(6);
+    expect(await help(4, false)).toBeUndefined();
+    expect((await detail()).ticket.incident).toBeTruthy();
+    await desk("resolve", { id, text: "Replacement ready" }, next);
+    expect((await help(6)).id).toBe(id);
+    expect((await detail()).metrics.reopened).toBe(1);
+    await env.HARBOR_DB.prepare("UPDATE support_grants SET expires='2000-01-01' WHERE actor=?")
+      .bind(agent.learner.id)
+      .run();
+    for (const action of ["detail", "export"]) await desk(action, { id }, agent, 403);
+    expect((await detail(next)).ticket.resolved).toBeNull();
+    await desk(
+      "assist",
+      { learner: ids[1], assignment, symptom: "Device check", urgency: "Blocked start" },
+      next,
+    );
+    expect((await queue(next)).cases).toHaveLength(6);
+  });
   it("partitions a shared offering, restricts the real room and removes access in the same session", async () => {
     const { invoke, apply, create, school, period, program, group, course } = await campusFixture();
     const design = await create("school", "Design");

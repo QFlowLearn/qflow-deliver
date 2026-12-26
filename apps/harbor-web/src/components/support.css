@@ -1,0 +1,128 @@
+.support fieldset,
+.desk-panel,
+.support form,
+.support-drill,
+.support-help[open],
+.support-receipt {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.support [role="status"]:empty {
+  display: none;
+}
+.desk-panel,
+.support-drill {
+  background: var(--harbor-surface);
+  padding: clamp(1rem, 2vw, 1.5rem);
+  border: 1px solid var(--harbor-line);
+  border-radius: var(--harbor-radius-lg);
+}
+.support label,
+.support-help label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  min-width: 0;
+}
+.support :is(select, input:not([type="checkbox"]), textarea),
+.support-help select,
+.support-drill select {
+  border: 1px solid var(--harbor-input-line);
+  border-radius: var(--harbor-radius-sm);
+  padding: 0.6rem;
+  background: var(--harbor-surface);
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+.support textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+.support form button,
+.support-drill button {
+  justify-self: start;
+  white-space: normal;
+  height: auto;
+}
+.desk-row {
+  color: inherit;
+  font: inherit;
+  font-size: 0.925rem;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--harbor-line);
+  text-align: left;
+  padding: 0.8rem 0.35rem;
+  display: grid;
+  gap: 0.7rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.desk-row:hover,
+.desk-row:focus-visible {
+  background: var(--harbor-surface-soft);
+}
+.desk-columns {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr;
+  gap: 2rem;
+}
+.desk-columns > div {
+  min-width: 0;
+}
+.support small {
+  display: block;
+  color: var(--harbor-copy);
+  font-size: 0.825rem;
+  margin-top: 0.25rem;
+}
+.support dl div,
+.desk-event {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--harbor-line);
+}
+.support dl div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+.support dd,
+.support-drill :is(p, h2),
+.support-help p {
+  margin: 0;
+}
+.support dt {
+  font-weight: 600;
+}
+.desk-event p,
+.desk-columns form {
+  margin-top: 0.5rem;
+}
+.support-help {
+  max-width: min(30rem, 95vw);
+  overflow-wrap: anywhere;
+  max-height: 90dvh;
+}
+.support-help .card-actions {
+  justify-content: space-between;
+}
+.support-help h2 {
+  margin: 0;
+}
+.support-receipt {
+  border-left: 3px solid var(--harbor-primary);
+  padding-left: 0.8rem;
+  gap: 0.4rem;
+}
+@media (max-width: 800px) {
+  .desk-columns {
+    grid-template-columns: 1fr;
+  }
+  .desk-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}

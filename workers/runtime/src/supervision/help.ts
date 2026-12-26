@@ -1,3 +1,4 @@
+import { conversation } from "../support/intake";
 import { monitor } from "../proctor/sessions";
 import { allowsHelp } from "./access";
 import type { HelpState } from "@harbor/attempt-protocol";
@@ -15,10 +16,10 @@ export async function help(c: AppContext) {
   const body = await readJsonObject(c.req.raw);
   const entry = await db
     .prepare(
-      "SELECT assignment_id,actor_id FROM attempt_entries WHERE id=? AND actor_kind='student-learner'",
+      "SELECT assignment_id,actor_id,(SELECT tenant_id FROM harbor_learners WHERE id=actor_id) tenant FROM attempt_entries WHERE id=? AND actor_kind='student-learner'",
     )
     .bind(attempt)
-    .first<{ assignment_id: string | null; actor_id: string }>();
+    .first<{ assignment_id: string | null; actor_id: string; tenant: string }>();
   if (!entry?.assignment_id) throw new LaunchRequestError(403, "Attempt unavailable");
   const assignment = entry.assignment_id;
   if (!(await allowsHelp(c.env.BOOTSTRAP_SIGNING_SECRET, attempt, body.access))) {
@@ -40,10 +41,10 @@ export async function help(c: AppContext) {
     .run();
   const previous = await db
     .prepare(
-      "SELECT acknowledged,resolved FROM exam_incidents WHERE attempt_id=? AND category='Student help' ORDER BY opened DESC LIMIT 1",
+      "SELECT id,acknowledged,resolved FROM exam_incidents WHERE attempt_id=? AND category='Student help' ORDER BY opened DESC LIMIT 1",
     )
     .bind(attempt)
-    .first<{ acknowledged: string | null; resolved: string | null }>();
+    .first<{ id: string; acknowledged: string | null; resolved: string | null }>();
   let help: HelpState["help"] = !previous
     ? null
     : previous.resolved
@@ -51,17 +52,36 @@ export async function help(c: AppContext) {
       : previous.acknowledged
         ? "Acknowledged"
         : "Sent";
+  let source = previous?.id;
   if (body.request === true && (!previous || previous.resolved) && state.status !== "submitted") {
     const { live } = await schedule(db, assignment);
     const room = live ? seatFor(live, entry.actor_id).name : "Assignment";
+    source = crypto.randomUUID();
     await db
       .prepare(
         "INSERT INTO exam_incidents(id,assignment_id,room,learner_id,attempt_id,category,reporter,opened,notes) VALUES(?,?,?,?,?,'Student help',?,?,'')",
       )
-      .bind(crypto.randomUUID(), assignment, room, entry.actor_id, attempt, entry.actor_id, now)
+      .bind(source, assignment, room, entry.actor_id, attempt, entry.actor_id, now)
       .run();
     help = "Sent";
   }
+  const ticket =
+    entry.tenant && (body.request === true || body.thread === true)
+      ? await conversation(
+          db,
+          entry.tenant,
+          entry.actor_id,
+          assignment,
+          body.request === true
+            ? {
+                symptom: typeof body.symptom === "string" ? body.symptom : "Other",
+                urgency: state.status === "submitted" ? "Routine" : "Timed interruption",
+                attempt,
+                source,
+              }
+            : undefined,
+        )
+      : undefined;
   const proctor = await monitor(c.env, attempt);
   let continuity: string | undefined;
   if (proctor && proctor !== "Admitted" && state.status !== "submitted") {
@@ -71,7 +91,13 @@ export async function help(c: AppContext) {
       continuity = "Proctor connection interrupted. " + info.continuity + " · " + info.support;
   }
   return Response.json(
-    { continuity, help, paused: state.paused, revision: state.revision } satisfies HelpState,
+    {
+      ticket,
+      continuity,
+      help,
+      paused: state.paused,
+      revision: state.revision,
+    } satisfies HelpState,
     { headers: { "cache-control": "no-store" } },
   );
 }

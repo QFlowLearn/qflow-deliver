@@ -250,6 +250,7 @@ export async function plan(
       if (!Object.hasOwn(institutionRoles, role) || target.id === actor)
         reject("Choose a different staff member and a role.", target.id === actor ? 403 : 400);
       const u = active.find((x) => x.id === scope);
+      if (role === "support" && u?.kind !== "school") reject("Choose a school for support access.");
       const program = u && ["school", "program", "cohort"].includes(u.kind);
       const delegated = ["advisor", "lead", "approver", "manager"].includes(role);
       if (!data.admin && (!["advisor", "lead"].includes(role) || !program))
@@ -291,19 +292,29 @@ export async function plan(
         errors.push("An active grant already exists.");
       summary = institutionRoles[role] + " · " + target.name + " · " + label(scope);
       changes.push("Expires · " + (until ?? "No expiration"));
-      const targets = delegated
-        ? await db
-            .prepare(
-              "SELECT cohort id FROM institution_scope WHERE tenant=?1 AND ?2 IN (school,program,cohort)",
-            )
-            .bind(tenant, scope)
-            .all<{ id: string }>()
-        : await db
-            .prepare("SELECT assignment id FROM institution_exam_scopes WHERE tenant=? AND scope=?")
-            .bind(tenant, scope)
-            .all<{ id: string }>();
+      const targets =
+        role === "support"
+          ? { results: [{ id: scope }] }
+          : delegated
+            ? await db
+                .prepare(
+                  "SELECT cohort id FROM institution_scope WHERE tenant=?1 AND ?2 IN (school,program,cohort)",
+                )
+                .bind(tenant, scope)
+                .all<{ id: string }>()
+            : await db
+                .prepare(
+                  "SELECT assignment id FROM institution_exam_scopes WHERE tenant=? AND scope=?",
+                )
+                .bind(tenant, scope)
+                .all<{ id: string }>();
       for (const row of targets.results)
-        changes.push((delegated ? "Cohort · " : "Exam · ") + label(row.id) + " · " + row.id);
+        changes.push(
+          (role === "support" ? "Diagnostic access · " : delegated ? "Cohort · " : "Exam · ") +
+            label(row.id) +
+            " · " +
+            row.id,
+        );
       if (!targets.results.length)
         warnings.push(
           delegated
@@ -312,7 +323,9 @@ export async function plan(
         );
       if (role === "invigilator") warnings.push("No seats until named in a published room.");
       add(
-        "INSERT INTO institution_grants VALUES (?,?,?,?,?,?,NULL,?,?)",
+        role === "support"
+          ? "INSERT INTO support_grants VALUES (?,?,?,?,?,?,NULL,?,?)"
+          : "INSERT INTO institution_grants VALUES (?,?,?,?,?,?,NULL,?,?)",
         crypto.randomUUID(),
         tenant,
         target.id,
@@ -341,7 +354,9 @@ export async function plan(
         );
       else
         add(
-          "UPDATE institution_grants SET revoked=? WHERE tenant=? AND id=?",
+          grant.role === "support"
+            ? "UPDATE support_grants SET revoked=? WHERE tenant=? AND id=?"
+            : "UPDATE institution_grants SET revoked=? WHERE tenant=? AND id=?",
           at,
           tenant,
           grant.id,

@@ -31,6 +31,7 @@ export type CheckStatus =
   | "Ready"
   | "Alternative";
 export interface CheckSummary {
+  caseId?: string;
   status: CheckStatus;
   issue: CheckIssue | null;
   checkedAt: string | null;

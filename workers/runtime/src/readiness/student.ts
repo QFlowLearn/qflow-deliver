@@ -22,6 +22,7 @@ import {
   buildStudentLaunchActor,
   requireAssignmentTargetEligibility,
 } from "../routes/launch";
+import { conversation } from "../support/intake";
 import { readJsonObject } from "../routes/route-request-utils";
 import { readAssignmentIdParam } from "../routes/route-params";
 import {
@@ -81,10 +82,10 @@ export async function studentReadiness(c: AppContext) {
     assignment.assessmentVersionId,
   );
   const { requirements, digest } = await configuration(content, policy, snapshot, seat?.proctor);
-  async function status() {
+  async function status(caseId?: string) {
     const row = await readCheck(db, id, learnerId);
     return Response.json(
-      { ...summarize(row ?? undefined, digest, device), requirements },
+      { ...summarize(row ?? undefined, digest, device), requirements, caseId },
       { headers: { "cache-control": "no-store" } },
     );
   }
@@ -97,7 +98,11 @@ export async function studentReadiness(c: AppContext) {
       .prepare("UPDATE readiness_checks SET help_at=? WHERE assignment_id=? AND learner_id=?")
       .bind(new Date().toISOString(), id, learnerId)
       .run();
-    return status();
+    const ticket = await conversation(db, tenantId, learnerId, id, {
+      symptom: "Device check",
+      urgency: "Blocked start",
+    });
+    return status(ticket?.id);
   }
   if (
     body.action === "fail" &&

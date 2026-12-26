@@ -1,3 +1,4 @@
+import { desk, studentHelp } from "./support/routes";
 import { institution } from "./institution/routes";
 import { Hono } from "hono";
 import type { Env } from "./env";
@@ -30,6 +31,8 @@ export function createApp(input: {
   app.route("/api/lti", createPublicLtiRoutes());
   app.get("/api/institution", institution);
   app.post("/api/institution", institution);
+  app.post("/api/support", desk);
+  app.post("/api/student/support", studentHelp);
   app.route("/api/instructor", createInstructorRoutes(input));
   app.route("/api/launch", createLaunchRoutes());
   app.route("/api/qflow", createQflowSsoRoutes());
