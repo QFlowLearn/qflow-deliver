@@ -373,6 +373,16 @@ it("tracks two linked requirements through a real annual packet correction and p
   expect(next.rows[1].links[0].entry.origin).toContain(cycle);
   expect(next.rows[2].decision).toBeUndefined();
   expect(await bytes()).toEqual(first);
+  const other = await view({ ...spec, name: "Évaluation 医学" });
+  const alt = await view({ operation: "publish", approved: "yes", cycle: other.selected });
+  const alternative = await JSZip.loadAsync(
+    await (
+      await call({ operation: "download", cycle: other.selected, id: alt.editions[0].id })
+    ).arrayBuffer(),
+  );
+  expect(alternative.file("index.pdf")).toBeNull();
+  expect(await alternative.file("index.html")!.async("string")).toContain("Évaluation 医学");
+  expect(await alternative.file("receipt.csv")!.async("string")).toContain("PDF omitted");
   await sql("INSERT INTO competency_reporting_policy VALUES('tenant_local_demo',11)");
   expect((await call(request)).status).toBe(403);
   const restricted = await view({ operation: "view", cycle });

@@ -7,7 +7,12 @@ import { type APIRequestContext, type Page, expect, test } from "@playwright/tes
 // All three workflows create assignments in the same instructor and learner workspace.
 test.describe.configure({ mode: "default" });
 
-async function submittedExam(page: Page, request: APIRequestContext, parallelIndex: number) {
+async function submittedExam(
+  page: Page,
+  request: APIRequestContext,
+  parallelIndex: number,
+  input: "pointer" | "keyboard" = "pointer",
+) {
   const { student, assignmentId, assignmentTitle, learnerAction } = await activeExam(
     page,
     request,
@@ -17,7 +22,13 @@ async function submittedExam(page: Page, request: APIRequestContext, parallelInd
   await expect(student).toHaveURL(/\/session$/);
   await expect(student.getByTestId("delivery-state")).toHaveText("active");
 
-  await student.getByText("Thomas Jefferson", { exact: true }).click();
+  const choice = student.getByRole("radio", { name: /Thomas Jefferson/ });
+  if (input === "keyboard") await choice.press("Space");
+  else await choice.click();
+  await expect(choice).toBeChecked();
+  await expect(student.getByTestId("student-sync-status")).toContainText("Server confirmed");
+  await student.reload();
+  await expect(choice).toBeChecked();
   for (let i = 2; i <= 12; i++) {
     await student.getByTestId("next-item-button").click();
     await expect(student.getByTestId("current-item-position")).toHaveText(
@@ -33,79 +44,80 @@ async function submittedExam(page: Page, request: APIRequestContext, parallelInd
   return { student, score, assignmentTitle, assignmentId };
 }
 
-test("instructor previews, applies and reverses corrections to a submitted exam using the keyboard", async ({
-  page,
-  request,
-}, testInfo) => {
-  const { student, score } = await submittedExam(page, request, testInfo.parallelIndex);
-  const open = page.getByRole("button", { name: "Adjust scoring" });
-  await open.press("Enter");
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(/George Washington/)).toBeVisible();
-  await dialog.getByLabel("Scoring decision").selectOption("accept-additional-response");
-  await dialog.getByLabel("Answer choice").selectOption("C");
-  const preview = dialog.getByRole("button", { name: "Preview changes" });
-  await expect(preview).toBeDisabled();
-  await dialog.getByLabel("Reason").fill("Both readings are defensible");
-  await preview.press("Enter");
-  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
-  await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
-  await dialog.getByText("Individual changes").click();
-  await expect(dialog.getByRole("row", { name: /Morgan Lee/ })).toContainText("8.33");
-  await dialog.getByRole("button", { name: "Edit decision" }).press("Enter");
-  await expect(dialog.getByLabel("Reason")).toHaveValue("Both readings are defensible");
-  await preview.press("Enter");
-  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
-  await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
-  await student.reload();
-  await student.getByRole("button", { name: "View results" }).click();
-  await expect(score).toHaveText("0 / 12");
-  await dialog.getByRole("button", { name: "Apply correction" }).press("Enter");
-  await expect(dialog.getByText("Correction applied.")).toBeVisible();
-  await student.reload();
-  await student.getByRole("button", { name: "View results" }).click();
-  await expect(score).toHaveText("1 / 12");
-  await dialog.getByLabel("Scoring decision").selectOption("reverse");
-  await dialog.getByLabel("Reason").fill("Original key verified");
-  await preview.press("Enter");
-  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
-  await expect(dialog.getByRole("alert")).toContainText("lower 1 score");
-  await dialog.getByRole("button", { name: "Confirm reversal" }).press("Enter");
-  await expect(dialog.getByText("Correction reversed.")).toBeVisible();
-  await student.reload();
-  await student.getByRole("button", { name: "View results" }).click();
-  await expect(score).toHaveText("0 / 12");
-  await dialog.getByRole("combobox", { name: "Question", exact: true }).selectOption("item-12");
-  await expect(dialog.getByRole("row", { name: "Omitted 1" })).toBeVisible();
-  await dialog.getByLabel("Scoring decision").selectOption("award-full-credit");
-  await dialog.getByLabel("Reason").fill("Missing illustration");
-  await preview.press("Enter");
-  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
-  await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
-  await dialog.getByRole("button", { name: "Apply correction" }).press("Enter");
-  await expect(dialog.getByText("Correction applied.")).toBeVisible();
-  await dialog.getByLabel("Scoring decision").selectOption("exclude-from-score");
-  await dialog.getByLabel("Reason").fill("Omit from the exam");
-  await preview.press("Enter");
-  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
-  await expect(dialog.getByText(/Possible points 12 → 11/)).toBeVisible();
-  await dialog.getByRole("button", { name: "Apply correction" }).press("Enter");
-  await expect(dialog.getByText("Correction applied.")).toBeVisible();
-  await dialog.getByRole("combobox", { name: "Question", exact: true }).selectOption("item-1");
-  await dialog.getByLabel("Scoring decision").selectOption("set-correct-response");
-  await dialog.getByLabel("Answer choice").selectOption("C");
-  await dialog.getByLabel("Reason").fill("Verified a keying error");
-  await preview.press("Enter");
-  await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
-  await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
-  await dialog.getByRole("button", { name: "Apply correction" }).press("Enter");
-  await expect(dialog.getByText("Correction applied.")).toBeVisible();
-  await student.reload();
-  await student.getByRole("button", { name: "View results" }).click();
-  await expect(score).toHaveText("1 / 11");
-  await page.keyboard.press("Escape");
-  await expect(open).toBeFocused();
-});
+for (const input of ["keyboard", "pointer"] as const)
+  test(
+    "instructor previews, applies and reverses corrections to shuffled " + input + " answers",
+    async ({ page, request }, testInfo) => {
+      const { student, score } = await submittedExam(page, request, testInfo.parallelIndex, input);
+      const open = page.getByRole("button", { name: "Adjust scoring" });
+      await open.press("Enter");
+      const dialog = page.getByRole("dialog");
+      await expect(dialog.getByText(/George Washington/)).toBeVisible();
+      await dialog.getByLabel("Scoring decision").selectOption("accept-additional-response");
+      await dialog.getByLabel("Answer choice").selectOption("C");
+      const preview = dialog.getByRole("button", { name: "Preview changes" });
+      await expect(preview).toBeDisabled();
+      await dialog.getByLabel("Reason").fill("Both readings are defensible");
+      await preview.press("Enter");
+      await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
+      await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
+      await dialog.getByText("Individual changes").click();
+      await expect(dialog.getByRole("row", { name: /Morgan Lee/ })).toContainText("8.33");
+      await dialog.getByRole("button", { name: "Edit decision" }).press("Enter");
+      await expect(dialog.getByLabel("Reason")).toHaveValue("Both readings are defensible");
+      await preview.press("Enter");
+      await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
+      await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
+      await student.reload();
+      await student.getByRole("button", { name: "View results" }).click();
+      await expect(score).toHaveText("0 / 12");
+      await dialog.getByRole("button", { name: "Apply correction" }).press("Enter");
+      await expect(dialog.getByText("Correction applied.")).toBeVisible();
+      await student.reload();
+      await student.getByRole("button", { name: "View results" }).click();
+      await expect(score).toHaveText("1 / 12");
+      await dialog.getByLabel("Scoring decision").selectOption("reverse");
+      await dialog.getByLabel("Reason").fill("Original key verified");
+      await preview.press("Enter");
+      await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
+      await expect(dialog.getByRole("alert")).toContainText("lower 1 score");
+      await dialog.getByRole("button", { name: "Confirm reversal" }).press("Enter");
+      await expect(dialog.getByText("Correction reversed.")).toBeVisible();
+      await student.reload();
+      await student.getByRole("button", { name: "View results" }).click();
+      await expect(score).toHaveText("0 / 12");
+      await dialog.getByRole("combobox", { name: "Question", exact: true }).selectOption("item-12");
+      await expect(dialog.getByRole("row", { name: "Omitted 1" })).toBeVisible();
+      await dialog.getByLabel("Scoring decision").selectOption("award-full-credit");
+      await dialog.getByLabel("Reason").fill("Missing illustration");
+      await preview.press("Enter");
+      await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
+      await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
+      await dialog.getByRole("button", { name: "Apply correction" }).press("Enter");
+      await expect(dialog.getByText("Correction applied.")).toBeVisible();
+      await dialog.getByLabel("Scoring decision").selectOption("exclude-from-score");
+      await dialog.getByLabel("Reason").fill("Omit from the exam");
+      await preview.press("Enter");
+      await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
+      await expect(dialog.getByText(/Possible points 12 → 11/)).toBeVisible();
+      await dialog.getByRole("button", { name: "Apply correction" }).press("Enter");
+      await expect(dialog.getByText("Correction applied.")).toBeVisible();
+      await dialog.getByRole("combobox", { name: "Question", exact: true }).selectOption("item-1");
+      await dialog.getByLabel("Scoring decision").selectOption("set-correct-response");
+      await dialog.getByLabel("Answer choice").selectOption("C");
+      await dialog.getByLabel("Reason").fill("Verified a keying error");
+      await preview.press("Enter");
+      await expect(dialog.locator('form > [tabindex="-1"]')).toBeFocused();
+      await expect(dialog.getByText(/1 increased · 0 decreased/)).toBeVisible();
+      await dialog.getByRole("button", { name: "Apply correction" }).press("Enter");
+      await expect(dialog.getByText("Correction applied.")).toBeVisible();
+      await student.reload();
+      await student.getByRole("button", { name: "View results" }).click();
+      await expect(score).toHaveText("1 / 11");
+      await page.keyboard.press("Escape");
+      await expect(open).toBeFocused();
+    },
+  );
 
 test("faculty review survives a cancelled preview, an applied correction and reopening", async ({
   page,
@@ -199,6 +211,18 @@ test("faculty review survives a cancelled preview, an applied correction and reo
     original: { mean: 0 },
     final: { mean: expect.closeTo(8.333333, 5) },
   });
+  const htmlDownload = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download HTML" }).press("Enter");
+  const exportedHtml = readFileSync(await (await htmlDownload).path(), "utf8");
+  expect(exportedHtml).not.toMatch(privateText);
+  const copy = await page.context().newPage();
+  await copy.setContent(exportedHtml);
+  await expect(copy.locator("html")).toHaveAttribute("lang", "en-US");
+  await expect(copy.getByRole("heading", { level: 1 })).toHaveText(report.title);
+  await expect(copy.getByRole("table")).toHaveCount(2);
+  expect(await copy.getByRole("rowheader").count()).toBeGreaterThan(0);
+  await expect(copy.locator("body")).toContainText(report.summary);
+  await copy.close();
   const download = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Download PDF" }).click();
   const file = await download;

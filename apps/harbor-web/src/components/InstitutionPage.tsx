@@ -1,3 +1,4 @@
+import { Accessibility } from "./Accessibility";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type {
   EvidenceCatalog,
@@ -91,7 +92,7 @@ export function InstitutionPage() {
   const tabs = [
     ...(data
       ? data.admin
-        ? ["Structure", "Enrollment", "Access", "Policies", "Rollover", "Activity"]
+        ? ["Structure", "Enrollment", "Access", "Policies", "Rollover", "Activity", "Accessibility"]
         : ["Enrollment", "Access", "Activity"]
       : []),
     ...(annual ? ["Annual review"] : []),
@@ -119,7 +120,9 @@ export function InstitutionPage() {
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {busy && <p role="status">Loading…</p>}
-      {page === "Accreditation" && register ? (
+      {page === "Accessibility" && data?.admin ? (
+        <Accessibility />
+      ) : page === "Accreditation" && register ? (
         <Accreditation />
       ) : page === "Annual review" && annual ? (
         <AnnualEvidence catalog={annual} />

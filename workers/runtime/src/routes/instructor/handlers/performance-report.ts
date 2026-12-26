@@ -1,3 +1,4 @@
+import { performanceHtml } from "../../../reports/performance-html";
 import { amendmentPlan, approveAmendment } from "../../../results/standard-amendments";
 import { withAssignment, type InstructorContext } from "../context";
 import { readJsonObject } from "../../route-request-utils";
@@ -6,7 +7,8 @@ import { LaunchRequestError } from "../../../launch/create-preview-attempt";
 export function handlePerformanceReport(c: InstructorContext) {
   c.header("Cache-Control", "private, no-store");
   return withAssignment(c, async (scope, id) => {
-    const edition = c.req.query("pdf");
+    const html = c.req.query("html");
+    const edition = html ?? c.req.query("pdf");
     if (edition !== undefined && c.req.method === "GET") {
       const report = await scope.db
         .prepare("SELECT pdf,snapshot FROM performance_reports WHERE assignment_id=? AND id=?")
@@ -21,6 +23,12 @@ export function handlePerformanceReport(c: InstructorContext) {
         !snapshot.passing.startsWith("Passing outcomes suppressed")
       )
         throw new LaunchRequestError(403, "Cohort too small for this edition.");
+      if (html !== undefined)
+        return c.body(performanceHtml(snapshot), 200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="' + snapshot.id + '.html"',
+        });
+      if (snapshot.pdfLimitation) throw new LaunchRequestError(409, snapshot.pdfLimitation);
       return c.body(new Uint8Array(report.pdf), 200, {
         "Content-Type": "application/pdf",
         "Content-Disposition": 'attachment; filename="' + edition + '.pdf"',

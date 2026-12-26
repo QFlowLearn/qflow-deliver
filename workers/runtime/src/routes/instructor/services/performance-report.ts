@@ -248,7 +248,13 @@ export async function performanceWorkspace(
   };
   if (approval && event) {
     if (!results.length) throw new LaunchRequestError(409, "No submissions to report.");
-    const pdf = await buildPerformancePdf(draft);
+    const pdf = await buildPerformancePdf(draft).catch((err: unknown) => {
+      if (!(err instanceof LaunchRequestError) || err.status !== 400) throw err;
+      draft.pdfLimitation =
+        "PDF unavailable. The embedded fonts cannot reproduce all text. Download HTML for the complete edition.";
+      // Older schemas require a non-null BLOB. Never serve this marker as a PDF.
+      return new Uint8Array(0);
+    });
     await db.batch([
       db
         .prepare(

@@ -1535,10 +1535,17 @@ export function requestPerformanceReport(
   type Workspace = import("@harbor/attempt-protocol").PerformanceWorkspace;
   return approval ? postJson<Workspace>(path, approval) : getJson<Workspace>(path);
 }
-export async function downloadPerformanceReport(id: string, reportId: string) {
-  const response = await fetch(performancePath(id) + "?pdf=" + encodeURIComponent(reportId), {
-    headers: await createRuntimeContextHeaders(),
-  });
+export async function downloadPerformanceReport(
+  id: string,
+  reportId: string,
+  format: "html" | "pdf" = "pdf",
+) {
+  const response = await fetch(
+    performancePath(id) + "?" + format + "=" + encodeURIComponent(reportId),
+    {
+      headers: await createRuntimeContextHeaders(),
+    },
+  );
   if (!response.ok) throw await readRuntimeError(response);
   return response.blob();
 }
@@ -1689,6 +1696,8 @@ export async function integrityCopy(id: string, caseId: string) {
   return response.blob();
 }
 
+export const qualificationRequest = (body: Record<string, unknown>) =>
+  postJson<import("@harbor/attempt-protocol").AccessMatrix>("/api/accessibility", body);
 export const accreditationRequest = (input: Record<string, unknown>) =>
   postJson<import("@harbor/attempt-protocol").AccreditationWorkspace>("/api/accreditation", input);
 export async function accreditationDownload(program: string, cycle: string, id: string) {

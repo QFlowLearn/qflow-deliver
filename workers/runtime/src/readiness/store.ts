@@ -1,6 +1,8 @@
 import { readQtiResponseSnapshots, type AttemptEventEnvelope } from "@harbor/attempt-protocol";
 import type { CheckIssue, CheckSummary, CommitAttemptEventReceipt } from "@harbor/attempt-protocol";
 export interface CheckRecord {
+  access_requested_at?: string | null;
+  access_retested_at?: string | null;
   learner_id: string;
   configuration: string;
   device: string;
@@ -27,7 +29,15 @@ export function summarize(
     configuration: digest.slice(0, 12),
   };
   if (!row) return { ...common, status: "Not checked", issue: null };
-  if (row.alternative) return { ...common, status: "Alternative", issue: null };
+  if (row.access_requested_at && !row.access_retested_at && !row.alternative)
+    return { ...common, status: "Needs attention", issue: "access" };
+  const retesting =
+    row.access_requested_at &&
+    row.arranged_at &&
+    row.practice_id &&
+    row.checked_at >= row.arranged_at;
+  if (row.alternative && !row.access_retested_at && !retesting)
+    return { ...common, status: "Alternative", issue: null };
   const issue =
     row.configuration !== digest
       ? "configuration"
@@ -61,6 +71,13 @@ export async function recordCheck(
  configuration=excluded.configuration,device=excluded.device,checked_at=excluded.checked_at,issue=excluded.issue,practice_id=excluded.practice_id,receipt=NULL,saved_at=NULL`)
     .bind(id, learner, digest, device, ref, new Date().toISOString(), issue, attempt)
     .run();
+  if (issue === "access")
+    await db
+      .prepare(
+        "UPDATE readiness_checks SET access_requested_at=?, access_retested_at=NULL,alternative=NULL,arranged_at=NULL,arranged_by=NULL,help_at=?1 WHERE assignment_id=?2 AND learner_id=?3",
+      )
+      .bind(new Date().toISOString(), id, learner)
+      .run();
 }
 // This runs only for a receipt returned by the attempt coordinator. A browser
 // cannot promote a check to Ready by posting a status or a local submission.
@@ -85,7 +102,7 @@ export async function confirmPractice(
   if (event.type === "submit.requested" && receipt.attemptStatus === "submitted") {
     await db
       .prepare(
-        `UPDATE readiness_checks SET receipt=CASE WHEN saved_at IS NOT NULL THEN ? END,issue=CASE WHEN saved_at IS NULL THEN 'submission' END,checked_at=?2,last_ready_at=CASE WHEN saved_at IS NOT NULL THEN ?2 ELSE last_ready_at END WHERE practice_id=?3`,
+        `UPDATE readiness_checks SET access_retested_at=CASE WHEN saved_at IS NOT NULL AND access_requested_at IS NOT NULL AND arranged_at IS NOT NULL AND checked_at>=arranged_at THEN ?2 ELSE access_retested_at END,receipt=CASE WHEN saved_at IS NOT NULL THEN ? END,issue=CASE WHEN saved_at IS NULL THEN 'submission' END,checked_at=?2,last_ready_at=CASE WHEN saved_at IS NOT NULL THEN ?2 ELSE last_ready_at END WHERE practice_id=?3`,
       )
       .bind(receipt.receiptId, receipt.serverTimestamp, receipt.attemptId)
       .run();

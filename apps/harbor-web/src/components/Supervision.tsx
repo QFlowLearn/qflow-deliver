@@ -148,7 +148,10 @@ export function Supervision({
             excluded +
             " excluded · " +
             (results.length - applied - excluded) +
-            " not confirmed",
+            " not confirmed" +
+            (results.length === 1 && applied === 1 && results[0].deadline
+              ? " · Deadline " + time(results[0].deadline)
+              : ""),
         );
         setPreview(undefined);
         setPanel("Interventions");
@@ -465,7 +468,16 @@ export function Supervision({
                             <br />
                             {r.mark}
                           </td>
-                          <td>{remaining(r, now)}</td>
+                          <td>
+                            <span aria-live="off">{remaining(r, now)}</span>
+                            {r.live?.deadline && (
+                              <small>
+                                {" "}
+                                · Deadline{" "}
+                                <time dateTime={r.live.deadline}>{time(r.live.deadline)}</time>
+                              </small>
+                            )}
+                          </td>
                           <td>
                             Saved {time(r.live?.saved)}
                             {r.attempt && (

@@ -91,6 +91,24 @@ export function ReportWorkspace({ assignmentId }: { assignmentId: string }) {
             {edition && (
               <button
                 type="button"
+                class="secondary-action"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () =>
+                    downloadBlobFile({
+                      filename: report.id + ".html",
+                      blob: await downloadPerformanceReport(assignmentId, report.id, "html"),
+                    }),
+                  )
+                }
+              >
+                Download HTML
+              </button>
+            )}
+            {edition && report.pdfLimitation && <p role="status">{report.pdfLimitation}</p>}
+            {edition && !report.pdfLimitation && (
+              <button
+                type="button"
                 class="primary-action"
                 disabled={busy}
                 onClick={() =>
@@ -269,9 +287,15 @@ function ReportProof({ report: r }: { report: PerformanceReport }) {
               <tbody>
                 {section.rows.map((row) => (
                   <tr key={row[0]}>
-                    {row.map((value, i) => (
-                      <td key={i}>{value}</td>
-                    ))}
+                    {row.map((value, i) =>
+                      i === 0 ? (
+                        <th key={i} scope="row">
+                          {value}
+                        </th>
+                      ) : (
+                        <td key={i}>{value}</td>
+                      ),
+                    )}
                   </tr>
                 ))}
               </tbody>

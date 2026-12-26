@@ -39,6 +39,7 @@ function documentLayout(
       Producer: "QFlow Deliver",
     },
   });
+  let missingGlyph: string | undefined;
   const chunks: Buffer[] = [];
   const result = new Promise<Buffer>((resolve, reject) => {
     doc.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
@@ -74,12 +75,10 @@ function documentLayout(
     const source = (
       doc as unknown as { _font: { font: { hasGlyphForCodePoint: (n: number) => boolean } } }
     )._font.font;
+    // Drain the stream even when this edition must fall back to HTML.
+    // Throwing mid-layout leaves PDFKit's pending writes in the worker.
     for (const char of new Set(value))
-      if (!source.hasGlyphForCodePoint(char.codePointAt(0)!))
-        throw new LaunchRequestError(
-          400,
-          "The PDF fonts cannot print “" + char + "”. Use Latin text in the title and summaries.",
-        );
+      if (!source.hasGlyphForCodePoint(char.codePointAt(0)!)) missingGlyph ??= char;
     if (tag === "Artifact") doc.markContent(tag, { type: "Pagination" });
     else parent.add(doc.struct(tag, {}, doc.markStructureContent(tag)));
     doc.fillColor(color).text(value, x, top, { width: w, lineGap: 1 });
@@ -196,11 +195,17 @@ function documentLayout(
     y += 16;
   }
   newPage();
-  function finish() {
+  async function finish() {
     footer();
     root.end();
     doc.end();
-    return result;
+    const bytes = await result;
+    if (missingGlyph)
+      throw new LaunchRequestError(
+        400,
+        "The PDF fonts cannot print “" + missingGlyph + "”. Use the HTML edition.",
+      );
+    return bytes;
   }
   return {
     doc,

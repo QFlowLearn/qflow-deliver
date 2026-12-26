@@ -56,6 +56,17 @@ test("device readiness uses synthetic practice and a confirmed receipt without s
   });
   await dialog.getByRole("button", { name: "Check again" }).press("Enter");
   await expect(dialog.getByText("Start practice")).toBeEnabled();
+  await dialog.getByRole("button", { name: /blocked access tool/ }).press("Enter");
+  await expect(dialog).toContainText("notified privately");
+  const referred = (await report()).rows[0];
+  expect(referred.accessReview).toContain("Arrange alternative");
+  const approved = await page.request.post(
+    "/api/instructor/assignments/" + assignmentId + "/readiness",
+    { data: { learnerId: referred.id, reason: "Accessible workstation in room 2" } },
+  );
+  expect(approved.ok()).toBe(true);
+  await dialog.getByRole("button", { name: "Check again" }).press("Enter");
+  await expect(dialog).toContainText("Alternative");
   await dialog.getByText("Start practice").press("Enter");
   await expect(student.getByTestId("delivery-state")).toHaveText("active");
   await expect(student.getByTestId("attempt-id")).toHaveText(/^practice_/);
@@ -103,6 +114,7 @@ test("device readiness uses synthetic practice and a confirmed receipt without s
   await expect(learnerAction).toHaveText("Start Assessment");
   await check.press("Enter");
   await expect(dialog).toContainText("Ready");
+  expect((await report()).rows[0].accessReview).toContain("Practice received");
   expect((await report()).rows[0].status).toBe("Ready");
   await page.getByTestId("nav-link-roster").click();
   await page.getByRole("button", { name: "Device readiness" }).click();

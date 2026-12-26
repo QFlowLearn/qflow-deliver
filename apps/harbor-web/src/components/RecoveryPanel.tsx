@@ -1,4 +1,4 @@
-import { useState, useEffect } from "preact/hooks";
+import { useState, useEffect, useRef } from "preact/hooks";
 import { useHarborRuntime } from "@/lib/harbor-runtime";
 
 export function RecoveryPanel() {
@@ -15,12 +15,42 @@ export function RecoveryPanel() {
   }, []);
   const manifest = r.runtimeManifest.value;
   const session = r.bootstrappedSession.value?.payload.session;
+  const { confirmed, pending, receipt, review } = r.recoverySummary.value;
+  const timing = r.deliveryTiming.value;
+  const deadline = timing.softCloseAt ?? timing.expiresAt;
+  const previous = useRef(deadline);
+  const [revision, revise] = useState("");
+  useEffect(() => {
+    if (previous.current && deadline && previous.current !== deadline)
+      revise("Revised exam deadline · " + new Date(deadline).toLocaleString());
+    if (!deadline) revise("");
+    previous.current = deadline;
+  }, [deadline]);
+  const interrupted = useRef(!online);
+  const waiting = useRef<string[]>([]);
+  const [connection, announce] = useState("");
+  useEffect(() => {
+    if (!online) {
+      interrupted.current = true;
+      announce("Offline. Exam time still applies. Keep this tab open.");
+    }
+    if (pending.length) waiting.current = pending;
+    if (online && interrupted.current) {
+      if (pending.length) announce("Reconnected. Waiting for server confirmation.");
+      else {
+        const saved =
+          waiting.current.length > 0 &&
+          waiting.current.every((id) => confirmed.includes(id) && !review.includes(id));
+        announce(saved ? "Reconnected. Server confirmed your saved answers." : "Reconnected.");
+        interrupted.current = false;
+        waiting.current = [];
+      }
+    }
+  }, [online, pending, confirmed, review]);
   if (!manifest || !session) return null;
   const permit = r.bootstrappedSession.value?.payload.continuation;
   const pack = r.offlineWindow;
   const full = !!pack.complete.value;
-  const deadline = session.timing?.softCloseAt ?? session.timing?.expiresAt;
-  const { confirmed, pending, receipt, review } = r.recoverySummary.value;
   const numbers = (ids: string[]) =>
     manifest.itemOrder.flatMap((id, i) => (ids.includes(id) ? [i + 1] : [])).join(", ");
   const ahead = manifest.itemOrder
@@ -68,7 +98,13 @@ export function RecoveryPanel() {
           {!online && <p>{permit.recovery}</p>}
         </div>
       )}
-      <div role="status">
+      <div class="visually-hidden" role="status" aria-atomic="true" data-testid="connection-update">
+        {connection}
+      </div>
+      <div role="status" aria-atomic="true">
+        {revision}
+      </div>
+      <div>
         {!online && (
           <p>
             Offline · Exam time still applies.{" "}
@@ -83,12 +119,14 @@ export function RecoveryPanel() {
           <p>Deadline · {new Date(deadline).toLocaleString()}</p>
         )}
         {pending.length > 0 && (
-          <p data-testid="local-questions">
+          <p role="status" data-testid="local-questions">
             Saved on this device · Questions {numbers(pending)} awaiting confirmation
           </p>
         )}
         {review.length > 0 && (
-          <p>Received after close · Questions {numbers(review)} require staff review.</p>
+          <p role="alert">
+            Received after close · Questions {numbers(review)} require staff review.
+          </p>
         )}
       </div>
       {r.storageFailure.value && (

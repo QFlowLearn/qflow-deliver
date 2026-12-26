@@ -109,7 +109,7 @@ test("manual scoring page saves a draft and requires explicit release confirmati
   await expect(page.getByTestId("manual-scoring-page")).toBeVisible();
   await expect(page.getByRole("button", { name: "Morgan Lee" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Morgan Lee" }).click();
+  await page.getByRole("button", { name: "Morgan Lee" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Morgan Lee" })).toBeVisible();
   await expect(page.locator(".response-summary")).toHaveText("presidents-analysis.pdf");
   await expect(page.locator("#manual-max-score-input")).toHaveAttribute("max", "2");
@@ -118,14 +118,14 @@ test("manual scoring page saves a draft and requires explicit release confirmati
   await page.locator("#manual-max-score-input").fill("2");
   await page.locator("#manual-feedback-input").fill("Clear work.");
   await page.locator("#manual-note-input").fill("Rubric row B.");
-  await page.getByRole("button", { name: "Save draft" }).click();
+  await page.getByRole("button", { name: "Save draft" }).press("Enter");
   await expect(page.getByText("1.5 / 2")).toBeVisible();
 
-  await page.getByRole("button", { name: "Finalize attempt" }).click();
+  await page.getByRole("button", { name: "Finalize attempt" }).press("Enter");
   await expect(page.getByRole("button", { name: "Confirm release" })).toBeVisible();
   expect(finalized).toBe(false);
 
-  await page.getByRole("button", { name: "Confirm release" }).click();
+  await page.getByRole("button", { name: "Confirm release" }).press("Enter");
   await expect(page.getByText("No submitted attempts are awaiting manual scoring.")).toBeVisible();
   expect(saved).toBe(true);
   expect(finalized).toBe(true);

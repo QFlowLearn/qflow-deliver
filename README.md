@@ -1,5 +1,7 @@
 # QFlow Deliver
 
+See [Accessibility qualification](docs/accessibility.md) for the review matrix, private practice referrals and outstanding independent checks.
+
 See [Exam-day support](docs/support.md) for scoped intake, room incidents, shift handoffs and practice.
 
 See [Institution administration](docs/institution.md) for school setup, delegated access, exam defaults and rollover.

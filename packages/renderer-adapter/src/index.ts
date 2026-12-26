@@ -104,6 +104,7 @@ export interface RendererHostHandle {
   suspendAttempt(target: string): void;
   snapshotAttempt(target: string): void;
   scoreAttempt(target: string): void;
+  clearResponse?(id: string): boolean;
   getRenderedText(): string;
   getAnswerMaskChoiceRegions(): RendererAnswerMaskChoiceRegion[];
   getCatalogSupportResolution(
@@ -204,6 +205,19 @@ export class QtiRendererHost extends HTMLElement implements RendererHostHandle {
     );
   }
 
+  clearResponse(id: string) {
+    const state = this.playerHandle.serialize();
+    if (!state) return false;
+    const responses = { ...state.responses };
+    delete responses[id];
+    const interactionStates = { ...state.interactionStates };
+    delete interactionStates[id];
+    this.playerHandle.restore({ ...state, responses, interactionStates, validationMessages: [] });
+    const current = this.playerHandle.serialize();
+    if (!current || current.responses[id] != null) return false;
+    this.dispatchEvent(new CustomEvent("renderer-interaction-observed"));
+    return true;
+  }
   scoreAttempt(target: string): void {
     this.pendingCommand = "score";
     this.playerHandle.scoreAttempt(this.buildScoreAttemptOptions(target));

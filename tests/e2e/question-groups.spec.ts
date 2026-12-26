@@ -5,7 +5,7 @@ import { xml, createFixedOrderPackage } from "../fixtures/qti/fixed-order-fixtur
 
 const origin = "http://127.0.0.1:8787";
 for (const mode of ["shared", "staged"]) {
-  const width = 390;
+  const width = mode === "staged" ? 320 : 390;
   test(`uses ${mode} group at narrow width by keyboard`, async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     const seed = `groups-${mode}-${testInfo.parallelIndex}-${Date.now()}`;
@@ -31,7 +31,9 @@ for (const mode of ["shared", "staged"]) {
             prefix +
             (n + 1) +
             '_2"><p>Passage</p><img src="../assets/stimulus.svg" alt="Shared figure"/>' +
-            (n ? "<p>Later result</p>" : "") +
+            (n
+              ? "<p>Later result 83741</p>"
+              : "<table><caption>Quarterly data</caption><tr><th scope='col'>Quarter</th><th scope='col'>Sales</th></tr><tr><td>Q1</td><td>312</td></tr></table>") +
             "</div>",
         ),
       );
@@ -53,13 +55,31 @@ for (const mode of ["shared", "staged"]) {
       typeof version.assessmentVersionId !== "string"
     )
       throw new Error("Published version is invalid");
+    const delivered: string[] = [];
+    page.on("response", (res) => {
+      if (res.url().includes("/api/") && res.headers()["content-type"]?.includes("json"))
+        res
+          .text()
+          .then((t) => delivered.push(t))
+          .catch(() => {});
+    });
+    await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
     await page.goto(`/?mode=preview&assessmentVersionId=${version.assessmentVersionId}`);
     await expect(page.getByTestId("current-item-position")).toHaveText("Question 1 of 9");
     const attemptId = await page.getByTestId("attempt-id").textContent();
     if (!attemptId) throw new Error("Attempt identity is missing");
 
     const answer = page.getByRole("radio", { name: "B. 4" });
-    await answer.check();
+    if (mode === "staged") {
+      await expect(page.getByRole("cell", { name: "312" }).first()).toBeVisible();
+      expect(await page.locator("body").ariaSnapshot()).not.toContain("83741");
+      expect(delivered.join(" ")).not.toContain("83741");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      await answer.press("Space");
+      await expect(answer).toBeChecked();
+    } else await answer.check();
     await expect(page.getByText("Later result")).toHaveCount(0);
     await page.getByRole("button", { name: /Enlarge.*Shared figure/ }).press("Enter");
     await page.getByRole("button", { name: "Zoom in" }).press("Enter");
@@ -78,6 +98,7 @@ for (const mode of ["shared", "staged"]) {
     await next.press("Enter");
     await expect(page.getByTestId("current-item-id")).toHaveText("B");
     await expect(page.getByText("Later result").first()).toBeVisible();
+    await expect(page.locator(".group-progress [tabindex]").first()).toBeFocused();
     const previous = page.getByTestId("previous-item-button");
     if (mode === "shared") {
       await expect(page.getByText("200%", { exact: true })).toBeVisible();

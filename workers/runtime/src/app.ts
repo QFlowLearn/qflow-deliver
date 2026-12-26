@@ -1,3 +1,4 @@
+import { qualification } from "./readiness/qualification";
 import { accreditation } from "./accreditation/routes";
 import { prepared } from "./continuation/routes";
 import { desk, studentHelp } from "./support/routes";
@@ -31,6 +32,7 @@ export function createApp(input: {
   app.route("/api/auth", createAuthRoutes());
   app.route("/api/auth/password", createPasswordAuthRoutes());
   app.route("/api/lti", createPublicLtiRoutes());
+  app.post("/api/accessibility", qualification);
   app.post("/api/accreditation", accreditation);
   app.get("/api/institution", institution);
   app.post("/api/institution", institution);

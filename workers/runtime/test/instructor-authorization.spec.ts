@@ -1,3 +1,4 @@
+import { type AccessMatrix, accessStatement } from "@harbor/attempt-protocol";
 import {
   frameworkTemplate,
   type AccreditationWorkspace,
@@ -1727,6 +1728,115 @@ describe("scheduled administrations with authenticated users", () => {
     };
     return { exam, id, check, report, inspect, path, staff, learner };
   }
+  it("routes blocked tools to exam managers without disclosing access needs to a room supervisor", async () => {
+    const { exam, check, report, staff, id } = await readiness();
+    const supervisor = await identity();
+    await grant(supervisor.learner.id, "invigilator", exam.assignmentId);
+    const east = sitting("East", id);
+    east.supervisors = [supervisor.learner.id];
+    await exam.read(plan(east));
+    await env.HARBOR_DB.prepare(
+      "UPDATE assignments SET policy_snapshot_json=json_patch(policy_snapshot_json,?) WHERE id=?",
+    )
+      .bind(
+        JSON.stringify({
+          secureBrowserRequired: true,
+          secureBrowserProviderHint: "safe-exam-browser",
+          safeExamBrowser: { verificationMode: "config-key", configKeyHash: "b".repeat(64) },
+        }),
+        exam.assignmentId,
+      )
+      .run();
+    const student = await check("fail", { issue: "access", diagnosis: "Private condition" });
+    expect(await student.json()).toMatchObject({
+      issue: "access",
+      help: true,
+      status: "Needs attention",
+    });
+    const records = await report();
+    expect(records[0].accessReview).toContain("Approved tool blocked");
+    expect(JSON.stringify(records)).not.toContain("Private condition");
+    const limited = await request(staff, { cookie: supervisor.cookie });
+    expect(limited.status).toBe(200);
+    expect(await limited.text()).not.toMatch(
+      /accessReview|approved tool|Private condition|"access"/i,
+    );
+    const { configuration, requirements } = await (await check("inspect")).json<StudentCheck>();
+    expect(requirements.secure).toBe(true);
+    expect(
+      (
+        await request(staff, {
+          method: "POST",
+          cookie: exam.manager.cookie,
+          body: { learnerId: id, reason: "Approved workstation" },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await check("practice", { configuration })).status).toBe(403);
+    expect((await (await check("inspect")).json<StudentCheck>()).requirements.secure).toBe(true);
+  });
+  it("keeps evaluator evidence private and requires targeted manual retests even after a dependency rollback", async () => {
+    const { admin } = await campusFixture();
+    const other = await identity();
+    const call = (body: Record<string, unknown>, cookie = admin.cookie) =>
+      request("/api/accessibility", { method: "POST", body, cookie });
+    expect((await call({ operation: "view" }, other.cookie)).status).toBe(403);
+    const record = {
+      operation: "review",
+      date: "2025-01-01",
+      os: "Windows",
+      browser: "Edge",
+      technology: "Narrator",
+      interaction: "Match",
+      accommodation: "Extra time",
+      security: "Secure",
+      task: "Save and resume",
+      owner: "QA",
+      build: "A",
+      status: "Blocked",
+      dependencies: "player=1, secure=1",
+      limitation: "Focus lost",
+      remediation: "Restore focus",
+      evidence: "private recording",
+    };
+    expect((await call(record)).status).toBe(400);
+    const review = async (body: Record<string, unknown>) => {
+      const r = await call(body);
+      expect(r.status, await r.clone().text()).toBe(200);
+      return r.json<AccessMatrix>();
+    };
+    const first = await review({ ...record, manual: "yes" });
+    const scenario = first.rows[0].scenario;
+    await review({
+      ...record,
+      status: "Untested",
+      dependencies: "player=1",
+      security: "Standard",
+      task: "Review",
+      limitation: "",
+      remediation: "",
+    });
+    for (const version of ["2", "1"]) {
+      const data = await review({ operation: "dependency", dependencies: "secure=" + version });
+      expect(data.rows.map((r) => r.changed)).toEqual([["secure=1"], []]);
+      const exported = accessStatement(data);
+      expect(exported.map((r) => r.status)).toEqual(["Retest required", "Untested"]);
+      expect(JSON.stringify(exported)).not.toContain("private recording");
+    }
+    const pass = {
+      ...record,
+      status: "Tested",
+      scenario,
+      manual: "yes",
+      independent: "yes",
+      date: "2025-01-02",
+      limitation: "",
+    };
+    expect((await call({ ...pass, dependencies: "player=1" })).status).toBe(400);
+    const retested = await review(pass);
+    expect(retested.rows[0]).toMatchObject({ status: "Tested", independent: true, changed: [] });
+    expect(retested.history[0].status).toBe("Blocked");
+  });
   it("scopes readiness and assistance to assigned supervisors and keeps alternatives separate", async () => {
     const { exam, id, check, staff, report, path } = await readiness();
     const supervisor = await identity(),

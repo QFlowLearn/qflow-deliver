@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 
 const origin = "http://127.0.0.1:8787";
 
-for (const width of [1280, 390]) {
+for (const width of [1280, 640, 390, 320]) {
   test(`retains scoped candidate instructions and their image through navigation and reload at ${width}px`, async ({
     page,
     request,
@@ -15,9 +15,14 @@ for (const width of [1280, 390]) {
         "base64",
       ),
     );
+    const translation =
+      "Lea las instrucciones completas antes de continuar. Revise la tabla y describa los cambios en los resultados trimestrales.";
     source.file(
       "assessment.xml",
-      readFileSync("tests/fixtures/qti/part-settings/scoped-instructions.xml", "utf8"),
+      readFileSync("tests/fixtures/qti/part-settings/scoped-instructions.xml", "utf8").replace(
+        "Answer both questions.</p>",
+        "Answer both questions.</p><p>" + translation + "</p>",
+      ),
     );
     source.file(
       "assets/map.svg",
@@ -53,6 +58,7 @@ for (const width of [1280, 390]) {
       instructions.getByText("Use the map for the first question.", { exact: true }),
     ).toBeVisible();
     await expect(instructions.getByText("Explain the second answer.")).toHaveCount(0);
+    await expect(instructions.getByText(translation)).toBeVisible();
     await expect(page.getByText("Private scorer key.")).toHaveCount(0);
     const image = instructions.getByRole("img", { name: "Reference map" });
     await expect(image).toBeVisible();
@@ -75,6 +81,15 @@ for (const width of [1280, 390]) {
     await expect(next).toBeEnabled();
     await next.focus();
     await expect(next).toBeFocused();
+    await expect(next).toBeInViewport();
+    expect(
+      await next.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2),
+        );
+      }),
+    ).toBe(true);
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("current-item-position")).toHaveText("Question 2 of 2");
     await expect(instructions.getByText("Use the map for the first question.")).toHaveCount(0);

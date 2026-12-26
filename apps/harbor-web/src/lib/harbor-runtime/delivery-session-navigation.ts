@@ -1,3 +1,4 @@
+import { batch } from "@preact/signals";
 import { attemptJournal } from "./delivery-stores";
 import { recoverResponseStates } from "./response-recovery";
 import { groupText } from "../group-language";
@@ -770,9 +771,13 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
     }
     state.itemReady.value = false;
     const restoredItemState = state.capturedItemStates.value[itemId] ?? null;
-    state.itemLifecycleState.value = restoredItemState;
-    state.rendererRestoreState.value = restoredItemState;
-    state.currentItemPayload.value = item;
+    // Changing the restore state alone reloads the outgoing XML. Its blank
+    // validation snapshot would replace the answer saved before the reload.
+    batch(() => {
+      state.itemLifecycleState.value = restoredItemState;
+      state.rendererRestoreState.value = restoredItemState;
+      state.currentItemPayload.value = item;
+    });
     if (navigator.onLine) state.offlineWindow.prepare(state.runtimeManifest.value, item);
     if (!sameItem && !options.signal) recordCurrentItemPresented("navigation").catch(reportUiError);
   }

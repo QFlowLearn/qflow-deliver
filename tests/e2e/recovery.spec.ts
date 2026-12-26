@@ -21,6 +21,7 @@ test("questions 43–47 survive a network outage and contribute to the final sco
   await student.getByText("Save and recovery", { exact: true }).click();
   await expect(student.getByText(/Available offline with Next/)).toContainText("44, 45, 46, 47");
   await student.context().setOffline(true);
+  await expect(student.getByTestId("connection-update")).toContainText("Offline");
   for (let i = 43; i <= 47; i++) {
     await expect(position).toHaveText("Question " + i + " of 47");
     await answer.click();
@@ -30,6 +31,7 @@ test("questions 43–47 survive a network outage and contribute to the final sco
   await student.context().setOffline(false);
   await expect(student.getByTestId("pending-event-count")).toHaveText("0", { timeout: 20000 });
   await expect(student.getByTestId("local-questions")).toHaveCount(0);
+  await expect(student.getByTestId("connection-update")).toContainText("Server confirmed");
   await expect(student.getByText(/Server checkpoints/)).toContainText("42, 43, 44, 45, 46, 47");
   await student.getByTestId("submit-attempt-button").click();
   await expect(student.getByTestId("delivery-state")).toHaveText("submitted");

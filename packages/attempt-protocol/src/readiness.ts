@@ -1,4 +1,6 @@
 export const checkAdvice = {
+  access:
+    "The exam setup blocks an approved tool. Exam staff have been notified privately. Confirm an alternative and repeat practice before the exam.",
   proctor:
     "Allow camera, microphone and screen sharing in desktop Chrome or Edge, or contact staff for an alternative.",
   storage: "Allow site storage and leave private browsing, then check again.",
@@ -43,6 +45,7 @@ export interface StudentCheck extends CheckSummary {
   requirements: DeviceRequirements;
 }
 export interface CheckRow extends CheckSummary {
+  accessReview?: string;
   continuation?: { version: string; status: string; device: string | null; seen: string | null };
   id: string;
   name: string;

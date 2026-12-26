@@ -56,6 +56,7 @@ it("renders a tagged report", async () => {
   const pdf = await renderReport(sample);
   const source = pdf.toString("latin1");
   expect(source).toContain("/StructTreeRoot");
+  expect(source).toContain("/Lang (en-US)");
   expect(source.match(/\/Type \/Page\b/g)).toHaveLength(1);
   expect(source.match(/\/S \/TH\b/g)).toHaveLength(11);
   expect(source).not.toMatch(/\/EmbeddedFiles|\/JavaScript/);

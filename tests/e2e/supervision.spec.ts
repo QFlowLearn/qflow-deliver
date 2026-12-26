@@ -48,6 +48,16 @@ test("supervisor recovers a stale view, assists a student and changes their runn
   }
   await act("Extend");
   await expect(student.getByRole("timer")).toContainText(/3[34]:/, { timeout: 12000 });
+  await expect(student.getByRole("timer")).toHaveAttribute("aria-live", "off");
+  await expect(
+    student.getByRole("status").filter({ hasText: "Revised exam deadline" }),
+  ).toBeVisible({ timeout: 12000 });
+  const deadline = await student
+    .locator('aside[aria-label="Save and recovery"] time')
+    .getAttribute("datetime");
+  expect(deadline).toBeTruthy();
+  await press("Attendance");
+  await expect(desk.locator('time[datetime="' + deadline + '"]').first()).toBeAttached();
   await act("Pause");
   await expect(student.getByRole("dialog", { name: "Exam paused" })).toBeVisible({
     timeout: 12000,

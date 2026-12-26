@@ -259,6 +259,13 @@ export function DeviceCheck({ id }: { id: string }) {
               >
                 {req.generated ? "Download practice configuration" : "Start practice"}
               </button>
+              <button
+                type="button"
+                disabled={busy || info.issue === "access"}
+                onClick={() => void run("fail", "access")}
+              >
+                Report a blocked access tool privately
+              </button>
               <button type="button" disabled={busy || info.help} onClick={() => void run("help")}>
                 Request help
               </button>

@@ -1801,6 +1801,7 @@ describe("faculty exam review with real score revisions", () => {
     expect((await history(0)).releases).toHaveLength(2);
     await db.prepare("UPDATE competency_reporting_policy SET minimum_learners=5").run();
     expect((await getJson(report + "?pdf=" + second.id)).status).toBe(403);
+    expect((await getJson(report + "?html=" + second.id)).status).toBe(403);
     expect(await db.prepare("SELECT count(*) n FROM standard_decisions").first("n")).toBe(6);
     zip.file("items/item-5ce76866-cd9c-46c9-b617-4f6eba356b78-r1.xml", amendedXml);
     const update = await publish(false);
@@ -1903,6 +1904,23 @@ describe("faculty exam review with real score revisions", () => {
       analysis: { original: { fullCredit: 1 }, current: { fullCredit: 1 } },
     });
     expect(reversed.items[0].history.at(-1)?.amendmentId).toBe(amendment.id);
+  });
+  it("preserves multilingual report text in HTML when a tagged PDF would lose characters", async () => {
+    const { base, review } = await reviewExam();
+    await review(disable);
+    await review(finish);
+    const path = base + "/performance-report";
+    const response = await postJson(path, { summary: "医学 <button>example</button>" });
+    expect(response.status, await response.clone().text()).toBe(200);
+    const report = (await response.json<PerformanceWorkspace>()).editions[0].report;
+    expect(report.pdfLimitation).toContain("Download HTML");
+    expect((await getJson(path + "?pdf=" + report.id)).status).toBe(409);
+    const html = await getJson(path + "?html=" + report.id);
+    expect(html.headers.get("content-type")).toContain("text/html");
+    const body = await html.text();
+    expect(body).toContain("医学 &lt;button&gt;example&lt;/button&gt;");
+    expect(body).toContain("PDF unavailable");
+    expect(body).not.toContain("<button>");
   });
   it("freezes distribution text and original PDF bytes across exclusion, reversal and a new approval", async () => {
     const { base, review, apply, undo, scores } = await reviewExam();

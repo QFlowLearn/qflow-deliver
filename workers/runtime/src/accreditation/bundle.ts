@@ -1,3 +1,4 @@
+import { LaunchRequestError } from "../launch/create-preview-attempt";
 import JSZip from "jszip";
 import type { ProgramSource, RegisterRow, ReviewCycle } from "@harbor/attempt-protocol";
 import { buildCsv } from "../reports/csv";
@@ -112,9 +113,18 @@ export async function publishIndex(
     "index.csv",
     buildCsv([["Code", "Requirement", "Coverage", "Actions and decisions", "Evidence"], ...index]),
   );
-  zip.file("receipt.csv", buildCsv(receipt));
+
   const { renderAccreditation } = await import("../reports/performance-pdf");
-  zip.file("index.pdf", await renderAccreditation(title, now.slice(0, 10), index));
+  try {
+    zip.file("index.pdf", await renderAccreditation(title, now.slice(0, 10), index));
+  } catch (e) {
+    if (!(e instanceof LaunchRequestError) || e.status !== 400) throw e;
+    const message =
+      "PDF omitted because the fonts cannot reproduce all text. Use index.html for the complete index.";
+    receipt.push(["", "index.pdf", message]);
+    zip.file("index.html", html(title, "<p>" + message + "</p>" + body));
+  }
+  zip.file("receipt.csv", buildCsv(receipt));
   const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
   await db
     .prepare("INSERT INTO accreditation_editions VALUES(?,?,?,?,?,?)")

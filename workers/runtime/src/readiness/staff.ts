@@ -113,7 +113,7 @@ export async function readinessRoster(
     if (!byId.has(learner)) await recordCheck(db, id, learner, digests.get(learner)!, "", null);
     await db
       .prepare(
-        "UPDATE readiness_checks SET alternative=?, arranged_by=?,arranged_at=? WHERE assignment_id=? AND learner_id=?",
+        "UPDATE readiness_checks SET access_retested_at=NULL,alternative=?, arranged_by=?,arranged_at=? WHERE assignment_id=? AND learner_id=?",
       )
       .bind(String(command.reason).trim(), actor.actorId, now, id, learner)
       .run();
@@ -123,8 +123,18 @@ export async function readinessRoster(
   const rows: CheckRow[] = roster.map((p) => {
     const key = p.learner_id,
       row = byId.get(key);
+    const check = summarize(row, digests.get(key)!);
+    if (restricted && check.issue === "access") check.issue = "unsupported";
     return {
-      ...summarize(row, digests.get(key)!),
+      ...check,
+      accessReview:
+        !restricted && row?.access_requested_at
+          ? row.access_retested_at
+            ? "Practice received " + row.access_retested_at
+            : row.arranged_at
+              ? "Alternative arranged · Retest required"
+              : "Approved tool blocked · Arrange alternative"
+          : undefined,
       id: key,
       name: p.display_name,
       sitting: live?.seats[key].name ?? "Assignment",

@@ -31,6 +31,7 @@ export function StudentChecklist({ tasks, title }: { tasks: Checklist[]; title: 
       <button type="button" class="secondary-action" onClick={() => window.print()}>
         Print or save PDF
       </button>
+      <p>Browser PDFs may lose headings and links. Use this page for screen reader access.</p>
       {tasks.map((t) => (
         <article key={t.title + t.history[0].at}>
           <h3>{t.title}</h3>

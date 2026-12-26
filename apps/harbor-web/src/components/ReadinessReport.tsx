@@ -143,6 +143,7 @@ export function ReadinessReport({ id }: { id: string }) {
                             " · " + new Date(r.continuation.seen).toLocaleString()}
                         </small>
                       )}
+                      {r.accessReview && <p>{r.accessReview}</p>}
                       {r.help && <strong> · Help requested</strong>}
                     </td>
                     <td>

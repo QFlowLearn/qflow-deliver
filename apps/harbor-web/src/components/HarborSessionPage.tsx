@@ -1,3 +1,5 @@
+import { ClearResponses } from "./session/ClearResponses";
+import { useEffect, useRef } from "preact/hooks";
 import { RecoveryPanel } from "./RecoveryPanel";
 import { SupportHelp } from "./SupportHelp";
 import { ExamHelp } from "./ExamHelp";
@@ -48,6 +50,20 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
   } = runtime;
 
   const state = useHarborSessionPageState(runtime);
+  const item = currentItemId.value;
+  const ready = itemReady.value;
+  const previousItem = useRef(item);
+  useEffect(() => {
+    if (!ready || !item) return;
+    if (
+      previousItem.current &&
+      previousItem.current !== item &&
+      !document.querySelector(".group-progress")
+    ) {
+      document.querySelector<HTMLElement>('[data-testid="current-item-position"]')?.focus();
+    }
+    previousItem.current = item;
+  }, [item, ready]);
   const showDebugPanel = shouldShowSessionDebugPanel();
 
   const practice = bootstrappedSession.value?.payload.attemptId.startsWith("practice_");
@@ -204,7 +220,7 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                     <span
                       class="status-pill status-pill--sync"
                       data-tone={state.syncStatusTone.value}
-                      role="status"
+                      aria-live="off"
                       data-testid="student-sync-status"
                     >
                       {state.syncStatusLabel.value === "No response changes yet"
@@ -276,7 +292,9 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
             <section class="assessment-item-panel">
               {!practice && <RecoveryPanel />}
               <section class="item-context">
-                <h1 data-testid="current-item-position">{currentItemPositionLabel.value}</h1>
+                <h1 tabIndex={-1} data-testid="current-item-position">
+                  {currentItemPositionLabel.value}
+                </h1>
                 <div class="item-meta-row">
                   {state.currentItemPointLabel.value && (
                     <span>{state.currentItemPointLabel.value}</span>
@@ -291,8 +309,11 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                 <section
                   class="session-notice"
                   data-tone={state.sessionNotice.value.tone}
-                  role="status"
-                  aria-live="polite"
+                  role={
+                    state.sessionNotice.value.title === "Connection interrupted" && !practice
+                      ? undefined
+                      : "status"
+                  }
                 >
                   <div>
                     <h2>{state.sessionNotice.value.title}</h2>
@@ -433,6 +454,15 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                     />
                   )}
                   <SessionRendererShell {...state.rendererShell} completed={completed} />
+                  {currentItemPayload.value && !completed && !stage?.locked && (
+                    <ClearResponses
+                      key={currentItemPayload.value.item.id}
+                      xml={currentItemPayload.value.item.xml}
+                      disabled={
+                        !itemReady.value || attemptEditingLocked.value || deliveryBusy.value
+                      }
+                    />
+                  )}
                 </div>
               )}
 

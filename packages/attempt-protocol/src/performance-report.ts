@@ -11,6 +11,7 @@ export interface ReportDecision {
 }
 
 export interface PerformanceReport {
+  pdfLimitation?: string;
   standardEdition?: string;
   passing?: string;
   followUpMinimum?: number;

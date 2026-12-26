@@ -957,3 +957,68 @@
 .session-page .renderer-response-fields:disabled .qti3-choice-option {
   cursor: default;
 }
+
+.session-page :focus-visible,
+.campus :focus-visible,
+.readiness :focus-visible {
+  outline: 3px solid var(--harbor-primary);
+  outline-offset: 3px;
+}
+.session-page :focus {
+  scroll-margin-block: 10rem 2rem;
+}
+@media (max-width: 780px), (max-height: 540px) {
+  .session-page .assessment-topbar {
+    position: static;
+  }
+  .session-page :focus {
+    scroll-margin-block: 1rem;
+  }
+  .session-page
+    :is(
+      .assessment-brand,
+      .assessment-topbar__main,
+      .assessment-status-cluster,
+      .assessment-nav-footer,
+      .item-context,
+      .session-notice
+    ) {
+    min-width: 0;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-page *,
+  .readiness * {
+    scroll-behavior: auto;
+    transition: none;
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .session-page :focus-visible,
+  .campus :focus-visible,
+  .readiness :focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+.response-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+  font-size: 0.9rem;
+}
+.response-actions button {
+  font: inherit;
+  background: transparent;
+  color: var(--harbor-primary);
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  padding: 0.55rem;
+  cursor: pointer;
+}
