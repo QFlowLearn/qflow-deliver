@@ -37,6 +37,7 @@ interface ResultFinalizationRow {
 }
 
 interface ResultFinalizationOpsRow extends ResultFinalizationRow {
+  sitting_name: string | null;
   score_status: AttemptResultStatus | null;
   total_score: number | null;
   max_score: number | null;
@@ -111,6 +112,7 @@ interface ResultsOpsFilters {
 }
 
 interface ResultsOpsRow {
+  sittingName: string | null;
   attemptId: string;
   assignmentId: string | null;
   assessmentVersionId: string;
@@ -221,6 +223,10 @@ async function readResultsOpsRows(db: D1Database, tenantId: string): Promise<Res
               assessments.title AS assessment_title,
               assessments.tenant_id,
               assignments.title AS assignment_title,
+              (SELECT json_extract(seat.value,'$.name') FROM exam_schedules schedule,
+                json_each(schedule.published,'$.seats') seat
+                WHERE schedule.assignment_id=result_finalizations.assignment_id
+                AND student.actor_kind='student-learner' AND seat.key=student.actor_id) AS sitting_name,
               result_finalizations.source_receipt_id,
               result_finalizations.status,
               result_finalizations.error_message,
@@ -241,6 +247,8 @@ async function readResultsOpsRows(db: D1Database, tenantId: string): Promise<Res
            ON assessment_versions.id = result_finalizations.assessment_version_id
          INNER JOIN assessments
            ON assessments.id = assessment_versions.assessment_id
+         LEFT JOIN attempt_entries student ON student.id=result_finalizations.attempt_id
+           AND student.assignment_id=result_finalizations.assignment_id
          LEFT JOIN assignments
            ON assignments.id = result_finalizations.assignment_id
          LEFT JOIN attempt_results ar ON ar.attempt_id = result_finalizations.attempt_id
@@ -259,6 +267,7 @@ async function readResultsOpsRows(db: D1Database, tenantId: string): Promise<Res
 
   return finalizations.results.map((finalization) => {
     return {
+      sittingName: finalization.sitting_name,
       attemptId: finalization.attempt_id,
       assignmentId: finalization.assignment_id,
       assessmentVersionId: finalization.assessment_version_id,

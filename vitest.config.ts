@@ -14,7 +14,11 @@ export default defineConfig(async () => {
         config: "./workers/runtime/cloudflare.config.ts",
         remoteBindings: false,
         miniflare: {
+          d1Databases: ["DRILL_RESTORE"],
+          r2Buckets: ["DRILL_CONTENT"],
           bindings: {
+            DRILL_PDF: process.env.QFLOW_DRILL_PDF ?? "no",
+            DRILL_SIZE: process.env.QFLOW_DRILL_SIZE ?? "2",
             TEST_MIGRATIONS: testMigrations,
           },
         },

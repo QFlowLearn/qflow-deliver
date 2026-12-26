@@ -224,6 +224,16 @@ test("results ops page uses a dedicated route and renders Harbor-owned status ro
   await expect(page.getByTestId("harbor-shell")).toHaveAttribute("data-page", "results-ops");
   await expect(page.getByTestId("results-ops-page")).toBeVisible();
   await expect(page.getByTestId("results-ops-page-title")).toContainText("Score processing");
+  await expect(page.getByTestId("processing-checkpoint")).toContainText("Updated");
+  await expect(page.getByTestId("results-ops-context-attempt_failed_finalization")).toContainText(
+    "Submission received · Scoring failed",
+  );
+  await expect(page.getByTestId("results-ops-context-attempt_pending_export")).toContainText(
+    "Submission received · Export pending",
+  );
+  await expect(
+    page.getByTestId("results-ops-page").getByRole("link", { name: "Support desk" }),
+  ).toHaveAttribute("href", "/support");
   await expect(page.getByTestId("results-ops-resend-summary")).toContainText(
     "1 completed retry exports",
   );

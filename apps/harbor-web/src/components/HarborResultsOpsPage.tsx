@@ -76,7 +76,7 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
         tenantId: selectedTenantId.value || undefined,
         assignmentId: selectedAssignmentId.value || undefined,
       });
-      checkedAt.value = Date.now();
+      if (!resultsOpsError.value) checkedAt.value = Date.now();
     }
 
     async function selectTenant(): Promise<void> {
@@ -115,22 +115,35 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
         <div>
           <h1 data-testid="results-ops-page-title">Score processing</h1>
           {!resultsOpsError.value && (
-            <div class="detail-summary">
-              <span class="summary-pill">
-                <strong>{state.scoresWaiting.value}</strong> pending scores
-              </span>
-              <span class="summary-pill">
-                <strong>{state.exportsWaiting.value}</strong> pending exports
-              </span>
-              <span class="summary-pill" data-testid="results-ops-resend-summary">
-                <strong>{resultsOpsSummary.value.exports.retryCompleteCount}</strong> completed
-                retry exports
-              </span>
-            </div>
+            <>
+              {!resultsOpsLoading.value && (
+                <p class="context-line" data-testid="processing-checkpoint">
+                  Updated {new Date(state.checkedAt.value).toLocaleTimeString()}
+                  {resultsOpsRows.value.length > 0 && (
+                    <> · {resultsOpsRows.value.length} awaiting resolution</>
+                  )}
+                </p>
+              )}
+              <div class="detail-summary">
+                <span class="summary-pill">
+                  <strong>{state.scoresWaiting.value}</strong> pending scores
+                </span>
+                <span class="summary-pill">
+                  <strong>{state.exportsWaiting.value}</strong> pending exports
+                </span>
+                <span class="summary-pill" data-testid="results-ops-resend-summary">
+                  <strong>{resultsOpsSummary.value.exports.retryCompleteCount}</strong> completed
+                  retry exports
+                </span>
+              </div>
+            </>
           )}
         </div>
 
         <div class="hero-actions">
+          <a class="secondary-action" href="/support">
+            Support desk
+          </a>
           <button
             class="primary-action"
             type="button"
@@ -251,6 +264,10 @@ export default function HarborResultsOpsPage(_props: { navigateTo: (page: Harbor
                     <h2>{formatRowHeading(row)}</h2>
                     <p class="context-line" data-testid={`results-ops-context-${row.attemptId}`}>
                       {formatContextLine(row)}
+                      {row.sittingName && " · " + row.sittingName} ·{" "}
+                      {row.finalization.status === "complete"
+                        ? "Submission received · Export " + row.export?.status
+                        : "Submission received · Scoring " + row.finalization.status}
                     </p>
                   </div>
 

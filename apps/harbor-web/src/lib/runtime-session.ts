@@ -275,6 +275,7 @@ export interface RuntimeScoreAmendmentPreview extends ScoreAmendmentPreviewRespo
 export interface RuntimeScoreAmendmentEvidenceExport extends ScoreAmendmentEvidenceExportResponse {}
 
 export interface RuntimeResultsOpsRow {
+  sittingName?: string | null;
   attemptId: string;
   assignmentId: string | null;
   assessmentVersionId: string;

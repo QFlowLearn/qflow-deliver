@@ -709,6 +709,25 @@ describe("results ops routes and remediation workflow", () => {
       attemptId: pendingExport.attemptId,
       assignmentId: "assign_results_ops_pending",
     });
+    const store = getBaseEnv().HARBOR_DB;
+    await store
+      .prepare(
+        "UPDATE attempt_entries SET actor_id='fixture',actor_kind='student-learner' WHERE id=?",
+      )
+      .bind(pendingExport.attemptId)
+      .run();
+    await store
+      .prepare("INSERT INTO exam_schedules(assignment_id,published) VALUES (?,?)")
+      .bind(
+        "assign_results_ops_pending",
+        JSON.stringify({
+          seats: {
+            fixture: { name: "West Hall", instructions: "private instructions" },
+            other: { name: "East Hall" },
+          },
+        }),
+      )
+      .run();
     const runtimeEnv = buildRuntimeEnv({
       sendSubmit: async () => {},
       sendResultExport: async () => {},
@@ -822,7 +841,9 @@ describe("results ops routes and remediation workflow", () => {
         },
       },
     });
+    expect(JSON.stringify(payload)).not.toMatch(/private instructions|East Hall/);
     expect(pendingRow).toMatchObject({
+      sittingName: "West Hall",
       assignmentId: "assign_results_ops_pending",
       context: {
         tenantId: RESULTS_OPS_TENANT_ID,

@@ -76,3 +76,33 @@ it("requires review for automatic collection and never counts duplicate receipts
   const absent = { ...row, mark: "Absent", attempt: null, prepared: null };
   expect(reconcile([absent, { ...row, mark: "Absent" }]).outstanding).toHaveLength(1);
 });
+it("keeps the ten missing devices separate from twenty accepted submissions awaiting grades", () => {
+  const rows = Array.from({ length: 1000 }, (_, i) => ({
+    ...row,
+    learner: "l" + (i + 1),
+    attempt: "a" + i,
+    device: "d" + i,
+    receipt: i < 990 ? "r" + i : null,
+    result: i < 970 ? "g" + i : null,
+  }));
+  const close = reconcile(rows);
+  expect(close).toMatchObject({ confirmed: 990, graded: 970 });
+  expect(close.outstanding.map((r) => r.learner)).toEqual([
+    "l991",
+    "l992",
+    "l993",
+    "l994",
+    "l995",
+    "l996",
+    "l997",
+    "l998",
+    "l999",
+    "l1000",
+  ]);
+  expect(deviceStatus(rows[989])).toContain("grading pending");
+  const returned = rows.map((r) => ({ ...r, receipt: r.receipt ?? "late-" + r.attempt }));
+  expect(reconcile(returned)).toEqual({ confirmed: 1000, graded: 970, outstanding: [] });
+  expect(
+    reconcile(returned.map((r) => ({ ...r, result: r.result ?? "grade-" + r.attempt }))),
+  ).toEqual({ confirmed: 1000, graded: 1000, outstanding: [] });
+});

@@ -26,13 +26,7 @@ import {
 } from "../src/queues/submit-finalization";
 import type { CommitAttemptEventReceipt } from "@harbor/attempt-protocol";
 import scoredQuestion from "../../../tests/fixtures/qti/presidents-sampler-demo/items/item-1.xml?raw";
-import {
-  totals,
-  type Watch,
-  type Preview,
-  type Intervention,
-  type HelpState,
-} from "@harbor/attempt-protocol";
+import { totals, type Watch, type HelpState } from "@harbor/attempt-protocol";
 import {
   buildGeneratedSafeExamBrowserSettings,
   computeSafeExamBrowserConfigKeyHash,
@@ -57,174 +51,28 @@ import {
 import type { ExamSchedule, ScheduleWorkspace, Sitting } from "@harbor/attempt-protocol";
 import { seedAuthoritativeResult } from "./history-fixture";
 import { makeupFor } from "../src/scheduling/store";
-import JSZip from "jszip";
 import { applyD1Migrations, createExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createAttemptEntry } from "../src/launch/create-preview-attempt";
 import runtimeWorker, { type Env } from "../src/index";
-import {
-  ensureLearnerIdentity,
-  createHarborSession,
-  buildSessionCookieHeader,
-} from "../src/routes/auth/session";
 import { STAFF_ROUTES, matchStaffRoute } from "../src/staff/routes";
 import { createInstructorRoutes } from "../src/routes/instructor/index";
 import { createOneRosterPreview } from "../src/provisioning/oneroster-rest-preview";
-import manifestXml from "../../../tests/fixtures/qti/basic-assessment/imsmanifest.xml?raw";
 import itemXml from "../../../tests/fixtures/qti/basic-assessment/items/item-1.xml?raw";
-import stimulusSvg from "../../../tests/fixtures/qti/basic-assessment/assets/stimulus.svg?raw";
+import {
+  runtimeEnv,
+  origin,
+  request,
+  identity,
+  grant,
+  assignment,
+  setup,
+  monitor,
+  event,
+  answers,
+} from "./assigned-fixture";
 
-const runtimeEnv: Env = {
-  ...env,
-  ALLOW_UNSAFE_LOCAL_INSTRUCTOR_AUTH: undefined,
-  ALLOW_UNSAFE_LOCAL_INTERNAL_API: undefined,
-  ALLOW_UNSAFE_LOCAL_INSTITUTIONAL_AUTH: undefined,
-};
-const origin = "https://lab.example";
-async function request(
-  path: string,
-  options: {
-    method?: string;
-    body?: unknown;
-    cookie?: string;
-    admin?: boolean;
-    headers?: HeadersInit;
-    adminKey?: string;
-    runtime?: Env;
-  } = {},
-): Promise<Response> {
-  const headers = new Headers(options.headers);
-  if (options.cookie) headers.set("cookie", options.cookie);
-  if (options.admin) headers.set("x-harbor-admin-key", env.HARBOR_ADMIN_KEY ?? "");
-  if (options.adminKey !== undefined) headers.set("x-harbor-admin-key", options.adminKey);
-  if (options.body !== undefined) headers.set("content-type", "application/json");
-  const ctx = createExecutionContext();
-  const response = await runtimeWorker.fetch(
-    new Request(`${origin}${path}`, {
-      method: options.method ?? "GET",
-      headers,
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    }),
-    options.runtime ?? runtimeEnv,
-    ctx,
-  );
-  await waitOnExecutionContext(ctx);
-  return response;
-}
-async function identity(
-  tenantId = "tenant_auth",
-  suffix = crypto.randomUUID(),
-  issuer = "https://identity.example",
-) {
-  const learner = await ensureLearnerIdentity({
-    db: env.HARBOR_DB,
-    tenantId,
-    providerKind: "institutional-sso",
-    issuer,
-    subject: suffix,
-    displayName: `Staff ${suffix}`,
-  });
-  const session = await createHarborSession({
-    db: env.HARBOR_DB,
-    learner,
-    providerKind: "institutional-sso",
-    issuer,
-    subject: suffix,
-  });
-  const cookie = await buildSessionCookieHeader(
-    session.id,
-    env.BOOTSTRAP_SIGNING_SECRET,
-    session.expiresAt,
-  );
-  return { learner, session, cookie };
-}
-async function grant(
-  learnerId: string,
-  role: string,
-  assignmentId: string | null = null,
-  tenantId = "tenant_auth",
-) {
-  const id = `grant_${crypto.randomUUID()}`;
-  const response = await request(`/internal/staff/grants/${id}`, {
-    method: "PUT",
-    admin: true,
-    body: { tenantId, learnerId, role, assignmentId },
-  });
-  expect(response.status, await response.clone().text()).toBe(200);
-  return id;
-}
-async function publish(xml = itemXml) {
-  const zip = new JSZip();
-  const png = xml.includes("stimulus.png");
-  zip.file(
-    "imsmanifest.xml",
-    png ? manifestXml.replace("stimulus.svg", "stimulus.png") : manifestXml,
-  );
-  zip.file("items/item-1.xml", xml);
-  if (png)
-    zip.file(
-      "assets/stimulus.png",
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-      { base64: true },
-    );
-  else zip.file("assets/stimulus.svg", stimulusSvg);
-  const bytes = await zip.generateAsync({ type: "arraybuffer" });
-  const response = await runtimeWorker.fetch(
-    new Request(`${origin}/internal/publish?assessmentSlug=auth-${crypto.randomUUID()}`, {
-      method: "POST",
-      headers: {
-        "x-harbor-admin-key": env.HARBOR_ADMIN_KEY ?? "",
-        "x-harbor-tenant-id": "tenant_auth",
-        "x-harbor-package-name": "authorization.zip",
-        "content-type": "application/zip",
-      },
-      body: bytes,
-    }),
-    runtimeEnv,
-    createExecutionContext(),
-  );
-  expect(response.status).toBe(201);
-  const body: unknown = await response.json();
-  if (
-    !body ||
-    typeof body !== "object" ||
-    !("assessmentId" in body) ||
-    typeof body.assessmentId !== "string" ||
-    !("assessmentVersionId" in body) ||
-    typeof body.assessmentVersionId !== "string"
-  )
-    throw new Error("Invalid publication fixture");
-  return { assessmentId: body.assessmentId, assessmentVersionId: body.assessmentVersionId };
-}
-async function assignment(xml = itemXml) {
-  const published = await publish(xml);
-  const assignmentId = `assignment_${crypto.randomUUID()}`;
-  const response = await request("/internal/assignments", {
-    method: "POST",
-    admin: true,
-    body: {
-      ...published,
-      assignmentId,
-      title: "Lab exam",
-      status: "active",
-      actor: { role: "system", actorId: "fixture" },
-      policySnapshot: {
-        reportingTimezone: "America/New_York",
-        maxAttempts: 1,
-        timeLimitSeconds: 1800,
-        gracePeriodSeconds: 300,
-        navigationMode: "linear",
-        standaloneAllowed: true,
-        iframeAllowed: false,
-        allowedEmbedOrigins: [],
-        secureBrowserRequired: false,
-      },
-    },
-  });
-  expect(response.status, await response.clone().text()).toBe(201);
-  return { ...published, assignmentId };
-}
 beforeEach(async () => {
   await applyD1Migrations(env.HARBOR_DB, env.TEST_MIGRATIONS);
   await env.HARBOR_DB.exec(
@@ -843,33 +691,6 @@ describe("scheduled administrations with authenticated users", () => {
     originalId: "",
     gradePolicy: "",
   });
-  async function setup(ids: string[], xml = itemXml) {
-    const manager = await identity();
-    await grant(manager.learner.id, "assessment-manager");
-    const exam = await assignment(xml);
-    const path = "/api/instructor/assignments/" + exam.assignmentId;
-    for (const id of ids)
-      await env.HARBOR_DB.prepare(
-        "INSERT INTO assignment_learner_targets (id,assignment_id,learner_id,created_at) VALUES (?,?,?,?)",
-      )
-        .bind(crypto.randomUUID(), exam.assignmentId, id, new Date().toISOString())
-        .run();
-    const read = async (schedule?: ExamSchedule) => {
-      const response = await request(path + "/schedule", {
-        cookie: manager.cookie,
-        ...(schedule ? { method: "POST", body: { action: "publish", plan: schedule } } : {}),
-      });
-      expect(response.status, await response.clone().text()).toBe(200);
-      return response.json<ScheduleWorkspace>();
-    };
-    const launch = (cookie: string) =>
-      request("/api/launch/student", {
-        cookie,
-        method: "POST",
-        body: { assignmentId: exam.assignmentId },
-      });
-    return { ...exam, path, manager, read, launch };
-  }
   async function campusFixture() {
     const admin = await identity();
     await grant(admin.learner.id, "tenant-administrator");
@@ -2082,24 +1903,6 @@ describe("scheduled administrations with authenticated users", () => {
     expect(boot.status, await boot.clone().text()).toBe(200);
     expect((await boot.json<BootstrapPayload>()).attemptId).toMatch(/^practice_/);
   });
-  function monitor(exam: Awaited<ReturnType<typeof setup>>, cookie = exam.manager.cookie) {
-    const call = (body?: unknown) =>
-      request(exam.path + "/supervision", { cookie, ...(body ? { body, method: "POST" } : {}) });
-    async function read<T>(body?: unknown) {
-      const res = await call(body);
-      if (!res.ok) throw Error(res.status + " " + (await res.text()));
-      return res.json<T>();
-    }
-    const apply = (id: string) => read<Intervention[]>({ kind: "apply", id, authorized: true });
-    return {
-      call,
-      read,
-      apply,
-      status: () => read<Watch>(),
-      preview: (body: object) =>
-        read<Preview>({ kind: "preview", reason: "Power interruption", ...body }),
-    };
-  }
   async function startStudent(exam: Awaited<ReturnType<typeof setup>>, cookie: string) {
     const launch = await exam.launch(cookie);
     expect(launch.status, await launch.clone().text()).toBe(201);
@@ -2110,46 +1913,6 @@ describe("scheduled administrations with authenticated users", () => {
       body: { bootstrapToken, clientSessionId: "monitor-client" },
     });
     return boot.json<BootstrapPayload>();
-  }
-  function event(boot: BootstrapPayload, sequenceNumber: number, type: string, payload: unknown) {
-    const attemptId = boot.attemptId;
-    return request("/api/attempts/" + attemptId + "/events", {
-      method: "POST",
-      body: {
-        attemptId,
-        sequenceNumber,
-        clientSessionId: "monitor-client",
-        clientTimestamp: new Date().toISOString(),
-        eventId: "ev" + sequenceNumber,
-        idempotencyKey: "idem" + sequenceNumber,
-        itemRef: boot.session.currentItemRef,
-        type,
-        payload,
-      },
-    });
-  }
-  function answers(boot: BootstrapPayload) {
-    const itemId = boot.session.currentItemRef.itemId;
-    return {
-      requestedAt: new Date().toISOString(),
-      submissionMaterialization: {
-        itemOrder: [itemId],
-        testState: null,
-        partStates: {},
-        sectionStates: {},
-        items: {
-          [itemId]: {
-            itemId,
-            itemIdentifier: "item-1",
-            itemTitle: "Question",
-            capturedAt: null,
-            responseVariables: [{ identifier: "RESPONSE", value: "A" }],
-            outcomeVariables: [],
-            validationMessages: [],
-          },
-        },
-      },
-    };
   }
   async function verifyGrade(submit: Response, runtime: Env) {
     const receipt = await submit.json<CommitAttemptEventReceipt>();

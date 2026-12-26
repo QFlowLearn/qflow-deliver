@@ -1,5 +1,7 @@
 # Harbor Load Drills
 
+Start with [isolated assigned-exam qualification and recovery](qualification.md). The commands below are separate staging baselines and require explicit environment and budget approval.
+
 Phase 4 load tooling is written for deployed Harbor staging, not the local Miniflare harness. Use a real Cloudflare worker URL for `BASE_URL` or `STAGING_URL` so launch, bootstrap, queue, and telemetry paths exercise the same edge runtime that rollout gates depend on.
 
 ## Seed A Staging Fixture
