@@ -54,6 +54,27 @@ export function IncidentPanel({
             {i.acknowledged && " · Acknowledged " + time(i.acknowledged)}
           </p>
           <p class="watch-notes">{i.notes}</p>
+          <details>
+            <summary>Refer for integrity review</summary>
+            <form
+              class="check-actions"
+              onSubmit={(e) => {
+                e.preventDefault();
+                return void command("refer", {
+                  id: i.id,
+                  reason: new FormData(e.currentTarget).get("reason"),
+                });
+              }}
+            >
+              <label>
+                Reason
+                <input name="reason" maxLength={1000} required />
+              </label>
+              <button type="submit" disabled={disabled}>
+                Refer incident
+              </button>
+            </form>
+          </details>
           {i.resolved ? (
             <p>
               Resolved {time(i.resolved)} · {i.resolution}

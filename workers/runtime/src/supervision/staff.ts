@@ -1,3 +1,4 @@
+import { intake } from "../integrity/cases";
 import {
   operations,
   planTargets,
@@ -169,6 +170,23 @@ export function supervise(c: InstructorContext) {
     if (c.req.method === "GET") return json(data);
     const b = await readJsonObject(c.req.raw);
     const now = new Date().toISOString();
+    if (b.kind === "refer") {
+      const incident = data.incidents.find((i) => i.id === b.id);
+      if (!incident) denied();
+      await intake(
+        db,
+        scope.tenantId,
+        id,
+        staff.actorId,
+        "Incident",
+        incident.id,
+        b.reason,
+        null,
+        null,
+        true,
+      );
+      return json({ referred: true });
+    }
     if (b.kind === "evidence" || b.kind === "disposition" || b.kind === "refreshProctor") {
       const learner = field(b.learner, true);
       const selected = selection(data, field(b.room), learner);

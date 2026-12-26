@@ -1,5 +1,6 @@
 import { DurationInput } from "./DurationInput";
 import { durationEntry, durationSeconds } from "@/lib/duration-entry";
+import { IntegrityReview } from "./IntegrityReview";
 import { Supervision } from "./Supervision";
 import { ReadinessReport } from "./ReadinessReport";
 import { explainDecision } from "@harbor/attempt-protocol";
@@ -547,6 +548,13 @@ export default function HarborInstructorRosterPage(props: {
                 id={selectedInstructorAssignmentId.value}
                 title={selectedInstructorAssignmentTitle.value}
               />
+              {instructorAssignmentCapabilities.value.canReviewIntegrity && (
+                <IntegrityReview
+                  key={"integrity" + selectedInstructorAssignmentId.value}
+                  id={selectedInstructorAssignmentId.value}
+                  title={selectedInstructorAssignmentTitle.value}
+                />
+              )}
               <ReadinessReport
                 key={selectedInstructorAssignmentId.value}
                 id={selectedInstructorAssignmentId.value}

@@ -41,14 +41,22 @@ function Count({ rows, name }: { rows: WatchRow[]; name: string }) {
     </tr>
   );
 }
-export function Supervision({ id, title }: { id: string; title: string }) {
+export function Supervision({
+  id,
+  title,
+  provider,
+}: {
+  id: string;
+  title: string;
+  provider?: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<Watch>();
   const [offline, setOffline] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [room, setRoom] = useState("");
-  const [learner, setLearner] = useState("");
+  const [learner, setLearner] = useState(provider ?? "");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
   const [panel, setPanel] = useState("Attendance");
@@ -113,6 +121,11 @@ export function Supervision({ id, title }: { id: string; title: string }) {
     setNotice("");
     try {
       const input = { kind, room, learner, ...body };
+      if (kind === "refer") {
+        await supervision(id, input);
+        setNotice("Incident referred for integrity review.");
+        return;
+      }
       if (kind === "evidence") {
         openProvider(await supervision<{ url: string; token: string }>(id, input), true);
         return;
@@ -168,7 +181,7 @@ export function Supervision({ id, title }: { id: string; title: string }) {
           setOpen(true);
         }}
       >
-        Supervise exam
+        {provider ? "Open provider review" : "Supervise exam"}
       </button>
       <dialog
         ref={dialog}

@@ -7,6 +7,7 @@ import {
 export type StaffRole = StaffActorRole;
 /** Supported staff operations; unknown operations have no permission. */
 export type StaffPermission =
+  | "integrity.review"
   | "exam.read"
   | "exam.operate"
   | "assessment.manage"
@@ -33,6 +34,7 @@ export function permitsStaffOperation(role: StaffRole, permission: StaffPermissi
       return (
         permission === "exam.read" ||
         permission === "exam.operate" ||
+        permission === "integrity.review" ||
         permission === "assessment.manage" ||
         permission === "results.read" ||
         permission === "results.remediate" ||
@@ -82,6 +84,7 @@ export function assignmentStaffCapabilities(
     canOperateExam: allows("exam.operate"),
     canReadResults: allows("results.read"),
     canScoreResults: allows("results.score"),
+    canReviewIntegrity: allows("integrity.review"),
     canManageAccommodations: allows("accommodation.manage"),
   };
 }

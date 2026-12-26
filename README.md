@@ -77,6 +77,10 @@ Each attempt uses a fixed published assessment version. Later authoring changes 
 
 The learner and instructor interfaces support accommodations, timing policies, manual scoring, and reporting. LMS connections use Learning Tools Interoperability (LTI) 1.3 for Deep Linking, grade return, and roster access. OneRoster supports roster provisioning. Deliver records integration processing and audit events separately from learner responses.
 
+### Review an integrity concern
+
+Apply migration `0063_integrity.sql` and set institutional retention under **Roster → Integrity review**. Reviewers can compare submissions, inspect the evidence behind a decision and assign an independent appeal. Supervisors can refer incidents without gaining access to comparisons. See [review permissions, evidence rules and disclosure](docs/integrity.md).
+
 ### Supervise a live exam
 
 Apply D1 migration `0055_supervision.sql` with the other migrations. Open **Roster → Supervise exam**. The monitor refreshes every ten seconds. It marks the view stale after a failed refresh, loss of connectivity or 25 seconds without fresh data. Refresh before taking action. The student player checks in every five seconds. After 45 seconds without contact the last reported work may be outdated. Contact loss alone says nothing about conduct.

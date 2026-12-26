@@ -1666,3 +1666,23 @@ export function continuationReport(id: string, body?: Record<string, unknown>) {
     ? postJson<import("@harbor/attempt-protocol").ContinuationReport>(url, body)
     : getJson<import("@harbor/attempt-protocol").ContinuationReport>(url);
 }
+
+export function integrityDesk(id: string, key?: string, command?: Record<string, unknown>) {
+  const path = "/api/instructor/assignments/" + encodeURIComponent(id) + "/integrity";
+  return command
+    ? postJson<import("@harbor/attempt-protocol").IntegrityDesk>(path, command)
+    : getJson<import("@harbor/attempt-protocol").IntegrityDesk>(
+        path + (key ? "?case=" + encodeURIComponent(key) : ""),
+      );
+}
+
+export async function integrityCopy(id: string, caseId: string) {
+  const headers = await createRuntimeContextHeaders();
+  headers.set("content-type", "application/json");
+  const response = await fetch(
+    "/api/instructor/assignments/" + encodeURIComponent(id) + "/integrity",
+    { method: "POST", headers, body: JSON.stringify({ caseId, action: "download" }) },
+  );
+  if (!response.ok) throw await readRuntimeError(response);
+  return response.blob();
+}

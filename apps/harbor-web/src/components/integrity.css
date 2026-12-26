@@ -1,0 +1,84 @@
+.integrity fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.integrity fieldset > details,
+.integrity article,
+.integrity-row {
+  border-top: 1px solid var(--harbor-line);
+  padding-block: 0.8rem;
+}
+.integrity summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.integrity form,
+.integrity-fields,
+.integrity label {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+.integrity-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+}
+.integrity form {
+  margin-block: 1rem;
+}
+.integrity label {
+  gap: 0.32rem;
+}
+.integrity label.integrity-check,
+.integrity-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.integrity-row {
+  justify-content: space-between;
+  text-align: left;
+  width: 100%;
+  background: transparent;
+  border-inline: 0;
+  border-bottom: 0;
+  color: inherit;
+  cursor: pointer;
+  white-space: normal;
+}
+.integrity-row:hover {
+  text-decoration: underline;
+}
+.integrity form button {
+  justify-self: start;
+}
+.integrity :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+.integrity table {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.integrity :is(td, th) {
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--harbor-line);
+  padding: 0.6rem 0.25rem;
+}
+.integrity small {
+  display: block;
+  margin-top: 0.3rem;
+}
+.integrity pre {
+  white-space: pre-wrap;
+  font: inherit;
+}
+.integrity :is(p, pre) {
+  line-height: 1.5;
+}

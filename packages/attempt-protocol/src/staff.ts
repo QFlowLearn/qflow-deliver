@@ -19,6 +19,7 @@ export interface AssignmentStaffCapabilities {
   readonly canOperateExam: boolean;
   readonly canReadResults: boolean;
   readonly canScoreResults: boolean;
+  readonly canReviewIntegrity: boolean;
   readonly canManageAccommodations: boolean;
 }
 
@@ -47,6 +48,7 @@ export function parseAssignmentStaffCapabilities(
     canOperateExam: value.canOperateExam,
     canReadResults: value.canReadResults,
     canScoreResults: value.canScoreResults,
+    canReviewIntegrity: "canReviewIntegrity" in value && value.canReviewIntegrity === true,
     canManageAccommodations: value.canManageAccommodations,
   };
 }

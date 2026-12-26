@@ -24,6 +24,8 @@ export const STAFF_ROUTES: readonly StaffRoute[] = [
   route("POST", "/assignments/:assignmentId/supervision", "exam.operate", "assignment"),
   route("GET", "/assignments/:assignmentId/readiness", "exam.operate", "assignment"),
   route("POST", "/assignments/:assignmentId/readiness", "assessment.manage", "assignment"),
+  route("GET", "/assignments/:assignmentId/integrity", "integrity.review", "assignment"),
+  route("POST", "/assignments/:assignmentId/integrity", "integrity.review", "assignment"),
   route("GET", "/assignments/:assignmentId/continuation", "assessment.manage", "assignment"),
   route("POST", "/assignments/:assignmentId/continuation", "assessment.manage", "assignment"),
   route("GET", "/assignments/:assignmentId/schedule", "assessment.manage", "assignment"),

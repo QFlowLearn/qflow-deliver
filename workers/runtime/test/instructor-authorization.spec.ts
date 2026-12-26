@@ -437,6 +437,7 @@ describe("staff authorization boundary", () => {
       canOperateExam: true,
       canReadResults: false,
       canScoreResults: false,
+      canReviewIntegrity: false,
       canManageAccommodations: false,
     });
     const list = await request("/api/instructor/assignments", { cookie: staff.cookie });
@@ -548,6 +549,7 @@ describe("staff authorization boundary", () => {
       canOperateExam: false,
       canReadResults: true,
       canScoreResults: true,
+      canReviewIntegrity: false,
       canManageAccommodations: false,
     });
     expect(
@@ -720,6 +722,7 @@ describe("staff authorization boundary", () => {
       canOperateExam: true,
       canReadResults: true,
       canScoreResults: false,
+      canReviewIntegrity: true,
       canManageAccommodations: true,
     });
     const response = await request("/api/instructor/assignments", {
@@ -1985,6 +1988,240 @@ describe("scheduled administrations with authenticated users", () => {
       .first();
     expect(grade).toEqual({ total_score: 1, max_score: 1, status: "complete" });
   }
+  it("integrity referrals are write-only for supervisors and conflicts follow the case", async () => {
+    const learner = await identity(),
+      supervisor = await identity(),
+      admin = await identity();
+    const exam = await setup([learner.learner.id]);
+    await grant(admin.learner.id, "tenant-administrator");
+    await grant(supervisor.learner.id, "invigilator", exam.assignmentId);
+    const watch = monitor(exam, supervisor.cookie),
+      path = exam.path + "/integrity";
+    const post = (body: object, cookie = admin.cookie) =>
+      request(path, { method: "POST", body, cookie });
+    expect((await post({ action: "retention", days: 30 }, exam.manager.cookie)).status).toBe(403);
+    expect((await post({ action: "retention", days: 30 })).status).toBe(200);
+    await watch.read({
+      kind: "open",
+      learner: learner.learner.id,
+      category: "Connection",
+      notes: "Room offline",
+    });
+    const incident = (await watch.status()).incidents[0];
+    const referral = { kind: "refer", id: incident.id, reason: "Check receipt times" };
+    expect((await watch.call({ ...referral, id: "other-room" })).status).toBe(403);
+    expect(await watch.read(referral)).toEqual({ referred: true });
+    const desk = await (
+      await request(path, { cookie: admin.cookie })
+    ).json<import("@harbor/attempt-protocol").IntegrityDesk>();
+    const record = desk.cases[0];
+    expect(record).toMatchObject({ reference: incident.id, stage: "Intake" });
+    const owner = record.owner === admin.learner.id ? admin : exam.manager;
+    const next = owner === admin ? exam.manager : admin;
+    const move = {
+      caseId: record.id,
+      reason: "Examiner for this course",
+      owner: next.learner.id,
+      action: "conflict",
+    };
+    expect((await post(move, owner.cookie)).status).toBe(200);
+    expect((await post({ ...move, action: "triage" }, owner.cookie)).status).toBe(403);
+    expect(
+      (await post({ ...move, action: "reassign", owner: owner.learner.id }, next.cookie)).status,
+    ).toBe(400);
+    await env.HARBOR_DB.prepare(
+      "UPDATE staff_grants SET revoked_at=datetime('now') WHERE learner_id=?",
+    )
+      .bind(next.learner.id)
+      .run();
+    expect((await request(path + "?case=" + record.id, { cookie: next.cookie })).status).toBe(403);
+  });
+  it("integrity review preserves results, restricts disclosure and freezes both independent decisions", async () => {
+    const db = env.HARBOR_DB;
+    const a = await identity(),
+      b = await identity(),
+      admin = await identity(),
+      other = await identity(),
+      supervisor = await identity(),
+      scorer = await identity(),
+      expired = await identity(),
+      outsider = await identity("tenant_other");
+    const exam = await setup([a.learner.id, b.learner.id], scoredQuestion);
+    const id = exam.assignmentId,
+      path = exam.path + "/integrity";
+    await grant(admin.learner.id, "tenant-administrator");
+    await grant(other.learner.id, "assessment-manager");
+    await grant(supervisor.learner.id, "invigilator", id);
+    await grant(scorer.learner.id, "scorer", id);
+    await grant(outsider.learner.id, "tenant-administrator", null, "tenant_other");
+    const old = await grant(expired.learner.id, "assessment-manager");
+    await db.prepare("UPDATE staff_grants SET expires_at='2020-01-01' WHERE id=?").bind(old).run();
+    const first = await startStudent(exam, a.cookie),
+      second = await startStudent(exam, b.cookie);
+    for (const boot of [first, second])
+      await verifyGrade(await event(boot, 1, "submit.requested", answers(boot)), runtimeEnv);
+    const state = async () =>
+      Promise.all(
+        [
+          "attempt_results",
+          "attempt_result_items",
+          "follow_up_events",
+          "advising_events",
+          "lti_outcome_deliveries",
+          "standard_decisions",
+        ].map(async (table) => (await db.prepare("SELECT * FROM " + table).all()).results),
+      );
+    const initial = await state();
+    await db
+      .prepare(`INSERT INTO attempt_evidence_events(id,attempt_id,assessment_version_id,assignment_id,event_type,evidence_kind,client_timestamp,server_timestamp,outcome,flags_json,created_at)
+    SELECT 'queued',id,assessment_version_id,assignment_id,'response.changed','client','2026-11-01T09:20:00Z','2026-11-01T10:00:00Z','accepted','{"syncSignals":["queued_locally","replayed"]}',created_at FROM attempt_entries WHERE id=?`)
+      .bind(first.attemptId)
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO proctor_sessions(id,tenant,assignment,learner,room,binding,attempt,state,checked,incident,disposition,warnings) VALUES('provider-session','tenant_auth',?,?,'Hall','private-binding',?,'Finished',datetime('now'),'warning','Cleared',1)`,
+      )
+      .bind(id, a.learner.id, first.attemptId)
+      .run();
+    for (const action of ["Pause", "Resume", "Transfer", "Extend", "Announce"])
+      await db
+        .prepare(
+          `INSERT INTO exam_interventions(id,assignment_id,learner_id,attempt_id,actor,at,action,reason,deadline,outcome) VALUES(?,?,?,?,?,datetime('now'),?,'private medical information','2028-05-01T12:30:00Z','Applied')`,
+        )
+        .bind(crypto.randomUUID(), id, a.learner.id, first.attemptId, admin.learner.id, action)
+        .run();
+    let caseId = "";
+    const call = (body: Record<string, unknown>, cookie = exam.manager.cookie) =>
+      request(path, {
+        cookie,
+        method: "POST",
+        body: { caseId, reason: "Private working notes", ...body },
+      });
+    async function run(
+      action: string,
+      fields: Record<string, unknown> = {},
+      cookie = exam.manager.cookie,
+    ) {
+      const response = await call({ action, ...fields }, cookie);
+      expect(response.status, await response.clone().text()).toBe(200);
+      return response.json<import("@harbor/attempt-protocol").IntegrityDesk>();
+    }
+    await run("retention", { days: 90 }, admin.cookie);
+    const scope = { source: "Submission", first: first.attemptId, second: second.attemptId };
+    expect(
+      (await call({ action: "open", ...scope, reason: "https://provider.example/secret" })).status,
+    ).toBe(400);
+    const preview = await run("preview", scope);
+    expect(preview.cases).toEqual([]);
+    expect(preview.preview?.comparison).toMatchObject({ answered: 1, correct: 1 });
+    const intake = await run("open", scope);
+    caseId = intake.detail!.record.id;
+    expect(intake.detail!.current.comparison).toMatchObject({ answered: 1, correct: 1 });
+    expect(JSON.stringify(intake)).not.toContain("private medical");
+    expect(intake.detail!.current.timeline).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ at: "2026-11-01T09:20:00Z", received: "2026-11-01T10:00:00Z" }),
+        expect.objectContaining({
+          at: "2026-11-01T10:00:00Z",
+          event: expect.stringMatching(/^Queued work replayed/),
+        }),
+      ]),
+    );
+    for (const action of ["Pause", "Resume", "Transfer", "Extend", "Announce"])
+      expect(intake.detail!.current.timeline.some((t) => t.event.startsWith(action))).toBe(true);
+    for (const person of [a, supervisor, scorer, expired, outsider]) {
+      const status = person === outsider ? 404 : 403;
+      expect((await request(path + "?case=" + caseId, { cookie: person.cookie })).status).toBe(
+        status,
+      );
+      expect((await call({ action: "download" }, person.cookie)).status).toBe(status);
+    }
+    const decide = { checked: "yes", disposition: "No concern" };
+    expect((await call({ action: "decide", ...decide })).status).toBe(409);
+    await run("triage");
+    await run("review");
+    const closed = await run("decide", decide);
+    const original = closed.detail!.history.at(-1)!;
+    const future = await setup([], scoredQuestion);
+    await db
+      .prepare("UPDATE assignments SET created_at='2099-01-01' WHERE id=?")
+      .bind(future.assignmentId)
+      .run();
+    const refreshed = await (
+      await request(path + "?case=" + caseId, { cookie: admin.cookie })
+    ).json<import("@harbor/attempt-protocol").IntegrityDesk>();
+    expect(refreshed.detail?.changes).toEqual([]);
+    expect(
+      refreshed.detail?.current.exposure.some((e) => e.form.includes(future.assignmentId)),
+    ).toBe(false);
+    expect(refreshed.detail?.current.exposure.some((e) => e.form.includes(id))).toBe(true);
+    expect(original.snapshot?.provider[0]).toContain("Cleared");
+    expect((await call({ action: "download" })).status).toBe(409);
+    await run("approve", { checked: "yes" });
+    const shared = await (await call({ action: "download" })).text();
+    expect(shared).toContain("No concern");
+    for (const text of [
+      "Private",
+      first.attemptId,
+      b.learner.id,
+      "RESPONSE",
+      "provider",
+      "Cleared",
+      exam.manager.learner.id,
+    ])
+      expect(shared).not.toContain(text);
+    await db
+      .prepare(
+        "UPDATE proctor_sessions SET disposition='Referred',warnings=2 WHERE id='provider-session'",
+      )
+      .run();
+    expect((await call({ action: "download" })).status).toBe(409);
+    expect((await call({ action: "appeal", owner: exam.manager.learner.id })).status).toBe(400);
+    const appeal = await run("appeal", { owner: other.learner.id });
+    expect(appeal.detail!.changes).toEqual(["provider"]);
+    expect((await call({ action: "decide", ...decide })).status).toBe(403);
+    const final = await run(
+      "decide",
+      { checked: "yes", disposition: "Insufficient evidence" },
+      other.cookie,
+    );
+    expect(final.detail!.history.filter((e) => e.snapshot)[0]).toEqual(original);
+    expect(final.detail!.history.at(-1)?.snapshot?.provider[0]).toContain("Referred");
+    expect(final.detail!.access.some((e) => e.operation.includes("Downloaded"))).toBe(true);
+    expect(await state()).toEqual(initial);
+    await db
+      .prepare(`INSERT INTO score_amendments(id,assignment_id,assessment_version_id,item_id,action,reason,status,created_by_role,created_by_id,created_at,updated_at)
+    SELECT 'amend',assignment_id,assessment_version_id,current_item_id,'exclude-from-score','Invalid question','active','scorer',?,datetime('now'),datetime('now') FROM attempt_entries WHERE id=?`)
+      .bind(scorer.learner.id, first.attemptId)
+      .run();
+    const detail = async () =>
+      (
+        await (
+          await request(path + "?case=" + caseId, { cookie: admin.cookie })
+        ).json<import("@harbor/attempt-protocol").IntegrityDesk>()
+      ).detail!;
+    const changed = await detail();
+    expect(changed.current.comparison?.excluded).toBe(1);
+    expect(changed.changes).toContain("corrections");
+    expect(changed.record.stage).toBe("Closed");
+    expect(changed.history.find((e) => e.id === original.id)).toEqual(original);
+    await db.prepare("UPDATE score_amendments SET status='reversed' WHERE id='amend'").run();
+    expect((await detail()).current.comparison?.answered).toBe(1);
+    await db
+      .prepare(
+        "UPDATE score_amendments SET status='active',action='set-correct-response' WHERE id='amend'",
+      )
+      .run();
+    expect((await detail()).current.comparison?.lines[0].outcome).toBe("Changed key");
+    await db
+      .prepare("UPDATE integrity_cases SET expires='2020-01-01' WHERE id=?")
+      .bind(caseId)
+      .run();
+    expect((await call({ action: "download" })).status).toBe(404);
+    expect(
+      await db.prepare("SELECT id FROM integrity_history WHERE case_id=?").bind(caseId).first(),
+    ).toBeNull();
+  });
   async function pilot() {
     const a = await identity(),
       b = await identity(),

@@ -1,3 +1,4 @@
+import { integrity } from "../../integrity/cases";
 import { supervise } from "../../supervision/staff";
 import { staffReadiness } from "../../readiness/staff";
 import { continuation } from "../../continuation/routes";
@@ -22,6 +23,8 @@ import {
 } from "./handlers/core";
 
 export function registerCoreRoutes(instructor: Hono<InstructorRouteEnv>): void {
+  instructor.get("/assignments/:assignmentId/integrity", integrity);
+  instructor.post("/assignments/:assignmentId/integrity", integrity);
   instructor.get("/assignments/:assignmentId/supervision", supervise);
   instructor.post("/assignments/:assignmentId/supervision", supervise);
   instructor.get("/assignments/:assignmentId/readiness", staffReadiness);
