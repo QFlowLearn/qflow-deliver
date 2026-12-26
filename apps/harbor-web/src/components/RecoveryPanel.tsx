@@ -16,6 +16,9 @@ export function RecoveryPanel() {
   const manifest = r.runtimeManifest.value;
   const session = r.bootstrappedSession.value?.payload.session;
   if (!manifest || !session) return null;
+  const permit = r.bootstrappedSession.value?.payload.continuation;
+  const pack = r.offlineWindow;
+  const full = !!pack.complete.value;
   const deadline = session.timing?.softCloseAt ?? session.timing?.expiresAt;
   const { confirmed, pending, receipt, review } = r.recoverySummary.value;
   const numbers = (ids: string[]) =>
@@ -28,8 +31,54 @@ export function RecoveryPanel() {
     : "Reconnect before moving to another question.";
   return (
     <aside aria-label="Save and recovery" style={{ fontSize: "0.9rem", overflowWrap: "anywhere" }}>
+      {permit && (
+        <div class="continuation-panel">
+          {pack.blocked.value ? (
+            <p role="alert">
+              {pack.blocked.value} {permit.recovery}
+            </p>
+          ) : full ? (
+            <strong role="status">
+              {import.meta.env.DEV ? "Rehearsal · " : ""}Prepared on this device ·{" "}
+              {manifest.itemOrder.length} questions · {permit.minutes} min maximum offline
+            </strong>
+          ) : (
+            online && (
+              <button
+                type="button"
+                class="secondary-action"
+                disabled={
+                  pack.busy.value ||
+                  r.storageFailure.value ||
+                  r.submissionState.value.status !== "none"
+                }
+                onClick={() => void pack.download(manifest, permit, r.currentClientSessionId.value)}
+              >
+                Prepare for offline use
+              </button>
+            )
+          )}
+          {pack.notice.value && <p role="status">{pack.notice.value}</p>}
+          {r.submissionState.value.status === "pending" && (
+            <p role="status">
+              Finished on this device · Local reference {manifest.attemptId.slice(-12)}. Reconnect
+              for a submission receipt.
+            </p>
+          )}
+          {!online && <p>{permit.recovery}</p>}
+        </div>
+      )}
       <div role="status">
-        {!online && <p>Offline · Keep this tab open. Exam time still applies. {ready}</p>}
+        {!online && (
+          <p>
+            Offline · Exam time still applies.{" "}
+            {full
+              ? pack.blocked.value
+                ? ""
+                : "Prepared questions available."
+              : "Keep this tab open. " + ready}
+          </p>
+        )}
         {(!online || review.length > 0) && deadline && (
           <p>Deadline · {new Date(deadline).toLocaleString()}</p>
         )}
@@ -63,15 +112,22 @@ export function RecoveryPanel() {
         )}
         {confirmed.length > 0 && <p>Server checkpoints · Questions {numbers(confirmed)}</p>}
         <p>Last confirmed save · {receipt || "No receipt yet"}</p>
-        {online && (
+        {online && !full && (
           <p>{ahead.length ? ready : "Only the current question is available offline."}</p>
         )}
-        <p>
-          Reconnect here to sync. Restart requires a connection and the same browser profile. A
-          replacement can recover only confirmed work. Offline navigation is limited to loaded,
-          self-contained choice and text questions. Stages, timed sections, media and adaptive
-          questions require a connection.
-        </p>
+        {full ? (
+          <p>
+            Reopen /session in this browser profile after a restart. Reconnect before the deadline.
+            Keep this device until your receipt arrives.
+          </p>
+        ) : (
+          <p>
+            Reconnect here to sync. Restart requires a connection and the same browser profile. A
+            replacement can recover only confirmed work. Offline navigation is limited to loaded,
+            self-contained choice and text questions. Stages, timed sections, media and adaptive
+            questions require a connection.
+          </p>
+        )}
         <p>Help reference · {manifest.attemptId.slice(-8)}</p>
       </details>
     </aside>

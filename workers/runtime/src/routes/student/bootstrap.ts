@@ -1,3 +1,4 @@
+import { permit } from "../../continuation/ledger";
 import { requireOwner } from "../../proctor/sessions";
 import { helpAccess } from "../../supervision/access";
 import { parseCandidateResponseCheckpoint } from "@harbor/attempt-protocol";
@@ -160,6 +161,10 @@ export async function bootstrapStudentAttempt(input: {
     },
   };
 
+  if (clientSessionId && attempt.actor_kind === "student-learner") {
+    const access = await permit(input.env.HARBOR_DB, attempt.id, payload.session, clientSessionId);
+    if (access) payload.continuation = access;
+  }
   if (clientSessionId) {
     await appendAttemptTimelineEvent({
       db: input.env.HARBOR_DB,
@@ -181,7 +186,7 @@ export async function bootstrapStudentAttempt(input: {
   return Response.json(payload, { status: 200, headers: { "cache-control": "no-store" } });
 }
 
-async function readAuthoritativeSession(
+export async function readAuthoritativeSession(
   env: BootstrapEnv,
   attemptId: string,
   clientSessionId: string | undefined,

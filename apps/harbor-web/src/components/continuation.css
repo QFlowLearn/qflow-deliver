@@ -1,0 +1,71 @@
+.continuation fieldset,
+.continuation form,
+.continuation label,
+.cont-fields {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+.continuation fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+.continuation label {
+  gap: 0.35rem;
+}
+.continuation form {
+  padding-block: 1rem;
+  justify-items: stretch;
+}
+.continuation form button {
+  justify-self: start;
+}
+.cont-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  align-items: end;
+}
+.continuation summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.75rem 0;
+}
+.continuation details {
+  border-top: 1px solid var(--harbor-line);
+}
+.continuation table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 0.9rem;
+  border-collapse: collapse;
+}
+.continuation :is(td, th) {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.6rem 0.25rem;
+  border-bottom: 1px solid var(--harbor-line);
+  overflow-wrap: anywhere;
+}
+.continuation small {
+  display: block;
+  margin-top: 0.3rem;
+}
+.continuation-panel {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.continuation-panel p {
+  margin: 0;
+}
+.continuation button {
+  white-space: normal;
+  max-width: 100%;
+  height: auto;
+}
+.continuation input,
+.continuation select {
+  min-width: 0;
+  width: 100%;
+}

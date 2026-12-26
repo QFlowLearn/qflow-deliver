@@ -1,3 +1,4 @@
+import { purgeExpiredForms } from "../continuation";
 import { reportUiError } from "../ui-errors";
 import type { AuthoritativeAttemptSessionState } from "@harbor/attempt-protocol";
 import type { AttemptClient } from "../attempt-client";
@@ -108,6 +109,16 @@ export function createDeliverySessionRecoveryActions(ctx: DeliverySessionContext
     )
       state.submissionState.value = { status: "confirmed", receiptId: session.submissionReceiptId };
     await writeAttemptRecoveryMetadata();
+    if (
+      state.submissionState.value.status === "confirmed" &&
+      state.bootstrappedSession.value?.payload.continuation
+    ) {
+      const payload = state.bootstrappedSession.value.payload;
+      await state.offlineWindow.cleanup(attemptId).catch(() => {
+        state.storageFailure.value = true;
+      });
+      delete payload.continuation;
+    }
     await purgeSubmittedItemSnapshots();
   }
 
@@ -189,6 +200,7 @@ export function createDeliverySessionRecoveryActions(ctx: DeliverySessionContext
   async function purgeExpiredRecoveryRecords(): Promise<void> {
     const now = new Date().toISOString();
     await Promise.all([
+      purgeExpiredForms(Date.parse(now)).catch(reportUiError),
       attemptReplayReceiptStore.purgeExpired(now),
       attemptRecoveryMetadataStore.purgeExpired(now),
     ]);
@@ -241,7 +253,8 @@ export function createDeliverySessionRecoveryActions(ctx: DeliverySessionContext
       pending = await attemptJournal.list(request.attemptId);
       if (signal.aborted || !ownsSession()) return;
       state.replayStatus.value = `Syncing ${pending.length} saved update(s) after ${request.reason}.`;
-      const responses = pending.length > 0 ? await request.client.replayPending() : [];
+      const responses =
+        navigator.onLine && pending.length > 0 ? await request.client.replayPending() : [];
       if (signal.aborted || !ownsSession()) return;
       const lastResponse = responses.at(-1);
       if (lastResponse)
@@ -272,6 +285,7 @@ export function createDeliverySessionRecoveryActions(ctx: DeliverySessionContext
       // not mean a cached session has finished recovering.
       await actions.ensureRuntimeContentLoaded({ signal });
       if (signal.aborted || !ownsSession()) return;
+      if (!navigator.onLine && state.offlineWindow.complete.value) return;
       await actions.recordCurrentItemPresented(
         request.reason === "bootstrap" ? "bootstrap" : "replay",
         { signal },
@@ -355,6 +369,7 @@ export function createDeliverySessionRecoveryActions(ctx: DeliverySessionContext
     stopTimingClock();
     state.timingClockTimer = setInterval(() => {
       state.timingClockTickMs.value = Date.now();
+      state.offlineWindow.verify(state.timingClockTickMs.value);
       actions.maybeHandleDeadlineAutomation().catch(reportUiError);
     }, TIMING_CLOCK_INTERVAL_MS);
   }

@@ -1,3 +1,5 @@
+import { reconcile, deviceStatus, type ContinuationReport } from "@harbor/attempt-protocol";
+import { guardClose } from "../src/continuation/ledger";
 import type {
   SupportQueue,
   SupportDetail,
@@ -147,9 +149,19 @@ async function grant(
 }
 async function publish(xml = itemXml) {
   const zip = new JSZip();
-  zip.file("imsmanifest.xml", manifestXml);
+  const png = xml.includes("stimulus.png");
+  zip.file(
+    "imsmanifest.xml",
+    png ? manifestXml.replace("stimulus.svg", "stimulus.png") : manifestXml,
+  );
   zip.file("items/item-1.xml", xml);
-  zip.file("assets/stimulus.svg", stimulusSvg);
+  if (png)
+    zip.file(
+      "assets/stimulus.png",
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      { base64: true },
+    );
+  else zip.file("assets/stimulus.svg", stimulusSvg);
   const bytes = await zip.generateAsync({ type: "arraybuffer" });
   const response = await runtimeWorker.fetch(
     new Request(`${origin}/internal/publish?assessmentSlug=auth-${crypto.randomUUID()}`, {
@@ -892,6 +904,110 @@ describe("scheduled administrations with authenticated users", () => {
     const course = await create("course", "STAT", school, period);
     return { invoke, preview, apply, create, school, period, program, group, course, admin };
   }
+  it("accounts for an offline room of 200 through a late device and guards closure", async () => {
+    const exam = await setup([], itemXml.replace("stimulus.svg", "stimulus.png")),
+      id = exam.assignmentId,
+      db = env.HARBOR_DB;
+    const path = exam.path + "/continuation";
+    expect((await request(path, { cookie: (await identity()).cookie })).status).toBe(403);
+    async function read(body?: Record<string, unknown>, status = 200) {
+      const res = await request(path, {
+        cookie: exam.manager.cookie,
+        ...(body ? { method: "POST", body } : {}),
+      });
+      expect(res.status, await res.clone().text()).toBe(status);
+      return res.json<ContinuationReport>();
+    }
+    const configure = {
+      action: "policy",
+      minutes: 40,
+      reason: "Return the locked computer to the room lead.",
+    };
+    const update = async (remote: number) =>
+      db
+        .prepare(
+          `UPDATE assignments SET policy_snapshot_json=json_set(policy_snapshot_json,'$.navigationMode','free','$.timeLimitSeconds',7200,'$.secureBrowserRequired',json(?)) WHERE id=?`,
+        )
+        .bind(remote ? "true" : "false", id)
+        .run();
+    await update(1);
+    expect((await read()).issues.join()).toContain("secure browser");
+    await read(configure, 409);
+    await update(0);
+    expect((await read()).issues).toEqual([]);
+    const plan = await read(configure);
+    expect(plan.policy?.minutes).toBe(40);
+    await db
+      .prepare(`WITH RECURSIVE series(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM series WHERE i<200)
+      INSERT INTO harbor_learners(id,tenant_id,display_name,created_at,updated_at) SELECT 'offline-'||i,'tenant_auth','Student '||i,datetime('now'),datetime('now') FROM series`)
+      .run();
+    await db
+      .prepare(`INSERT INTO attempt_entries(id,assessment_version_id,launch_mode,actor_kind,actor_id,delivery_policy_snapshot,manifest_object_key,current_item_id,current_item_href,created_at,assignment_id)
+      SELECT 'try-'||l.id,a.assessment_version_id,'institutional-sso','student-learner',l.id,'{}','m','i','i.xml',datetime('now'),a.id FROM harbor_learners l JOIN assignments a ON a.id=? WHERE l.id LIKE 'offline-%'`)
+      .bind(id)
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO continuation_devices SELECT id,?,actor_id,datetime('now'),datetime('now','+2 hours'),'1' FROM attempt_entries WHERE assignment_id=?`,
+      )
+      .bind(plan.policy!.revision, id)
+      .run();
+    await read(configure, 409);
+    const first = await read();
+    expect(first.rows).toHaveLength(200);
+    expect(reconcile(first.rows).confirmed).toBe(0);
+    for (let i = 1; i <= 12; i++)
+      await read({
+        action: "Local finish reported",
+        learner: "offline-" + i,
+        reason: "Reported to desk",
+      });
+    const receipt = async (filter: string) =>
+      db
+        .prepare(`INSERT INTO result_finalizations(id,attempt_id,assessment_version_id,assignment_id,source_receipt_id,source_sequence_number,status,materialized_from,submitted_at,created_at,updated_at)
+      SELECT 'f'||id,id,assessment_version_id,assignment_id,'r'||id,2,'complete','submission',created_at,created_at,created_at FROM attempt_entries WHERE assignment_id=? AND cast(substr(actor_id,9) AS INTEGER) ${filter}`)
+        .bind(id)
+        .run();
+    const grade = async () =>
+      db
+        .prepare(`INSERT INTO attempt_results(id,attempt_id,result_finalization_id,assessment_version_id,assignment_id,source_receipt_id,status,summary_source,submitted_at,finalized_at,created_at,updated_at)
+      SELECT 'g'||id,attempt_id,id,assessment_version_id,assignment_id,source_receipt_id,'complete','submission',created_at,created_at,created_at,created_at FROM result_finalizations WHERE assignment_id=? AND id NOT IN (SELECT result_finalization_id FROM attempt_results)`)
+        .bind(id)
+        .run();
+    await receipt("<=11");
+    const partial = (await read()).rows;
+    expect(reconcile(partial)).toMatchObject({ confirmed: 11, graded: 0 });
+    expect(deviceStatus(partial.find((r) => r.receipt)!)).toContain("grading pending");
+    await receipt(">12");
+    await grade();
+    const late = reconcile((await read()).rows);
+    expect(late).toMatchObject({
+      confirmed: 199,
+      graded: 199,
+      outstanding: [
+        { learner: "offline-12", exception: "Local finish reported", receipt: null, result: null },
+      ],
+    });
+    await expect(guardClose(db, id)).rejects.toThrow(/outstanding/);
+    await read({ action: "decision", reason: "Room closed with workstation held by lead" });
+    await guardClose(db, id);
+    await read({
+      action: "Disputed recovery",
+      learner: "offline-12",
+      reason: "Need to verify receipt",
+    });
+    await expect(guardClose(db, id)).rejects.toThrow(/outstanding/);
+    await receipt("=12");
+    await grade();
+    expect(reconcile((await read()).rows).outstanding).toHaveLength(1);
+    const end = await read({
+      action: "Resolved by review",
+      learner: "offline-12",
+      reason: "Matched original receipt",
+    });
+    expect(reconcile(end.rows)).toEqual({ confirmed: 200, graded: 200, outstanding: [] });
+    await guardClose(db, id);
+  });
   it("runs seven support conversations, one room recovery and a private handoff without changing exam authority", async () => {
     const { apply, create, school, group, course, admin } = await campusFixture();
     const other = await create("school", "Design");

@@ -18,6 +18,8 @@ Use [QFlow Author](https://github.com/QFlowLearn/qflow-author), or import Questi
 
 ## Recovering an interrupted exam
 
+The [managed Chromium rehearsal](docs/continuation.md) adds opt-in fixed-form preparation after a connected start. It requires independent review before a high-stakes pilot. The following guidance applies to standard delivery.
+
 Start or reopen the exam online. Open **Save and recovery** for question numbers, the latest server receipt, the deadline and a help reference. A checkpoint records the state of a question, including a cleared answer. It does not imply a correct or complete answer.
 
 | Situation                   | What to do                                                                                                                                                                                                                                                           |

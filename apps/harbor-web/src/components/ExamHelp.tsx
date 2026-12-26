@@ -32,6 +32,14 @@ export function ExamHelp({ attempt, submitted = false }: { attempt: string; subm
           true,
         );
         setSignal(next);
+        if (next.contactAt && runtime.offlineWindow.complete.value) {
+          try {
+            localStorage.setItem("last-contact:" + attempt, String(Date.parse(next.contactAt)));
+            runtime.offlineWindow.verify(Date.now());
+          } catch {
+            runtime.offlineWindow.blocked.value = "Cannot verify workstation storage.";
+          }
+        }
         if (request) {
           setFailed("");
           try {

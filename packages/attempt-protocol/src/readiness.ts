@@ -43,6 +43,7 @@ export interface StudentCheck extends CheckSummary {
   requirements: DeviceRequirements;
 }
 export interface CheckRow extends CheckSummary {
+  continuation?: { version: string; status: string; device: string | null; seen: string | null };
   id: string;
   name: string;
   sitting: string;

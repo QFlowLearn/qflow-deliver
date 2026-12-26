@@ -2,6 +2,7 @@ import { LearnerPicker } from "./LearnerPicker";
 import { DurationInput } from "./DurationInput";
 import { durationEntry, durationSeconds } from "@/lib/duration-entry";
 import { PackagePicker } from "./PackagePicker";
+import { Continuation } from "./Continuation";
 import { ExamSittings } from "./ExamSittings";
 import { reportUiError } from "@/lib/ui-errors";
 import { useRef } from "preact/hooks";
@@ -485,20 +486,26 @@ export default function HarborInstructorAssessmentsPage(_props: {
 
               <div class="card-actions">
                 {state.draftMode.value === "edit" && selectedInstructorAssignment.value && (
-                  <ExamSittings
-                    key={selectedInstructorAssignment.value.id}
-                    id={selectedInstructorAssignment.value.id}
-                    title={selectedInstructorAssignment.value.title}
-                    form={instructorPublishedAssessmentVersions.value.find(
-                      (v) =>
-                        v.assessmentVersionId ===
-                        selectedInstructorAssignment.value?.assessmentVersionId,
-                    )}
-                    originals={instructorAssignments.value.filter(
-                      (a) => a.assignmentId !== selectedInstructorAssignment.value?.id,
-                    )}
-                    refresh={() => refreshInstructorAssignments()}
-                  />
+                  <>
+                    <Continuation
+                      key={"offline" + selectedInstructorAssignment.value.id}
+                      id={selectedInstructorAssignment.value.id}
+                    />
+                    <ExamSittings
+                      key={selectedInstructorAssignment.value.id}
+                      id={selectedInstructorAssignment.value.id}
+                      title={selectedInstructorAssignment.value.title}
+                      form={instructorPublishedAssessmentVersions.value.find(
+                        (v) =>
+                          v.assessmentVersionId ===
+                          selectedInstructorAssignment.value?.assessmentVersionId,
+                      )}
+                      originals={instructorAssignments.value.filter(
+                        (a) => a.assignmentId !== selectedInstructorAssignment.value?.id,
+                      )}
+                      refresh={() => refreshInstructorAssignments()}
+                    />
+                  </>
                 )}
                 <button
                   class="primary-action"

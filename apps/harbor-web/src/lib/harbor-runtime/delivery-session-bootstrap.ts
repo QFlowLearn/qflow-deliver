@@ -64,7 +64,7 @@ export function createDeliverySessionBootstrapActions(ctx: DeliverySessionContex
     state.deliveryContextState.value = session.payload.deliveryContext ?? null;
     state.runtimeManifest.value = null;
     state.currentItemPayload.value = null;
-    state.offlineWindow.items.value = {};
+    state.offlineWindow.reset();
     state.authoritativeCurrentItemRef.value = session.payload.session.currentItemRef;
     const pending = await attemptJournal.list(session.payload.attemptId);
     const receipts = await attemptReplayReceiptStore.list(session.payload.attemptId);
@@ -182,6 +182,7 @@ export function createDeliverySessionBootstrapActions(ctx: DeliverySessionContex
 
     await actions.replayPendingWork("bootstrap");
     if (state.bootstrappedSession.value?.payload.attemptId !== session.payload.attemptId) return;
+    if (!navigator.onLine && session.payload.continuation) return;
     refreshAssessmentHistory(session.payload.attemptId).catch(reportUiError);
     Promise.resolve(input.refreshStudentAssignments()).catch(reportUiError);
   }
@@ -191,7 +192,21 @@ export function createDeliverySessionBootstrapActions(ctx: DeliverySessionContex
   ): Promise<void> {
     const attemptId = state.bootstrappedSession.value?.payload.attemptId;
     if (!attemptId || (state.runtimeManifest.value && state.currentItemPayload.value)) return;
-    const shellContent = await loadRuntimeShellContent({ attemptId }, options);
+    const payload = state.bootstrappedSession.value!.payload;
+    let shellContent;
+    if (payload.continuation && !navigator.onLine) {
+      const form = await state.offlineWindow.restore(
+        attemptId,
+        payload.continuation,
+        state.currentClientSessionId.value,
+      );
+      const currentItem = form.items[payload.session.currentItemRef.itemId];
+      if (!currentItem) throw Error(payload.continuation.recovery);
+      shellContent = {
+        manifest: { ...form.manifest, currentItemId: currentItem.item.id },
+        currentItem,
+      };
+    } else shellContent = await loadRuntimeShellContent({ attemptId }, options);
     options.signal?.throwIfAborted();
     if (state.bootstrappedSession.value?.payload.attemptId !== attemptId) return;
 

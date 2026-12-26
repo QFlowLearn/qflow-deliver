@@ -92,6 +92,7 @@ export async function help(c: AppContext) {
   }
   return Response.json(
     {
+      contactAt: now,
       ticket,
       continuity,
       help,

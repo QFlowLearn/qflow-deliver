@@ -1,3 +1,5 @@
+import { ledger, policy as continuationPolicy, fingerprint } from "../continuation/ledger";
+import { deviceStatus } from "@harbor/attempt-protocol";
 import type { CheckRow } from "@harbor/attempt-protocol";
 import { profilesForSitting } from "../accommodations/profiles";
 import { LaunchRequestError } from "../launch/create-preview-attempt";
@@ -16,6 +18,22 @@ import { summarize, readCheck, recordCheck, type CheckRecord } from "./store";
 export function staffReadiness(c: InstructorContext) {
   return withAssignment(c, async (scope, id) => {
     const data = await readinessRoster(c, scope, id, c.req.method === "POST");
+    const settings = await continuationPolicy(scope.db, id);
+    if (settings) {
+      const revision = await fingerprint(scope.db, id);
+      const byLearner = new Map((await ledger(scope.db, id)).map((row) => [row.learner, row]));
+      // Only attach device information to rows already scoped to this supervisor.
+      for (const row of data.rows) {
+        const device = byLearner.get(row.id);
+        if (device)
+          row.continuation = {
+            version: settings.version,
+            device: device.device,
+            seen: device.seen,
+            status: (device.rehearsal ? "Rehearsal · " : "") + deviceStatus(device, revision),
+          };
+      }
+    }
     return c.json({ rows: data.rows, canArrange: !data.restricted }, 200, {
       "Cache-Control": "no-store",
     });

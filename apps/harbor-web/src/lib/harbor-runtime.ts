@@ -32,10 +32,11 @@ function createHarborRuntimeController() {
             wiring.deliverySession.currentClientSessionId.value,
           )))
         : null;
-      await Promise.all([
-        wiring.studentLaunch.refreshInstitutionalSession(),
-        wiring.instructorWorkspace.refreshInstructorAssignments(),
-      ]);
+      if (navigator.onLine || !session?.payload.continuation)
+        await Promise.all([
+          wiring.studentLaunch.refreshInstitutionalSession(),
+          wiring.instructorWorkspace.refreshInstructorAssignments(),
+        ]);
       if (
         session &&
         !(

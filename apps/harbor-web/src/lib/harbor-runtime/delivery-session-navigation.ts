@@ -1,3 +1,5 @@
+import { attemptJournal } from "./delivery-stores";
+import { recoverResponseStates } from "./response-recovery";
 import { groupText } from "../group-language";
 import { reportUiError } from "../ui-errors";
 import type {
@@ -268,8 +270,9 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
       !navigator.onLine &&
       (commitStage ||
         !state.offlineWindow.items.value[targetItem.id] ||
-        state.runtimeManifest.value.itemOrder.indexOf(targetItem.id) !==
-          state.runtimeManifest.value.itemOrder.indexOf(activeItemId) + 1)
+        (!state.offlineWindow.complete.value &&
+          state.runtimeManifest.value.itemOrder.indexOf(targetItem.id) !==
+            state.runtimeManifest.value.itemOrder.indexOf(activeItemId) + 1))
     ) {
       state.errorMessage.value = "Reconnect to open this question. Keep this tab open.";
       return;
@@ -286,6 +289,7 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
         const activeXml = state.currentItemPayload.value?.item.xml ?? "";
         const lifecycleState = state.itemLifecycleState.value;
         const lifecycleReadyForSelectedNavigation =
+          !state.offlineWindow.complete.value &&
           captureTarget === "harborNavigateSelected" &&
           isItemReadyForNavigation(activeXml, lifecycleState);
         const itemState = lifecycleReadyForSelectedNavigation
@@ -364,6 +368,20 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
     });
   }
 
+  // Renderer lifecycle snapshots can contain an empty initial state when revisiting
+  // shuffled questions. Use the same ordered, durable edits as restart recovery.
+  async function materializePreparedResponses(active: string, current: unknown) {
+    const form = state.offlineWindow.complete.value;
+    if (!form) return;
+    const { states } = recoverResponseStates({
+      checkpoint: undefined,
+      localStates: state.capturedItemStates.value,
+      clientSessionId: form.permit.device,
+      pending: await attemptJournal.list(form.manifest.attemptId),
+    });
+    state.capturedItemStates.value = { ...states, [active]: current };
+  }
+
   async function submitAttempt(): Promise<void> {
     if (state.attemptEditingLocked.value || state.deliveryBusy.value) return;
     if (!state.attemptClient.value || !state.runtimeManifest.value) {
@@ -399,6 +417,7 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
         }
 
         const capturedAt = new Date().toISOString();
+        await materializePreparedResponses(activeItemId, itemState);
         const submissionSummary = buildCurrentSubmissionSummary();
         const responses = await state.attemptClient.value!.queueAndSendBatch([
           {
@@ -513,6 +532,7 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
             ...state.capturedItemStates.value,
             [activeItemId]: itemState,
           };
+          await materializePreparedResponses(activeItemId, itemState);
           const responses = await state.attemptClient.value!.queueAndSendBatch([
             {
               type: "timing.auto-submit.requested",
@@ -734,7 +754,8 @@ export function createDeliverySessionNavigationActions(ctx: DeliverySessionConte
 
     if (!sameItem) state.itemReady.value = false;
     const item =
-      (!navigator.onLine && state.offlineWindow.items.value[itemId]) ||
+      ((!navigator.onLine || state.offlineWindow.complete.value) &&
+        state.offlineWindow.items.value[itemId]) ||
       (await loadRuntimeItem(
         {
           attemptId: state.bootstrappedSession.value.payload.attemptId,

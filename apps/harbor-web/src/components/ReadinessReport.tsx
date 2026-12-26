@@ -133,6 +133,16 @@ export function ReadinessReport({ id }: { id: string }) {
                     </td>
                     <td>
                       {r.status}
+                      {r.continuation && (
+                        <small style={{ display: "block", overflowWrap: "anywhere" }}>
+                          Offline · {r.continuation.status}
+                          <br />
+                          {r.continuation.version}
+                          {r.continuation.device && " · " + r.continuation.device}
+                          {r.continuation.seen &&
+                            " · " + new Date(r.continuation.seen).toLocaleString()}
+                        </small>
+                      )}
                       {r.help && <strong> · Help requested</strong>}
                     </td>
                     <td>

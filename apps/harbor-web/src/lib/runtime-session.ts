@@ -1656,3 +1656,13 @@ export const studentSupport = (body: Record<string, unknown>) =>
     "/api/student/support",
     body,
   );
+
+export function reportPreparation(body: Record<string, unknown>) {
+  return postJson<{ at: string }>("/api/student/continuation", body);
+}
+export function continuationReport(id: string, body?: Record<string, unknown>) {
+  const url = "/api/instructor/assignments/" + encodeURIComponent(id) + "/continuation";
+  return body
+    ? postJson<import("@harbor/attempt-protocol").ContinuationReport>(url, body)
+    : getJson<import("@harbor/attempt-protocol").ContinuationReport>(url);
+}

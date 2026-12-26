@@ -83,6 +83,7 @@ export async function authorizeStaffRoute(
         (!grant.delegation ||
           route.permission !== "assessment.manage" ||
           [
+            "/assignments/:assignmentId/continuation",
             "/assignments/:assignmentId/schedule",
             "/assignments/:assignmentId/activate",
             "/assignments/:assignmentId/close",

@@ -1,3 +1,4 @@
+import { guardClose } from "../../../continuation/ledger";
 import {
   createEmptyAttemptPolicyState,
   type AssignmentLearnerOverrideRecord,
@@ -37,6 +38,7 @@ export async function updateAssignment(input: {
   allowUnsafeSafeExamBrowserUserAgentFallback?: boolean;
 }): Promise<AssignmentRecord> {
   const existing = await readAssignment(input.db, input.assignmentId);
+  if (input.request.status === "closed") await guardClose(input.db, input.assignmentId);
   return persistAssignment({
     db: input.db,
     mode: "upsert",
@@ -62,6 +64,7 @@ export async function updateAssignmentStatus(input: {
   allowUnsafeSafeExamBrowserUserAgentFallback?: boolean;
 }): Promise<AssignmentRecord> {
   const existing = await readAssignment(input.db, input.assignmentId);
+  if (input.status === "closed") await guardClose(input.db, input.assignmentId);
   if (existing.scheduleState === "draft" && input.status === "active")
     throw new LaunchRequestError(409, "Publish the sitting schedule to activate this exam.");
   if (existing.scheduleState === "published") {

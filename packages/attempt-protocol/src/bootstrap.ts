@@ -158,6 +158,7 @@ export interface BootstrapSessionState {
 }
 
 export interface BootstrapPayload {
+  continuation?: import("./continuation").ContinuationPermit;
   helpAccess?: { expires: number; signature: string };
   attemptId: string;
   assessmentVersionId: string;

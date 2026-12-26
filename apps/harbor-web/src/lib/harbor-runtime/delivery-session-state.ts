@@ -339,6 +339,7 @@ export function createDeliverySessionState(input: { getLocationHref(this: void):
   });
   const attemptEditingLocked = computed(
     () =>
+      !!offlineWindow.blocked.value ||
       sessionIsStale.value ||
       finishCaptureInProgress.value ||
       submissionState.value.status !== "none" ||

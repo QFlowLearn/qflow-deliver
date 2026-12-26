@@ -8,8 +8,14 @@ import { type APIRequestContext, type Page, expect, test } from "@playwright/tes
 const workerOrigin = "http://127.0.0.1:8787";
 const fixtureRoot = path.resolve(process.cwd(), "tests/fixtures/qti/presidents-sampler-demo");
 
-async function createFixturePackage(count: number): Promise<Buffer> {
+async function createFixturePackage(count: number, diagram = false): Promise<Buffer> {
   const zip = new JSZip();
+  if (diagram)
+    zip.file(
+      "items/map.png",
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      { base64: true },
+    );
   const extra = Array.from({ length: count - 12 }, (_, i) => i + 13);
   zip.file(
     "imsmanifest.xml",
@@ -29,16 +35,36 @@ async function createFixturePackage(count: number): Promise<Buffer> {
         extra
           .map(
             (n) =>
-              `<resource identifier="item-${n}-resource" type="imsqti_item_xmlv3p0" href="items/item-${n}.xml"><file href="items/item-${n}.xml"/></resource>`,
+              `<resource identifier="item-${n}-resource" type="imsqti_item_xmlv3p0" href="items/item-${n}.xml"><file href="items/item-${n}.xml"/>${diagram ? '<file href="items/map.png"/>' : ""}</resource>`,
           )
           .join("") + "</resources>",
       ),
   );
   for (let i = 1; i <= count; i++) {
     const name = "items/item-" + i + ".xml";
+    if (diagram && i === 3) {
+      const item = readFileSync(path.join(fixtureRoot, name), "utf8");
+      zip.file(
+        name,
+        item
+          .replace('base-type="identifier"', 'base-type="string"')
+          .replace("<qti-value>B</qti-value>", "<qti-value>Abraham Lincoln</qti-value>")
+          .replace(
+            /<qti-choice-interaction[^]*?<\/qti-choice-interaction>/,
+            '<qti-extended-text-interaction response-identifier="RESPONSE" expected-lines="5"/>',
+          ),
+      );
+      continue;
+    }
     zip.file(
       name,
       readFileSync(path.join(fixtureRoot, i > 12 ? "items/item-1.xml" : name), "utf8")
+        .replace(
+          "<qti-item-body>",
+          diagram && i > 12
+            ? '<qti-item-body><p><img src="map.png" alt="District map"/><math xmlns="http://www.w3.org/1998/Math/MathML"><mn>1</mn></math></p>'
+            : "<qti-item-body>",
+        )
         .replace('identifier="item-1"', `identifier="item-${i}"`)
         .replace('max-choices="1"', 'shuffle="true" max-choices="1"'),
     );
@@ -50,6 +76,7 @@ export async function publishFixture(
   request: APIRequestContext,
   seed: string,
   count: number,
+  diagram = false,
 ): Promise<{
   assessmentId: string;
   assessmentVersionId: string;
@@ -60,7 +87,7 @@ export async function publishFixture(
       "x-harbor-package-name": "score-corrections.zip",
       "x-harbor-tenant-id": "tenant_local_demo",
     },
-    data: await createFixturePackage(count),
+    data: await createFixturePackage(count, diagram),
   });
 
   expect(response.status()).toBe(201);
@@ -73,11 +100,13 @@ export async function activeExam(
   parallelIndex: number,
   count = 12,
   timeLimitSeconds?: number,
+  diagram = false,
 ) {
   const published = await publishFixture(
     request,
     `corrections-${parallelIndex}-${Date.now()}`,
     count,
+    diagram,
   );
 
   test.setTimeout(90000);

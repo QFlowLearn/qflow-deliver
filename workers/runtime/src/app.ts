@@ -1,3 +1,4 @@
+import { prepared } from "./continuation/routes";
 import { desk, studentHelp } from "./support/routes";
 import { institution } from "./institution/routes";
 import { Hono } from "hono";
@@ -31,6 +32,7 @@ export function createApp(input: {
   app.route("/api/lti", createPublicLtiRoutes());
   app.get("/api/institution", institution);
   app.post("/api/institution", institution);
+  app.post("/api/student/continuation", prepared);
   app.post("/api/support", desk);
   app.post("/api/student/support", studentHelp);
   app.route("/api/instructor", createInstructorRoutes(input));
