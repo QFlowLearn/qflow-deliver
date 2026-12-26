@@ -554,3 +554,18 @@
 [data-workspace="instructor"] :is(th, td) {
   border-color: var(--harbor-line);
 }
+
+.exam-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  background: var(--harbor-surface);
+  border-bottom: 1px solid var(--harbor-line);
+}
+.exam-context select {
+  max-width: 100%;
+  flex: 1 1 17rem;
+  font-weight: 600;
+}

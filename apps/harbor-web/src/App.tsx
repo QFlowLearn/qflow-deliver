@@ -1,3 +1,5 @@
+import { reportUiError } from "@/lib/ui-errors";
+import { examHref, examPages } from "@/lib/exam-navigation";
 import {
   computed,
   onBeforeUnmount,
@@ -105,9 +107,7 @@ function readPageFromLocation(): HarborPage {
 }
 
 function buildPageHref(page: HarborPage): string {
-  const url = new URL(window.location.href);
-  url.pathname = PATH_BY_PAGE[page];
-  return `${url.pathname}${url.search}${url.hash}`;
+  return examHref(window.location.href, PATH_BY_PAGE[page]);
 }
 
 export default function App() {
@@ -141,13 +141,38 @@ export default function App() {
       "launch",
     ]);
 
+    const locationExam = () => new URL(window.location.href).searchParams.get("exam");
+    if (examPages.has(window.location.pathname))
+      selectedInstructorAssignmentId.value = locationExam() ?? "";
+
+    watch(
+      () => selectedInstructorAssignmentId.value,
+      (id) => {
+        if (!id || !examPages.has(window.location.pathname) || locationExam() === id) return;
+        const next = examHref(window.location.href, window.location.pathname, id);
+        if (locationExam()) window.history.pushState({}, "", next);
+        else window.history.replaceState({}, "", next);
+      },
+    );
+
     function syncPageFromLocation(): void {
       currentPage.value = readPageFromLocation();
+      const id = locationExam();
+      if (
+        id &&
+        id !== selectedInstructorAssignmentId.value &&
+        runtime.instructorAssignments.value.some((a) => a.assignmentId === id)
+      )
+        runtime.selectInstructorAssignment(id).catch(reportUiError);
     }
 
     function navigateTo(page: HarborPage, options?: { replace?: boolean }): void {
       currentPage.value = page;
-      const href = buildPageHref(page);
+      const href = examHref(
+        window.location.href,
+        PATH_BY_PAGE[page],
+        selectedInstructorAssignmentId.value,
+      );
       if (options?.replace) {
         window.history.replaceState({}, "", href);
         return;
@@ -416,6 +441,37 @@ export default function App() {
       )}
 
       <section class={`app-main${state.isSessionPage.value ? " app-main--session" : ""}`}>
+        {["analytics", "roster", "manual-scoring"].includes(state.currentPage.value) &&
+          state.runtime.instructorAssignments.value.length > 0 && (
+            <label class="field exam-context">
+              <span>Exam assignment</span>
+              <select
+                data-testid="exam-context"
+                value={state.runtime.selectedInstructorAssignmentId.value}
+                disabled={state.runtime.instructorAssignmentLoading.value}
+                onChange={(event) =>
+                  void state.runtime
+                    .selectInstructorAssignment(event.currentTarget.value)
+                    .catch(reportUiError)
+                }
+              >
+                <option value="" disabled>
+                  Choose an assignment
+                </option>
+                {state.runtime.instructorAssignments.value.map((a) => (
+                  <option key={a.assignmentId} value={a.assignmentId}>
+                    {a.title} · {a.status}
+                    {a.availableFrom ? " · " + new Date(a.availableFrom).toLocaleDateString() : ""}
+                    {state.runtime.instructorAssignments.value.some(
+                      (b) => a.title === b.title && b.assignmentId !== a.assignmentId,
+                    )
+                      ? " · " + a.assignmentId
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         {deliveryContextState.value && state.shouldShowDeliveryContextBanner.value && (
           <section class="context-banner" data-blocked={!deliveryContextState.value.allowed}>
             <div class="context-copy">
@@ -447,7 +503,14 @@ export default function App() {
         )}
 
         <section class={`page-frame${state.isSessionPage.value ? " page-frame--session" : ""}`}>
-          {state.currentPage.value === "history" && !state.isOperatorWorkspace.value ? (
+          {["roster", "analytics", "manual-scoring"].includes(state.currentPage.value) &&
+          state.runtime.instructorAssignmentLoading.value ? (
+            <p role="status">Loading assignment…</p>
+          ) : ["roster", "analytics", "manual-scoring"].includes(state.currentPage.value) &&
+            state.runtime.instructorAssignmentError.value &&
+            !state.runtime.selectedInstructorAssignment.value ? (
+            <p role="alert">{state.runtime.instructorAssignmentError.value}</p>
+          ) : state.currentPage.value === "history" && !state.isOperatorWorkspace.value ? (
             <StudentResults navigateTo={state.navigateTo} />
           ) : (
             renderPage(state.currentPage.value, state.navigateTo)
@@ -468,9 +531,11 @@ function NavLink(props: {
     <a
       href={buildPageHref(props.item.id)}
       data-testid={`nav-link-${props.item.id}`}
+      aria-current={props.activePage === props.item.id ? "page" : undefined}
       data-active={props.activePage === props.item.id}
       class={`rail-link${props.secondary ? " rail-link--secondary" : ""}`}
       onClick={(event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         props.navigateTo(props.item.id);
       }}

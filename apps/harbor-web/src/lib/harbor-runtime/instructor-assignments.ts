@@ -208,6 +208,16 @@ export function createInstructorAssignmentActions(input: {
       const currentSelectionStillExists = payload.assignments.some(
         (assignment) => assignment.assignmentId === state.selectedInstructorAssignmentId.value,
       );
+      if (
+        !currentSelectionStillExists &&
+        state.selectedInstructorAssignmentId.value &&
+        !state.selectedInstructorAssignment.value
+      ) {
+        state.clearInstructorWorkspace();
+        state.instructorAssignmentError.value =
+          "Assignment unavailable. Choose another assignment.";
+        return;
+      }
       const nextAssignmentId =
         (currentSelectionStillExists
           ? state.selectedInstructorAssignmentId.value

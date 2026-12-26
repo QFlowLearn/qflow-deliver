@@ -96,12 +96,20 @@ export default function HarborInstructorAssessmentsPage(_props: {
     const selectedPublishedVersionId = ref(requestedVersionId ?? "");
     const showAllAssessments = ref(false);
 
+    const query = ref("");
     const sortedAssignments = computed(() =>
-      [...context.value.assignments].sort(
-        (left, right) =>
-          assignmentStatusRank(left.status) - assignmentStatusRank(right.status) ||
-          right.updatedAt.localeCompare(left.updatedAt),
-      ),
+      context.value.assignments
+        .filter((a) =>
+          [a.title, a.assignmentId, a.status]
+            .join(" ")
+            .toLowerCase()
+            .includes(query.value.trim().toLowerCase()),
+        )
+        .sort(
+          (left, right) =>
+            assignmentStatusRank(left.status) - assignmentStatusRank(right.status) ||
+            right.updatedAt.localeCompare(left.updatedAt),
+        ),
     );
 
     const selectedSummary = computed(
@@ -257,6 +265,7 @@ export default function HarborInstructorAssessmentsPage(_props: {
     }
 
     return {
+      query,
       requestedVersionId,
       requestedVersion,
       context,
@@ -357,6 +366,17 @@ export default function HarborInstructorAssessmentsPage(_props: {
         <article class="assessments-list-card">
           <header class="card-header">
             <h2>Assignments</h2>
+            <label class="field">
+              <input
+                aria-label="Search assignments"
+                type="search"
+                placeholder="Search assignments"
+                value={state.query.value}
+                onInput={(e) => {
+                  state.query.value = e.currentTarget.value;
+                }}
+              />
+            </label>
           </header>
 
           {instructorAssignmentsError.value ? (
@@ -375,7 +395,9 @@ export default function HarborInstructorAssessmentsPage(_props: {
             </section>
           ) : state.visibleAssignments.value.length === 0 ? (
             <section class="list-feedback">
-              <strong>No delivery assignments</strong>
+              <strong>
+                {state.query.value ? "No matching assignments" : "No delivery assignments"}
+              </strong>
               {state.requestedVersionId && (
                 <p>
                   {instructorPublishedAssessmentVersionsLoading.value
