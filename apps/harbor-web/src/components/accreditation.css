@@ -1,0 +1,94 @@
+.register,
+.register > fieldset,
+.register section,
+.register form,
+.register-form,
+.register-preview {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+  align-content: start;
+}
+.register section,
+.register > fieldset > details {
+  border-block-start: 1px solid var(--harbor-line);
+  padding-block: 1rem;
+}
+.register summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 0.4rem;
+}
+.register article {
+  border-top: 1px solid var(--harbor-line);
+  padding-block: 0.75rem;
+  line-height: 1.55;
+}
+.register :is(textarea, select, input) {
+  max-width: 100%;
+  min-width: 0;
+}
+.register textarea {
+  resize: vertical;
+  min-height: 5rem;
+}
+.register :is(pre, textarea[name="raw"]) {
+  font: 0.875rem/1.6 monospace;
+  white-space: pre;
+  overflow: auto;
+}
+.register .register-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.register .register-check input {
+  width: auto;
+}
+.register :is(form, section) > button,
+.register-form > button {
+  justify-self: start;
+}
+.register-grid {
+  overflow: auto;
+  border: 1px solid var(--harbor-line);
+  border-radius: var(--harbor-radius-lg);
+}
+.register-grid table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 46rem;
+  table-layout: fixed;
+  text-align: left;
+  font-size: 0.92rem;
+}
+.register-grid :is(td, th) {
+  padding: 0.8rem;
+  vertical-align: top;
+  line-height: 1.45;
+}
+.register-grid tbody tr {
+  border-top: 1px solid var(--harbor-line);
+}
+.register-grid button {
+  font: inherit;
+  text-align: left;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  color: var(--harbor-primary);
+  white-space: normal;
+}
+.register-grid button:hover {
+  text-decoration: underline;
+}
+.register small {
+  display: block;
+  font-size: 0.84rem;
+  margin-top: 0.3rem;
+  color: var(--harbor-copy);
+}
+.register [role="alert"] {
+  color: var(--harbor-danger, #9c2523);
+}

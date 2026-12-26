@@ -266,7 +266,7 @@ export default function App() {
       return items;
     });
     const support = ref(false);
-    const institution = ref({ manage: false, annual: false });
+    const institution = ref({ manage: false, annual: false, accreditation: false });
     watch(
       () => isOperatorWorkspace.value,
       (active) => {
@@ -285,7 +285,7 @@ export default function App() {
               institution.value = value;
             },
             () => {
-              institution.value = { manage: false, annual: false };
+              institution.value = { manage: false, annual: false, accreditation: false };
             },
           );
       },
@@ -305,6 +305,7 @@ export default function App() {
       if (
         institution.value.manage ||
         institution.value.annual ||
+        institution.value.accreditation ||
         currentPage.value === "institution"
       )
         items.push(createNavItem("institution", "Institution"));

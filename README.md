@@ -4,6 +4,8 @@ See [Exam-day support](docs/support.md) for scoped intake, room incidents, shift
 
 See [Institution administration](docs/institution.md) for school setup, delegated access, exam defaults and rollover.
 
+See [Accreditation register](docs/accreditation.md) for framework imports, evidence review, corrective actions and external indexes.
+
 See [Annual accreditation review](docs/annual-review.md) for program measures and approved committee packets.
 
 See [Program advising](docs/advising.md) for cohort setup, rules and student follow-up.

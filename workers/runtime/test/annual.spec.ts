@@ -266,3 +266,116 @@ it("keeps repeated headings and reading order across long, tagged committee tabl
   expect(text.match(/\/S \/TH\b/g)).toHaveLength((tables - 2) * 8 + 10);
   expect(text.match(/\/S \/TD\b/g)).toHaveLength(26 * 8 + 10);
 });
+
+it("tracks two linked requirements through a real annual packet correction and preserves the signed archive", async () => {
+  const url = "/api/accreditation";
+  const program = "test-program";
+  const call = (input: Record<string, unknown>) => postJson(url, { program, ...input });
+  async function view(input: Record<string, unknown>) {
+    const response = await call(input);
+    expect(response.status, await response.clone().text()).toBe(200);
+    return response.json<import("@harbor/attempt-protocol").AccreditationWorkspace>();
+  }
+  const packet = await approve(await preview());
+  const original = await file(packet.id);
+  const raw = [
+    "Code\tParent\tRequirement\tEvidence\tPrevious",
+    "DATA\t\tInterpret data\tAttainment",
+    "SUB\tDATA\tInterpret a graph\tAttainment",
+    "DOC\t\tFaculty minutes\tDocument",
+  ].join("\n");
+  const previewed = await view({ operation: "preview", raw });
+  const spec = {
+    raw,
+    operation: "create",
+    preview: JSON.stringify(previewed.preview),
+    approved: "yes",
+    name: "Engineering",
+    edition: "2025",
+    reference: "Senate 42",
+    cohort: "Program",
+    committee: "Academic council",
+    owner: "Director",
+    from: "2025-01-01",
+    to: "2027-01-01",
+    checkpoints: "2025-12-31,2026-12-31",
+    due: "2026-12-31",
+    target: 70,
+  };
+  const created = await view(spec);
+  const cycle = created.cycle!.id;
+  const source = packet.id + "#1";
+  for (const code of ["DATA", "SUB"]) {
+    const command = { cycle, code, operation: "record", reason: "Private committee note" };
+    const linked = await view({
+      ...command,
+      action: "Link",
+      source,
+      access: "External",
+      checkpoint: "2026-12-31",
+    });
+    const row = linked.rows.find((r) => r.requirement.code === code)!;
+    expect(row.gaps).toContain("Awaiting approval");
+    await view({ ...command, action: "Accept", link: row.links[0].entry.id });
+    const closed = await view({ ...command, action: "Close" });
+    expect(closed.rows.find((r) => r.requirement.code === code)?.next).toBe("Closed");
+  }
+  const published = await view({ cycle, operation: "publish", approved: "yes" });
+  const request = { operation: "download", cycle, id: published.editions[0].id };
+  const bytes = async () => new Uint8Array(await (await call(request)).arrayBuffer());
+  const first = await bytes(),
+    archive = await JSZip.loadAsync(first);
+  const index = await archive.file("index.html")!.async("string");
+  expect(index).toContain("Faculty minutes");
+  const refs = [...index.matchAll(/href="([^"]+)"/g)];
+  expect(refs).toHaveLength(2);
+  for (const [, ref] of refs)
+    expect(await archive.file(ref)!.async("string")).toContain("71 of 100");
+  expect(await archive.file("index.pdf")!.async("string")).toContain("/StructTreeRoot");
+  expect(await archive.file("receipt.csv")!.async("string")).toContain(
+    "DOC,Document,No sufficient",
+  );
+  for (const entry of Object.values(archive.files))
+    if (!entry.dir)
+      expect(await entry.async("string")).not.toMatch(
+        /Private committee|private-|PRIVATE ANSWER|Private student|local-demo-staff/,
+      );
+  await sql(
+    "UPDATE attempt_result_items SET base_score=score,base_max_score=max_score,score=10 WHERE attempt_result_id='attempt-test-2026-private-72'",
+  );
+  const corrected = await approve(await preview(), {
+    supersedes: packet.id,
+    explanation: "Revised source credit",
+  });
+  const affected = await view({ operation: "view", cycle });
+  expect(affected.sources.find((s) => s.id === corrected.id + "#1")?.measure?.met).toBe(72);
+  expect(affected.rows.map((r) => r.revisit)).toEqual([true, true, false]);
+  expect(affected.rows[0].decision).toEqual(published.rows[0].decision);
+  expect(affected.sources.find((s) => s.id === source)?.replacement).toBe(corrected.id);
+  expect(await bytes()).toEqual(first);
+  expect(await file(packet.id)).toEqual(original);
+  const split = [
+    "Code\tParent\tRequirement\tEvidence\tPrevious",
+    "DATA\t\tData interpretation\tAttainment",
+    "A\tDATA\tBars\tAttainment\tSUB",
+    "B\tDATA\tLines\tAttainment\tSUB",
+  ].join("\n");
+  const migration = await view({ operation: "preview", raw: split, previous: cycle });
+  expect(migration.preview?.changes.join(" ")).toMatch(/Wording changed.*Split.*Retired/);
+  const next = await view({
+    ...spec,
+    edition: "2027",
+    previous: cycle,
+    raw: split,
+    reason: "Separate chart methods",
+    preview: JSON.stringify(migration.preview),
+  });
+  expect(next.rows[1].links[0].entry.origin).toContain(cycle);
+  expect(next.rows[2].decision).toBeUndefined();
+  expect(await bytes()).toEqual(first);
+  await sql("INSERT INTO competency_reporting_policy VALUES('tenant_local_demo',11)");
+  expect((await call(request)).status).toBe(403);
+  const restricted = await view({ operation: "view", cycle });
+  expect(restricted.rows[0].gaps).toContain("Suppressed");
+  expect(JSON.stringify(restricted)).not.toContain("71 of 100");
+});

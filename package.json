@@ -19,7 +19,7 @@
     "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build:web && pnpm build:worker",
     "test": "pnpm test:workers && pnpm test:web",
     "test:web": "pnpm --dir apps/harbor-web test",
-    "test:workers": "pnpm vitest run --exclude workers/runtime/test/annual.spec.ts --exclude workers/runtime/test/pdf.spec.ts --exclude workers/runtime/test/score-amendments.spec.ts && pnpm vitest run workers/runtime/test/annual.spec.ts workers/runtime/test/pdf.spec.ts workers/runtime/test/score-amendments.spec.ts",
+    "test:workers": "pnpm vitest run --exclude workers/runtime/test/instructor-authorization.spec.ts --exclude workers/runtime/test/annual.spec.ts --exclude workers/runtime/test/pdf.spec.ts --exclude workers/runtime/test/score-amendments.spec.ts && pnpm vitest run workers/runtime/test/instructor-authorization.spec.ts workers/runtime/test/annual.spec.ts workers/runtime/test/pdf.spec.ts workers/runtime/test/score-amendments.spec.ts",
     "test:e2e": "pnpm playwright test --config playwright.config.ts",
     "test:e2e:staff": "pnpm playwright test --config playwright.staff.config.ts",
     "test:e2e:delivery": "pnpm playwright test --config playwright.config.ts tests/e2e/phase1-renderer.spec.ts tests/e2e/pnp-a11y-support-ui.spec.ts tests/e2e/theme-visuals.spec.ts tests/e2e/phase4-chaos.spec.ts tests/e2e/phase8-results-ops.spec.ts",

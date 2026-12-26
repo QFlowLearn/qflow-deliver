@@ -309,3 +309,20 @@ export async function renderReport(r: PerformanceReport) {
 
   return finish();
 }
+
+export function renderAccreditation(title: string, date: string, rows: string[][]) {
+  const layout = documentLayout(
+    { title, distribution: "External review" },
+    { label: "Evidence index", edition: date },
+  );
+  layout.paragraph(title, "serif", 23, ink, "H1", 6);
+  layout.paragraph("Evidence index · " + date, "bold", 12, accent, "P", 15);
+  for (const [code, wording, status, decision, items] of rows) {
+    layout.room(120);
+    layout.paragraph(code + " · " + wording, "bold", 13, ink, "H2", 6);
+    layout.paragraph(status, "bold", 11, accent);
+    layout.paragraph(decision, "sans", 10.5, ink);
+    layout.paragraph(items, "sans", 10, muted, "P", 16);
+  }
+  return layout.finish();
+}

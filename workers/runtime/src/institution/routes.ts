@@ -1,3 +1,4 @@
+import { programs } from "../accreditation/sources";
 import { readStaffPrincipal } from "../staff/authorization";
 import type { AppContext } from "../routes/hono-utils";
 import { readJsonObject } from "../routes/route-request-utils";
@@ -22,6 +23,7 @@ export async function institution(c: AppContext) {
         .first());
     return c.json({
       manage: managed,
+      accreditation: (await programs(db, staff)).length > 0,
       annual: admin || staff.grants.some((g) => g.delegation === "approver"),
     });
   }

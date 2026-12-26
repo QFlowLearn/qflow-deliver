@@ -2308,6 +2308,32 @@ describe("cross-exam competency evidence", () => {
     const packet = await (await postJson(path, { ...body, operation: "export" })).arrayBuffer();
     expect(await scores()).toEqual(before);
     const packetId = (await compare(body)).packets[0].id;
+    const program = crypto.randomUUID();
+    await db.batch([
+      db
+        .prepare(
+          "INSERT INTO sections(id,tenant_id,source_kind,source_id,title,created_at,updated_at) VALUES(?,?,'local',?,'Review group','now','now')",
+        )
+        .bind(program, SCORE_AMENDMENTS_TENANT_ID, program),
+      db
+        .prepare("INSERT INTO advising_courses VALUES(?,?,'2026-12-31')")
+        .bind(program, assignmentId),
+    ]);
+    const catalog = async () =>
+      (
+        await (
+          await postJson("/api/accreditation", { program, operation: "view" })
+        ).json<{ sources: { id: string; kind: string; issue?: string }[] }>()
+      ).sources;
+    const evidence = await catalog();
+    expect(evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "Report" }),
+        expect.objectContaining({ kind: "Competency", id: packetId + "#" + assignmentId }),
+      ]),
+    );
+    expect(JSON.stringify(evidence)).not.toContain("Private committee");
+
     const download = { ...body, operation: "download", packetId };
     const { amendment } = await apply(exclude);
     const removed = (await compare(body)).rows[0];
@@ -2330,6 +2356,9 @@ describe("cross-exam competency evidence", () => {
       ),
     ).toBe(0);
     await policy(5);
+    expect((await catalog()).find((s) => s.id === packetId + "#" + assignmentId)?.issue).toBe(
+      "Suppressed",
+    );
     const hidden = await compare({ ...body, minimum: 1 });
     expect(hidden.rows[0]).toMatchObject({
       status: "Suppressed",

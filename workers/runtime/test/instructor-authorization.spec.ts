@@ -1,4 +1,10 @@
-import { reconcile, deviceStatus, type ContinuationReport } from "@harbor/attempt-protocol";
+import {
+  frameworkTemplate,
+  type AccreditationWorkspace,
+  reconcile,
+  deviceStatus,
+  type ContinuationReport,
+} from "@harbor/attempt-protocol";
 import { guardClose } from "../src/continuation/ledger";
 import type {
   SupportQueue,
@@ -907,6 +913,70 @@ describe("scheduled administrations with authenticated users", () => {
     const course = await create("course", "STAT", school, period);
     return { invoke, preview, apply, create, school, period, program, group, course, admin };
   }
+  it("keeps unpublished reviews private and checks program membership again for archived copies", async () => {
+    const { admin, group, apply, program, create, period } = await campusFixture();
+    const other = await create("cohort", "Other", program, period);
+    const contributor = await identity(),
+      reader = await identity(),
+      chair = await identity();
+    const call = (body: Record<string, unknown>, cookie = admin.cookie) =>
+      request("/api/accreditation", { cookie, method: "POST", body: { program: group, ...body } });
+    const view = async (body: Record<string, unknown>, cookie = admin.cookie) => {
+      const r = await call(body, cookie);
+      expect(r.status, await r.clone().text()).toBe(200);
+      return r.json<AccreditationWorkspace>();
+    };
+    const open = { operation: "view" };
+    expect((await call(open, reader.cookie)).status).toBe(403);
+    await view({ operation: "member", role: "Reader", actor: reader.learner.id });
+    await view({ operation: "member", role: "Contributor", actor: contributor.learner.id });
+    const raw = frameworkTemplate;
+    const { preview } = await view({ operation: "preview", raw });
+    const { selected: cycle } = await view({
+      operation: "create",
+      raw,
+      preview: JSON.stringify(preview),
+      approved: "yes",
+      name: "Engineering",
+      edition: "A",
+      reference: "Handbook",
+      owner: "Coordinator",
+      committee: "Private board",
+      cohort: "Senior",
+      from: "2026-01-01",
+      to: "2028-12-31",
+      due: "2028-12-31",
+      checkpoints: "2028-12-31",
+      target: 80,
+    });
+    expect((await view(open, reader.cookie)).cycles).toEqual([]);
+    expect((await call({ ...open, program: other, cycle })).status).toBe(404);
+    expect((await call({ ...open, program: other }, contributor.cookie)).status).toBe(403);
+    const map = {
+      operation: "record",
+      cycle,
+      code: "DATA",
+      action: "Map",
+      coverage: "Taught",
+      mapping: "STAT",
+      edition: "2027",
+      reason: "Internal review",
+    };
+    await view(map, contributor.cookie);
+    expect((await call({ ...map, action: "Close" }, contributor.cookie)).status).toBe(403);
+    await apply({ operation: "grant", role: "approver", scope: program, actor: chair.learner.id });
+    const signed = await view({ operation: "publish", cycle, approved: "yes" }, chair.cookie);
+    expect(signed.rows[0].history[0].reason).toBe("Internal review");
+    const external = await view(open, reader.cookie);
+    expect(external.editions).toHaveLength(1);
+    expect(external.rows).toEqual([]);
+    expect(JSON.stringify(external)).not.toMatch(/Internal review|Private board/);
+    expect((await call(map, reader.cookie)).status).toBe(403);
+    const archive = { operation: "download", cycle, id: external.editions[0].id };
+    expect((await call(archive, reader.cookie)).status).toBe(200);
+    await view({ operation: "member", role: "Revoke", actor: reader.learner.id });
+    expect((await call(archive, reader.cookie)).status).toBe(403);
+  });
   it("accounts for an offline room of 200 through a late device and guards closure", async () => {
     const exam = await setup([], itemXml.replace("stimulus.svg", "stimulus.png")),
       id = exam.assignmentId,

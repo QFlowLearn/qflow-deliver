@@ -12,6 +12,7 @@ import {
   annualSources,
 } from "@/lib/runtime-session";
 import { downloadBlobFile } from "@/lib/harbor-runtime/downloads";
+import { Accreditation } from "./Accreditation";
 import { AnnualEvidence } from "./AnnualEvidence";
 import { InstitutionForms, Timing } from "./InstitutionForms";
 import "./institution.css";
@@ -38,6 +39,7 @@ function command(form: HTMLFormElement) {
 }
 export function InstitutionPage() {
   const [data, set] = useState<InstitutionWorkspace>();
+  const [register, enable] = useState(false);
   const [annual, setAnnual] = useState<EvidenceCatalog>();
   const [page, select] = useState("Structure");
   const [notice, tell] = useState("");
@@ -66,13 +68,14 @@ export function InstitutionPage() {
   useEffect(() => {
     void run(async () => {
       const access = await institutionAccess();
-      if (!access.manage && !access.annual)
+      enable(access.accreditation);
+      if (!access.manage && !access.annual && !access.accreditation)
         throw Error("You need institution or annual review access.");
       if (access.manage) {
         const workspace = await institutionCatalog();
         set(workspace);
         if (!workspace.admin) select("Enrollment");
-      } else select("Annual review");
+      } else select(access.annual ? "Annual review" : "Accreditation");
       if (access.annual) setAnnual(await annualSources());
     }).catch((e) => fail(String(e)));
   }, []);
@@ -92,6 +95,7 @@ export function InstitutionPage() {
         : ["Enrollment", "Access", "Activity"]
       : []),
     ...(annual ? ["Annual review"] : []),
+    ...(register ? ["Accreditation"] : []),
   ];
   return (
     <section class="campus">
@@ -115,7 +119,9 @@ export function InstitutionPage() {
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {busy && <p role="status">Loading…</p>}
-      {page === "Annual review" && annual ? (
+      {page === "Accreditation" && register ? (
+        <Accreditation />
+      ) : page === "Annual review" && annual ? (
         <AnnualEvidence catalog={annual} />
       ) : (
         data && (

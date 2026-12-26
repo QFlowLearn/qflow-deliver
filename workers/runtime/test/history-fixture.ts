@@ -118,6 +118,10 @@ export async function resetBindings(): Promise<void> {
   await applyD1Migrations(HARBOR_DB, TEST_MIGRATIONS);
 
   const knownTables = [
+    "accreditation_editions",
+    "accreditation_events",
+    "accreditation_cycles",
+    "accreditation_members",
     "score_amendment_applications",
     "external_outcome_deliveries",
     "external_outcome_messages",

@@ -33,5 +33,6 @@ export * from "./advising";
 export * from "./annual";
 export * from "./institution";
 export * from "./support";
+export * from "./accreditation";
 export * from "./integrity";
 export * from "./continuation";

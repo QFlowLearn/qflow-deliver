@@ -1642,7 +1642,9 @@ export function advisingRequest<T>(body: Record<string, unknown>) {
 }
 
 export const institutionAccess = () =>
-  getJson<{ manage: boolean; annual: boolean }>("/api/institution?access=1");
+  getJson<{ manage: boolean; annual: boolean; accreditation: boolean }>(
+    "/api/institution?access=1",
+  );
 export const institutionCatalog = () =>
   getJson<import("@harbor/attempt-protocol").InstitutionWorkspace>("/api/institution");
 export function institutionAction<T>(command: Record<string, unknown>, token?: string) {
@@ -1683,6 +1685,20 @@ export async function integrityCopy(id: string, caseId: string) {
     "/api/instructor/assignments/" + encodeURIComponent(id) + "/integrity",
     { method: "POST", headers, body: JSON.stringify({ caseId, action: "download" }) },
   );
+  if (!response.ok) throw await readRuntimeError(response);
+  return response.blob();
+}
+
+export const accreditationRequest = (input: Record<string, unknown>) =>
+  postJson<import("@harbor/attempt-protocol").AccreditationWorkspace>("/api/accreditation", input);
+export async function accreditationDownload(program: string, cycle: string, id: string) {
+  const headers = await createRuntimeContextHeaders();
+  headers.set("content-type", "application/json");
+  const response = await fetch("/api/accreditation", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ operation: "download", program, cycle, id }),
+  });
   if (!response.ok) throw await readRuntimeError(response);
   return response.blob();
 }
