@@ -1,6 +1,6 @@
 import { withAssignment, type InstructorContext } from "../context";
 import { readJsonObject } from "../../route-request-utils";
-import { record, worklist } from "../../../results/follow-up";
+import { availableDecisions, record, worklist } from "../../../results/follow-up";
 import { LaunchRequestError } from "../../../launch/create-preview-attempt";
 
 export function handleFollowUp(c: InstructorContext) {
@@ -28,6 +28,7 @@ export function handleFollowUp(c: InstructorContext) {
             }
       if (actor.actorId === "local-demo-staff")
         list.owners.push({ id: actor.actorId, name: actor.displayName ?? "Demo staff" });
+      for (const row of list.rows) row.actions = availableDecisions(row, actor.actorId);
       return list;
     }
     const list = await load();

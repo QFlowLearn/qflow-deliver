@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ReviewWorkspace } from "./ExamReview";
 import { ReportWorkspace } from "./PerformanceReport";
 import { FollowUp } from "./FollowUp";
@@ -26,12 +26,12 @@ export function ExamTasks({
   const nav = useRef<HTMLElement>(null);
   // The parent keys this workspace by assignment. Keep a correction preview
   // mounted while its own successful save refreshes the capabilities.
-  const [opened, setOpened] = useState(false);
-  useEffect(() => {
+  const [opened, setOpened] = useState(allowed === true);
+  useLayoutEffect(() => {
     if (allowed !== undefined) setOpened(allowed);
   }, [allowed]);
   const active = (allowed ?? opened) && id ? task : "#exam-overview";
-  useEffect(() => {
+  useLayoutEffect(() => {
     const changed = () => {
       setTask(current());
       nav.current?.querySelector<HTMLAnchorElement>('a[href="' + current() + '"]')?.focus();
@@ -41,7 +41,7 @@ export function ExamTasks({
   }, []);
   return (
     <>
-      {allowed && id && (
+      {(allowed ?? opened) && id && (
         <nav class="exam-tasks" ref={nav} aria-label="Exam results">
           {Object.entries(tasks).map(([hash, label]) => (
             <a key={hash} href={hash} aria-current={active === hash ? "page" : undefined}>

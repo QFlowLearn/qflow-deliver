@@ -44,6 +44,8 @@ export type RecordEntry = {
   showScores: boolean;
 };
 export type Work = {
+  /** Choices for the signed-in faculty member. Only present on instructor responses. */
+  actions?: string[];
   learner: string;
   name: string;
   section: string;

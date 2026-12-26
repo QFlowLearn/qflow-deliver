@@ -244,6 +244,18 @@ export function ReviewWorkspace({
               </select>
             </label>
           </div>
+          {(reason || state) && (
+            <button
+              type="button"
+              class="secondary-action"
+              onClick={(e) => {
+                e.currentTarget.parentElement?.querySelector("select")?.focus();
+                updateFilters({ state: "", reason: "" });
+              }}
+            >
+              Clear filters
+            </button>
+          )}
           <strong aria-live="polite">
             {filtered.length} of {review.items.length} questions
           </strong>

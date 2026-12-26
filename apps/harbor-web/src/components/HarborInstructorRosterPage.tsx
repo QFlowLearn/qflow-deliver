@@ -538,7 +538,6 @@ export default function HarborInstructorRosterPage(props: {
       <section class="roster-intro">
         <div>
           <h1>Roster</h1>
-          <p class="meta-line">{selectedInstructorAssignmentTitle.value}</p>
         </div>
         {instructorAssignmentCapabilities.value?.canOperateExam &&
           selectedInstructorAssignmentId.value && (
@@ -561,24 +560,32 @@ export default function HarborInstructorRosterPage(props: {
           <strong>{state.resultSummary.value.targetedLearnerCount}</strong>{" "}
           {state.resultSummary.value.targetedLearnerCount === 1 ? "learner" : "learners"}
         </span>
-        <span class="summary-pill">
-          <strong>{state.resultSummary.value.notStartedCount}</strong> not started
-        </span>
-        <span class="summary-pill">
-          <strong>{state.resultSummary.value.inProgressCount}</strong> in progress
-        </span>
+        {state.resultSummary.value.notStartedCount > 0 && (
+          <span class="summary-pill">
+            <strong>{state.resultSummary.value.notStartedCount}</strong> not started
+          </span>
+        )}
+        {state.resultSummary.value.inProgressCount > 0 && (
+          <span class="summary-pill">
+            <strong>{state.resultSummary.value.inProgressCount}</strong> in progress
+          </span>
+        )}
         <span class="summary-pill">
           <strong data-testid="results-complete-count">
             {state.resultSummary.value.completeCount}
           </strong>{" "}
           complete
         </span>
-        <span class="summary-pill">
-          <strong>{state.resultSummary.value.pendingCount}</strong> pending
-        </span>
-        <span class="summary-pill">
-          <strong>{state.resultSummary.value.failedCount}</strong> failed
-        </span>
+        {state.resultSummary.value.pendingCount > 0 && (
+          <span class="summary-pill">
+            <strong>{state.resultSummary.value.pendingCount}</strong> pending
+          </span>
+        )}
+        {state.resultSummary.value.failedCount > 0 && (
+          <span class="summary-pill">
+            <strong>{state.resultSummary.value.failedCount}</strong> failed
+          </span>
+        )}
         {state.reportingSummary.value && (
           <>
             {state.reportingSummary.value.averagePercent != null && (

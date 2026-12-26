@@ -1,3 +1,4 @@
+import { useRef, useState } from "preact/hooks";
 import { reportUiError } from "@/lib/ui-errors";
 import { examHref, examPages } from "@/lib/exam-navigation";
 import {
@@ -356,6 +357,12 @@ export default function App() {
     policyState,
   } = state.runtime;
 
+  const [menu, setMenu] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  function closeMenu() {
+    setMenu(false);
+    toggle.current?.focus();
+  }
   const primaryNav: NavItem[] = state.isOperatorWorkspace.value
     ? state.operatorPrimaryNavItems.value
     : state.studentNavItems.value;
@@ -369,16 +376,36 @@ export default function App() {
       data-launch-mode={entryMode.value}
     >
       {!state.isSessionPage.value && (
-        <aside class="app-rail">
+        <aside
+          class="app-rail"
+          onKeyDown={(e) => {
+            if (menu && e.key === "Escape") {
+              e.preventDefault();
+              closeMenu();
+            }
+          }}
+        >
           <div class="rail-brand">
             <strong class="brand-mark brand-mark--qflow">
               <span>QFlow</span>
               <span>Learn</span>
             </strong>
+            {state.isOperatorWorkspace.value && (
+              <button
+                class="rail-toggle"
+                type="button"
+                ref={toggle}
+                aria-expanded={menu}
+                aria-controls="workspace-navigation"
+                onClick={() => setMenu(!menu)}
+              >
+                {menu ? "Close menu" : "Menu"}
+              </button>
+            )}
             <span class="brand-context">{state.railBrandContext.value}</span>
           </div>
 
-          <div class="rail-groups">
+          <div class="rail-groups" id="workspace-navigation" data-expanded={menu}>
             <section class="rail-group">
               <p class="rail-kicker">{state.isOperatorWorkspace.value ? "Workspace" : "Student"}</p>
               <nav class="rail-nav" aria-label="QFlowLearn Delivery">
@@ -387,7 +414,10 @@ export default function App() {
                     key={item.id}
                     item={item}
                     activePage={state.currentPage.value}
-                    navigateTo={state.navigateTo}
+                    navigateTo={(page) => {
+                      if (menu) closeMenu();
+                      state.navigateTo(page);
+                    }}
                   />
                 ))}
               </nav>
@@ -402,7 +432,10 @@ export default function App() {
                       key={item.id}
                       item={item}
                       activePage={state.currentPage.value}
-                      navigateTo={state.navigateTo}
+                      navigateTo={(page) => {
+                        if (menu) closeMenu();
+                        state.navigateTo(page);
+                      }}
                       secondary
                     />
                   ))}

@@ -130,6 +130,7 @@ export default function HarborInstructorAssessmentsPage(_props: {
       const recentAssignments = sortedAssignments.value.slice(0, 12);
       const selectedAssignment = selectedSummary.value;
       if (
+        query.value.trim() ||
         !selectedAssignment ||
         recentAssignments.some(
           (assignment) => assignment.assignmentId === selectedAssignment.assignmentId,
@@ -171,7 +172,11 @@ export default function HarborInstructorAssessmentsPage(_props: {
     });
 
     watch(
-      () => [selectedInstructorAssignment.value, requestedVersion.value] as const,
+      () =>
+        [
+          selectedInstructorAssignment.value,
+          requestedVersionId ? requestedVersion.value : null,
+        ] as const,
       ([assignment]) => {
         if (
           !assignment ||
@@ -303,7 +308,11 @@ export default function HarborInstructorAssessmentsPage(_props: {
             class="primary-action"
             type="button"
             data-testid="assessment-new-button"
-            disabled={Boolean(state.requestedVersionId && !state.requestedVersion.value)}
+            disabled={
+              instructorAssignmentsLoading.value ||
+              instructorPublishedAssessmentVersionsLoading.value ||
+              Boolean(state.requestedVersionId && !state.requestedVersion.value)
+            }
             onClick={(event) => {
               state.startNewAssignment();
               focusEditor(event.currentTarget);

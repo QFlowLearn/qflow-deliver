@@ -420,6 +420,7 @@
 
 /* Staff controls share a compact rhythm across assignment, roster and reporting pages. */
 [data-workspace="instructor"] {
+  --harbor-kicker: #515f72;
   --harbor-bg: #f8fafc;
   --harbor-surface-soft: #f1f4f8;
   --harbor-surface-muted: #e9eef4;
@@ -568,4 +569,53 @@
   max-width: 100%;
   flex: 1 1 17rem;
   font-weight: 600;
+}
+
+.rail-toggle {
+  display: none;
+}
+[data-workspace="instructor"] .app-rail :focus-visible {
+  outline-color: #ffcb83;
+  outline-offset: -3px;
+}
+@media (max-width: 840px) {
+  [data-workspace="instructor"] .brand-context,
+  [data-workspace="instructor"] .rail-groups[data-expanded="false"] {
+    display: none;
+  }
+  .rail-toggle {
+    display: block;
+    color: white;
+    background: transparent;
+    border: 1px solid #92a1ba;
+    border-radius: 0.35rem;
+    min-height: 2.75rem;
+    padding: 0 1rem;
+  }
+  [data-workspace="instructor"] .app-rail {
+    padding: 0.45rem 1rem;
+  }
+  [data-workspace="instructor"] .exam-context {
+    padding: 0.4rem 0;
+    gap: 0.25rem;
+    background: transparent;
+    border: none;
+  }
+  [data-workspace="instructor"] .exam-context select {
+    font-size: 1rem;
+    min-height: 2.75rem;
+  }
+  [data-workspace="instructor"] .rail-link {
+    min-height: 2.75rem;
+  }
+  [data-workspace="instructor"] .exam-tasks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 0.5rem;
+  }
+  [data-workspace="instructor"] .exam-tasks a {
+    font-size: 0.875rem;
+    text-align: center;
+    min-height: 2.75rem;
+  }
 }

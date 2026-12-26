@@ -14,3 +14,12 @@ it("preserves unrelated fragments and direct publication links", () => {
     "/assessments?exam=two&assessmentVersionId=v1&lang=en#top",
   );
 });
+
+it("keeps the current review task while assigning the initial exam and switching exams", () => {
+  expect(examHref("https://example.org/analytics#exam-review", "/analytics", "one")).toBe(
+    "/analytics?exam=one#exam-review",
+  );
+  expect(examHref("https://example.org/analytics?exam=one#exam-report", "/analytics", "two")).toBe(
+    "/analytics?exam=two#exam-report",
+  );
+});

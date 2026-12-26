@@ -63,6 +63,36 @@ export function state(row: Work) {
   }
   return last.status;
 }
+// Present only decisions the current faculty member can initiate. record()
+// independently validates the submitted decision and its supporting fields.
+export function availableDecisions(row: Work, actor: string) {
+  const last = row.history.at(-1);
+  if (!row.source?.released || !row.source.decision || row.source.decision.state === "Pending")
+    return [];
+  if (!row.indices.length) return last && last.status !== "Withdrawn" ? ["Withdraw"] : [];
+  const choices = row.checks.filter((c) => !last?.assignment || c.id === last.assignment);
+  if (row.task.check && !choices.length) return ["Waive"];
+  if (!last) return ["Release", "Defer", "Waive"];
+  const latest = choices[0]?.attempts[0];
+  const evidence = row.history.findLast((h) =>
+    ["Verified", "Unable to observe", "Needs another attempt"].includes(h.status),
+  );
+  const reuse =
+    evidence?.status === "Verified" &&
+    (!row.task.check || (evidence.check && latest?.released && same(evidence.check, latest)))
+      ? ["Reuse evidence"]
+      : [];
+  if (state(row) === "Reconcile") return ["Reconcile", ...reuse, "Waive"];
+  const outcomes = row.task.check
+    ? choices.some((c) => c.attempts[0]?.released)
+      ? ["Record check"]
+      : []
+    : last.owner === actor
+      ? ["Verified", "Needs another attempt", "Unable to observe"]
+      : [];
+  return [...outcomes, "Extend", "Defer", "Waive", "Reconcile", ...reuse];
+}
+
 export async function worklist(
   db: D1Database,
   id: string,

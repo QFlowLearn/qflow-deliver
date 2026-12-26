@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { Activity, FollowUpPlan, Work, Evidence } from "@harbor/attempt-protocol";
 import { proposed, revision } from "../src/results/follow-up-plan";
-import { record, checklist, state } from "../src/results/follow-up";
+import { availableDecisions, record, checklist, state } from "../src/results/follow-up";
 import { outcomes } from "../src/results/follow-up-report";
 import { evaluate, type Standard } from "../src/results/standard";
 const task: Activity = {
@@ -210,4 +210,18 @@ it("does not resurrect a verification the observer corrected", () => {
   expect(() =>
     record(r, owners, "other", { action: "Verified", reason: "Another scorer" }, now, "UTC"),
   ).toThrow(/assigned observer/);
+});
+
+it("offers observation outcomes only to the assigned verifier and hides unavailable evidence", () => {
+  const r = row();
+  expect(availableDecisions(r, "t")).toEqual(["Release", "Defer", "Waive"]);
+  apply(r, "Release", { due: "2026-10-03" });
+  expect(availableDecisions(r, "t")).toContain("Verified");
+  expect(availableDecisions(r, "other")).not.toContain("Verified");
+  expect(availableDecisions(r, "t")).not.toContain("Reuse evidence");
+  apply(r, "Verified");
+  expect(availableDecisions(r, "t")).toContain("Reuse evidence");
+  r.indices = [];
+  expect(availableDecisions(r, "t")).toEqual(["Withdraw"]);
+  expect(availableDecisions({ ...r, source: undefined }, "t")).toEqual([]);
 });

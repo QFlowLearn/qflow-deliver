@@ -84,24 +84,7 @@ function WorkItem({
     new Intl.DateTimeFormat("sv-SE", { timeZone: data.zone }).format(new Date()),
   );
   const due = new Date(Date.parse(day) + 86400000 * t.days).toISOString().slice(0, 10);
-  const actions = !r.indices.length
-    ? r.status === "Withdrawn"
-      ? []
-      : ["Withdraw"]
-    : !last
-      ? ["Release", "Defer", "Waive"]
-      : r.status === "Reconcile"
-        ? ["Reconcile", "Reuse evidence", "Waive"]
-        : [
-            "Extend",
-            "Defer",
-            "Waive",
-            ...(t.check
-              ? ["Record check"]
-              : ["Verified", "Needs another attempt", "Unable to observe"]),
-            "Reconcile",
-            "Reuse evidence",
-          ];
+  const actions = r.actions ?? [];
   const [action, chooseAction] = useState("");
   const decision = actions.includes(action) ? action : "";
   const { needsCheck, needsDate, needsReason, needsNext } = decisionFields(
@@ -188,15 +171,11 @@ function WorkItem({
                 onChange={(e) => chooseAction(e.currentTarget.value)}
               >
                 <option value="">Choose a decision</option>
-                {actions
-                  .filter(
-                    (a) => a !== "Reuse evidence" || r.history.some((h) => h.status === "Verified"),
-                  )
-                  .map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
+                {actions.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
               </select>
             </label>
             {decision && (
@@ -206,7 +185,14 @@ function WorkItem({
                 </legend>
                 <label>
                   Verifier
-                  <select name="owner" required value={last?.owner ?? ""}>
+                  <select
+                    name="owner"
+                    required
+                    value={last?.owner ?? ""}
+                    disabled={["Verified", "Needs another attempt", "Unable to observe"].includes(
+                      decision,
+                    )}
+                  >
                     <option value="">Choose verifier</option>
                     {data.owners.map((o) => (
                       <option key={o.id} value={o.id}>
@@ -316,7 +302,7 @@ export function FollowUp({ assignmentId }: { assignmentId: string }) {
   }, [load]);
   return (
     <section class="exam-review performance-dialog follow-panel" aria-label="Follow-up">
-      <h2>Follow-up</h2>
+      <h1>Follow-up</h1>
       <p role="status">{busy ? "Loading…" : message}</p>
       {data &&
         (data.plan || data.rows.length ? (

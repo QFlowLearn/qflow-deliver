@@ -1114,3 +1114,62 @@
 .exam-tasks a:hover {
   text-decoration: underline;
 }
+
+.analytics-overview .metric-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.5rem;
+}
+.analytics-overview .metric-card {
+  gap: 0.25rem;
+  padding: 0.875rem;
+}
+.analytics-overview .metric-label {
+  color: var(--harbor-copy);
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.9rem;
+}
+.analytics-overview .engagement-list {
+  max-height: 21rem;
+  overflow: auto;
+  padding: 0.25rem;
+}
+.analytics-overview .engagement-row {
+  border-radius: 0;
+  background: none;
+  border-bottom: 1px solid var(--harbor-line);
+}
+.analytics-overview .analytics-layout {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+}
+.analytics-overview details.export-center {
+  display: block;
+}
+.export-center summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--harbor-heading);
+}
+.export-center[open] summary {
+  margin-bottom: 1rem;
+}
+@media (max-width: 600px) {
+  .analytics-overview .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .analytics-overview .metric-card {
+    padding: 0.65rem;
+  }
+  .analytics-overview .metric-card strong {
+    font-size: 1.5rem;
+  }
+  .analytics-overview .metric-card:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+  }
+  .analytics-overview .metric-card:last-child:nth-child(odd):not(:first-child) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

@@ -8,7 +8,7 @@ export const examPages = new Set([
 
 export function examHref(current: string, path: string, assignment?: string) {
   const url = new URL(current);
-  if (url.pathname !== path || (assignment && assignment !== url.searchParams.get("exam"))) {
+  if (url.pathname !== path) {
     if (url.hash.startsWith("#exam-")) url.hash = "";
   }
   url.pathname = path;

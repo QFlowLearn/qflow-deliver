@@ -119,7 +119,7 @@ export default function HarborInstructorAnalyticsPage(props: {
         label: "Active learners",
         value: formatNumber(activeLearnerCount.value),
         detail: `${formatNumber(totalLearners.value)} targeted`,
-        signal: activeLearnerCount.value > 0 ? "Live attempts" : "No active attempts",
+        signal: "",
         tone: "secondary",
       },
       {
@@ -133,12 +133,8 @@ export default function HarborInstructorAnalyticsPage(props: {
         label: "Completion rate",
         value: formatPercent(completionPercent.value),
         detail: `${formatNumber(submittedCount.value)} of ${formatNumber(totalLearners.value)} submitted`,
-        signal:
-          completionPercent.value !== null && completionPercent.value >= 90
-            ? "On track"
-            : "Monitor",
-        tone:
-          completionPercent.value !== null && completionPercent.value >= 90 ? "success" : "warning",
+        signal: "",
+        tone: "primary",
       },
       ...outcomes.value,
     ]);
@@ -356,6 +352,13 @@ export default function HarborInstructorAnalyticsPage(props: {
             <h1 data-testid="analytics-page-title">Analytics</h1>
           </div>
           <div class="analytics-actions">
+            <button
+              type="button"
+              class="secondary-action"
+              onClick={() => document.getElementById("individual-results")?.focus()}
+            >
+              Student results
+            </button>
             <CompetencyEvidence assignmentId={selectedInstructorAssignmentId.value ?? ""} />
             <button
               class="secondary-action"
@@ -456,7 +459,12 @@ export default function HarborInstructorAnalyticsPage(props: {
                   />
                 </div>
 
-                <div class="engagement-list">
+                <div
+                  class="engagement-list"
+                  role="region"
+                  aria-label="Item analysis results"
+                  tabIndex={0}
+                >
                   {state.itemEngagementRows.value.map((item) => (
                     <article key={item.id} class="engagement-row" data-tone={item.tone}>
                       <div>
@@ -479,7 +487,6 @@ export default function HarborInstructorAnalyticsPage(props: {
                 <div class="panel-heading">
                   <div>
                     <h2>Delivery health</h2>
-                    <p>Operational signals from receipts, scoring, exports, and remediations.</p>
                   </div>
                   <button
                     class="secondary-action"
@@ -527,15 +534,10 @@ export default function HarborInstructorAnalyticsPage(props: {
               </article>
             </section>
 
-            <section class="export-center" data-testid="analytics-export-center">
+            <details class="export-center" data-testid="analytics-export-center">
+              <summary>Downloads</summary>
               <div class="panel-heading">
-                <div>
-                  <h2>Export center</h2>
-                  <p>
-                    Downloadable artifacts for procurement review, instructor analysis, and evidence
-                    handoff.
-                  </p>
-                </div>
+                {" "}
                 <div class="export-center__actions">
                   <button
                     class="secondary-action"
@@ -590,9 +592,9 @@ export default function HarborInstructorAnalyticsPage(props: {
                   </article>
                 ))}
               </div>
-            </section>
+            </details>
 
-            <section class="learner-panel">
+            <section class="learner-panel" id="individual-results" tabIndex={-1}>
               <div class="panel-heading">
                 <div>
                   <h2>Individual student performance</h2>

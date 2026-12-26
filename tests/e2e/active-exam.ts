@@ -111,7 +111,10 @@ export async function activeExam(
   await page.getByText("Targets", { exact: true }).click();
   await page.getByText("Paste learner IDs", { exact: true }).click();
   await page.getByTestId("assessment-learner-targets-input").fill(learnerId);
-  await page.getByTestId("assessment-save-button").click();
+  const create = page.getByTestId("assessment-save-button");
+  await expect(create).toHaveText("Create assignment");
+  await expect(page.getByTestId("assessment-status-select")).toHaveValue("draft");
+  await create.click();
 
   const assignmentCard = page
     .locator('[data-testid^="assessment-card-"]')

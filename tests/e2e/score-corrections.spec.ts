@@ -171,6 +171,9 @@ test("faculty review survives a cancelled preview, an applied correction and reo
   await expect(page.getByRole("link", { name: "Overview" })).toBeFocused();
   await open.press("Enter");
   await expect(review.getByText(/Completed ·/)).toBeVisible();
+  await expect(review.getByRole("combobox", { name: "State" })).toHaveValue("open");
+  await expect(review.getByText("No questions match these filters.")).toBeVisible();
+  await review.getByRole("button", { name: "Clear filters" }).press("Enter");
   await expect(review.getByText(/Two readings supported/)).toBeVisible();
   await expect(review.getByText(/Ambiguous wording/)).toBeVisible();
   await page.getByRole("link", { name: "Performance report" }).click();

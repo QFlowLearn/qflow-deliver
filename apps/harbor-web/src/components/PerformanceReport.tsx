@@ -64,7 +64,7 @@ export function ReportWorkspace({ assignmentId }: { assignmentId: string }) {
       class="exam-review performance-dialog"
       aria-label="Assessment performance report"
     >
-      <h2>Performance report</h2>
+      <h1>Performance report</h1>
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">Preparing report…</p>}
       {data && report && (
