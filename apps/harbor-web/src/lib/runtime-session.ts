@@ -1517,6 +1517,11 @@ export async function loadAnswerFeedback(
   return parsed.value;
 }
 
+export function followUp(id: string, body?: Record<string, unknown>) {
+  const path = "/api/instructor/assignments/" + encodeURIComponent(id) + "/follow-up";
+  type List = import("@harbor/attempt-protocol").Worklist;
+  return body ? postJson<List>(path, body) : getJson<List>(path);
+}
 function performancePath(id: string) {
   return "/api/instructor/assignments/" + encodeURIComponent(id) + "/performance-report";
 }

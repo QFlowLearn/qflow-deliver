@@ -1,0 +1,93 @@
+.follow-row,
+.student-follow article {
+  border-top: 1px solid #89929c;
+  padding-block: 1rem;
+  overflow-wrap: anywhere;
+}
+.follow-row summary {
+  cursor: pointer;
+}
+.follow-panel label,
+.follow-row form {
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 0.8rem;
+}
+.follow-panel :is(select, input, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.5rem;
+  font: inherit;
+}
+.follow-panel label:has([type="checkbox"]) {
+  display: block;
+}
+.student-follow {
+  overflow-wrap: anywhere;
+}
+.student-follow p,
+.follow-row p {
+  white-space: pre-wrap;
+}
+@media print {
+  body:has(.student-follow)
+    :is(.assessment-topbar, .result-sheet > :not(.student-follow), .student-follow button) {
+    display: none !important;
+  }
+  body:has(.student-follow) :is(.result-sheet, .student-results, .student-follow) {
+    display: block;
+    overflow: visible;
+    height: auto;
+    max-height: none;
+    color: black;
+    background: white;
+  }
+  .student-follow :is(h2, h3) {
+    break-after: avoid;
+  }
+  .student-follow :is(p, li) {
+    break-inside: avoid;
+  }
+}
+.student-follow h2 {
+  font-size: 1.35rem;
+  letter-spacing: -0.02em;
+}
+.student-follow h3 {
+  font-size: 1.12rem;
+  margin: 0 0 0.45rem;
+}
+.student-follow ol {
+  padding-inline-start: 1.15rem;
+  font-size: 0.92em;
+  line-height: 1.6;
+}
+.student-follow article p {
+  line-height: 1.5;
+  margin: 0.65rem 0;
+}
+@media print {
+  body:has(.student-follow) .result-sheet {
+    border: 0;
+    box-shadow: none;
+    margin: 0 auto;
+    width: auto;
+    padding: 13mm 15mm;
+  }
+  .student-follow {
+    font-size: 10.5pt;
+  }
+  .student-follow article {
+    break-inside: avoid;
+    padding-block: 12pt;
+  }
+  .student-follow h2 {
+    font-size: 18pt;
+  }
+  .student-follow h3 {
+    font-size: 13pt;
+  }
+  .student-follow a {
+    color: #193d5e;
+  }
+}

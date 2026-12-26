@@ -1,3 +1,4 @@
+import { StudentChecklist } from "./StudentChecklist";
 import { explainDecision } from "@harbor/attempt-protocol";
 import { useEffect, useState } from "preact/hooks";
 import type { AssignmentHistoryAttemptSummary as Attempt } from "@harbor/attempt-protocol";
@@ -172,6 +173,7 @@ export default function StudentResults(props: Navigation) {
     launchAccessCode,
     rendererConfiguration,
   } = useHarborRuntime();
+
   const history = assessmentHistory.value;
   const latest = latestSubmittedAttempt.value;
   const earlier = history?.attempts.filter((a) => a.attemptId !== latest?.attemptId) ?? [];
@@ -195,6 +197,12 @@ export default function StudentResults(props: Navigation) {
           {latest && <Score attempt={latest} latest />}
         </div>
         <HistoryError />
+        {history?.followUp?.length ? (
+          <StudentChecklist
+            tasks={history.followUp}
+            title={history.assessment.assignmentTitle ?? history.assessment.title}
+          />
+        ) : null}
         {!latest && !historyErrorMessage.value && (
           <p>{historyLoading.value ? "Loading results…" : "No submitted attempts yet."}</p>
         )}

@@ -1,3 +1,4 @@
+import { outcomeSummary } from "../../../results/follow-up-report";
 import {
   competencyKey,
   type Competency,
@@ -254,6 +255,8 @@ async function assignmentRow(
     row.status = "Suppressed";
     return row;
   }
+  const followUp = await outcomeSummary(db, a.id, [...learners], minimum);
+  if (followUp) row.followUp = followUp;
   row.counts = counts;
   row.status = counts.observations
     ? "Scored"

@@ -38,6 +38,7 @@ export interface EvidenceCounts {
   missing: number;
 }
 export interface EvidenceRow {
+  followUp?: string;
   assignmentId: string;
   title: string;
   version: string;

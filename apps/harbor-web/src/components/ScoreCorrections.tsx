@@ -388,6 +388,7 @@ function Impact({ preview }: { preview: ScoreAmendmentPreviewResponse }) {
                 <td>
                   {a.amendedTotalScore}/{a.amendedMaxScore}
                   {a.decision && <p>{explainDecision(a.decision.after)}</p>}
+                  {a.decision?.followUp && <strong>{a.decision.followUp}</strong>}
                 </td>
                 <td>{((a.after - a.before) * 100).toFixed(2)}</td>
               </tr>

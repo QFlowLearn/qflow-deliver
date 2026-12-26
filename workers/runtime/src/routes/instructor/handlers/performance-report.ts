@@ -16,7 +16,8 @@ export function handlePerformanceReport(c: InstructorContext) {
       const snapshot = JSON.parse(report.snapshot);
       if (
         snapshot.passing &&
-        snapshot.submissions < (await committeeMinimum(scope.db, id)) &&
+        Math.min(snapshot.submissions, snapshot.followUpMinimum ?? Infinity) <
+          (await committeeMinimum(scope.db, id)) &&
         !snapshot.passing.startsWith("Passing outcomes suppressed")
       )
         throw new LaunchRequestError(403, "Cohort too small for this edition.");

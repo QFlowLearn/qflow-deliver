@@ -1,3 +1,4 @@
+import { FollowUp } from "./FollowUp";
 import { PerformanceReportButton } from "./PerformanceReport";
 import { useEffect, useRef, useState } from "preact/hooks";
 import {
@@ -137,6 +138,7 @@ function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
           <small>Version {review.versionId}</small>
         </div>
         <div>
+          <FollowUp assignmentId={assignmentId} />{" "}
           <PerformanceReportButton assignmentId={assignmentId} />
           <strong>{open} open</strong>
           {review.completed ? (

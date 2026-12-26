@@ -1,3 +1,4 @@
+import { handleFollowUp } from "./handlers/follow-up";
 import { handleCompetencyEvidence } from "./handlers/competency-evidence";
 import { handlePerformanceReport } from "./handlers/performance-report";
 import { handleExamReview } from "./handlers/exam-review";
@@ -36,6 +37,8 @@ export function registerReportingRoutes(instructor: Hono<InstructorRouteEnv>): v
     "/assignments/:assignmentId/learners/:learnerId/report-exports/bundle",
     handleInstructorLearnerReportBundle,
   );
+  instructor.get("/assignments/:assignmentId/follow-up", handleFollowUp);
+  instructor.post("/assignments/:assignmentId/follow-up", handleFollowUp);
   instructor.get("/assignments/:assignmentId/performance-report", handlePerformanceReport);
   instructor.post("/assignments/:assignmentId/performance-report", handlePerformanceReport);
   instructor.get("/assignments/:assignmentId/exam-review", handleExamReview);

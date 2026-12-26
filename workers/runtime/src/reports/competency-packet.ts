@@ -38,6 +38,7 @@ export async function competencyPacket(snapshot: EvidenceSnapshot, id: string) {
     "edition",
     "approved_at",
     "changed_since_report",
+    ...(rows.some((r) => r.followUp) ? ["follow_up"] : []),
   ];
   zip.file(
     "assessments.csv",
@@ -64,6 +65,7 @@ export async function competencyPacket(snapshot: EvidenceSnapshot, id: string) {
         r.report?.edition,
         r.report?.approvedAt,
         r.report?.changed,
+        ...(rows.some((x) => x.followUp) ? [r.followUp] : []),
       ]),
     ]),
   );
@@ -143,7 +145,7 @@ export async function competencyPacket(snapshot: EvidenceSnapshot, id: string) {
      );
    })
    .join("")}</tbody></table>
- <p>${escape(comparison(rows))}</p><h2>Evidence sources</h2><ul>${rows.map((r) => "<li>" + escape(r.title + " · " + r.version + " · " + r.status + " · " + r.unmapped + " unmapped · " + r.incompatible + " incompatible" + (r.first ? " · " + r.first.slice(0, 10) + " to " + r.last?.slice(0, 10) : "") + (r.report ? " · " + r.report.id + " approved " + r.report.approvedAt.slice(0, 10) + (r.report.changed ? " (results changed)" : "") : "")) + "</li>").join("")}</ul>
+ <p>${escape(comparison(rows))}</p><h2>Evidence sources</h2><ul>${rows.map((r) => "<li>" + escape(r.title + " · " + r.version + " · " + r.status + (r.followUp ? " · " + r.followUp : "") + " · " + r.unmapped + " unmapped · " + r.incompatible + " incompatible" + (r.first ? " · " + r.first.slice(0, 10) + " to " + r.last?.slice(0, 10) : "") + (r.report ? " · " + r.report.id + " approved " + r.report.approvedAt.slice(0, 10) + (r.report.changed ? " (results changed)" : "") : "")) + "</li>").join("")}</ul>
  <h2>Method</h2>${evidenceDefinitions.map((d) => "<p>" + escape(d) + "</p>").join("")}</html>`,
   );
   return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });

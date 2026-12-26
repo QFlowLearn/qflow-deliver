@@ -1,3 +1,4 @@
+import { readPlan, proposed } from "./follow-up-plan";
 import { evaluate, firstDecision, recordDecision, readStandard, type Standard } from "./standard";
 import { explainDecision, type DecisionChange } from "@harbor/attempt-protocol";
 import type { Env } from "../env";
@@ -260,6 +261,20 @@ async function planCorrection(input: CorrectionInput) {
   const plans: PlannedCorrection[] = [];
 
   const policy = await readStandard(input.db, assignment.assessment_version_id, input.assignmentId);
+  const follow =
+    policy && (await readPlan(input.db, assignment.assessment_version_id, input.assignmentId));
+  const latest = follow
+    ? new Set(
+        (
+          await input.db
+            .prepare(
+              "SELECT id FROM (SELECT r.id,ROW_NUMBER() OVER(PARTITION BY e.actor_id ORDER BY r.submitted_at DESC,r.finalized_at DESC,r.id DESC) AS rank FROM attempt_results r JOIN attempt_entries e ON e.id=r.attempt_id WHERE r.assignment_id=? AND e.actor_kind='student-learner' AND r.status IN ('pending','complete','rescored')) WHERE rank=1",
+            )
+            .bind(input.assignmentId)
+            .all<{ id: string }>()
+        ).results.map((r) => r.id),
+      )
+    : undefined;
   for (const result of rows) {
     const projection = await projectScoreAmendmentsToResult({
       db: input.db,
@@ -272,6 +287,26 @@ async function planCorrection(input: CorrectionInput) {
       continue;
     }
 
+    if (follow && projection.decision && latest?.has(result.id)) {
+      const d = projection.decision,
+        before = proposed(follow, d.before),
+        after = proposed(follow, d.after);
+      const advice =
+        d.after.state === "Pending"
+          ? "Pause for review"
+          : [
+              ...before
+                .filter((b) => !after.some((a) => a.task === b.task))
+                .map((b) => "Review withdrawal · " + b.task.title),
+              ...after.map(
+                (a) =>
+                  (before.some((b) => a.task === b.task) ? "Reconcile" : "New assignment") +
+                  " · " +
+                  a.task.title,
+              ),
+            ].join(", ");
+      if (advice) d.followUp = advice;
+    }
     plans.push({ result, projection });
   }
   if (!plans.length)

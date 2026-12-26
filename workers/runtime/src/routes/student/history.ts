@@ -1,3 +1,5 @@
+import { readHarborSessionContext } from "../auth/session";
+import { learnerChecklist } from "../../results/follow-up";
 import { summarizeStagedAssessment, type AttemptVariableSnapshot } from "@harbor/attempt-protocol";
 import type {
   AssignmentHistoryResponse,
@@ -47,16 +49,24 @@ interface AttemptHistoryCandidateRow {
 
 export async function handleAttemptHistoryRequest(c: AppContext): Promise<Response> {
   return readAttemptHistory({
+    learnerId: (await readHarborSessionContext(c.req.raw, c.env))?.learner.id,
     env: c.env,
     attemptId: readAttemptIdParam(c),
   });
 }
 
 export async function readAttemptHistory(input: {
+  learnerId?: string;
   env: HistoryEnv;
   attemptId: string;
 }): Promise<Response> {
   const context = await loadHistoryContext(input.env.HARBOR_DB, input.attemptId);
+  if (
+    input.learnerId &&
+    context.actor_kind === "student-learner" &&
+    context.actor_id !== input.learnerId
+  )
+    return new Response(null, { status: 403 });
   const candidates = await loadHistoryCandidates(input.env.HARBOR_DB, context);
   const authoritativeAttempts = await loadAuthoritativeHistoryAttempts(
     input.env.HARBOR_DB,
@@ -78,7 +88,15 @@ export async function readAttemptHistory(input: {
     .filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null)
     .sort((left, right) => right.submittedAt.localeCompare(left.submittedAt));
 
+  const followUp =
+    context.assignment_id &&
+    context.actor_kind === "student-learner" &&
+    context.actor_id &&
+    input.learnerId === context.actor_id
+      ? await learnerChecklist(input.env.HARBOR_DB, context.assignment_id, context.actor_id)
+      : [];
   const payload: AssignmentHistoryResponse = {
+    ...(followUp.length ? { followUp } : {}),
     attemptId: input.attemptId,
     assignmentId: context.assignment_id,
     assessment: {
@@ -96,7 +114,7 @@ export async function readAttemptHistory(input: {
     attempts,
   };
 
-  return Response.json(payload, { status: 200 });
+  return Response.json(payload, { status: 200, headers: { "Cache-Control": "private, no-store" } });
 }
 
 async function loadHistoryContext(

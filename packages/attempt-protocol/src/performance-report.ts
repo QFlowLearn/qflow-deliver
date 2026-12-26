@@ -13,6 +13,7 @@ export interface ReportDecision {
 export interface PerformanceReport {
   standardEdition?: string;
   passing?: string;
+  followUpMinimum?: number;
   released?: boolean;
   title: string;
   id: string;

@@ -1,6 +1,7 @@
 export * from "./readiness";
 export * from "./sittings";
 export * from "./standard";
+export * from "./follow-up";
 export * from "./bootstrap";
 export * from "./attempt-events";
 export * from "./results";

@@ -1,3 +1,4 @@
+import { validateFollowUp } from "../../results/follow-up-plan";
 import type { QflowPublishRequest, QflowPublishResponse } from "@harbor/attempt-protocol";
 import type { ImportValidationReport } from "@harbor/content-model";
 
@@ -126,6 +127,12 @@ export async function qflowPublish(input: {
   });
   const exportWarnings = mergeExportWarnings(intent.exportWarnings, fetchedPackage.exportWarnings);
 
+  await validateFollowUp(
+    env.HARBOR_DB,
+    subscription.tenantId,
+    result.assessmentVersionId,
+    JSON.parse(rawBody).followUp,
+  );
   await recordQflowPublish({
     db: env.HARBOR_DB,
     intent,

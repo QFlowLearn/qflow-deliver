@@ -12,7 +12,7 @@ export type Decision = {
     reason: string;
   }[];
 };
-export type DecisionChange = { before: Decision; after: Decision };
+export type DecisionChange = { followUp?: string; before: Decision; after: Decision };
 export function explainDecision(d: Decision) {
   return (
     d.state +

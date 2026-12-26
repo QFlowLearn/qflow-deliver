@@ -396,6 +396,7 @@ function Source({ row: r }: { row: EvidenceRow }) {
       <summary>
         {r.title} · {r.status} · {r.unmapped} unmapped · {r.incompatible} incompatible
       </summary>
+      {r.followUp && <p>{r.followUp}</p>}
       <p>
         Version {r.version}
         {r.first && " · " + r.first.slice(0, 10) + " to " + r.last?.slice(0, 10)}

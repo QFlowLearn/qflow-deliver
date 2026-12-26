@@ -1,3 +1,4 @@
+import { outcomeSummary } from "../../../results/follow-up-report";
 import { decisionImpact, type DecisionChange } from "@harbor/attempt-protocol";
 import { readStandard } from "../../../results/standard";
 import type {
@@ -141,7 +142,10 @@ export async function performanceWorkspace(
     superseded: i > 0 || row.review_event_id !== event?.id,
   }));
   for (const { report } of editions)
-    if (report.passing && report.submissions < minimum)
+    if (
+      report.passing &&
+      (report.submissions < minimum || (report.followUpMinimum ?? minimum) < minimum)
+    )
       report.passing = "Passing outcomes suppressed for this cohort.";
   const summaries = approval?.summaries;
   if (summaries !== undefined && !Array.isArray(summaries))
@@ -183,7 +187,16 @@ export async function performanceWorkspace(
   const release = !!policy && approval?.release === true;
   if (release && (ungraded || [...changes.values()].some((c) => c.after.state === "Pending")))
     throw new LaunchRequestError(409, "Resolve pending decisions before release.");
+  const followUp = policy
+    ? await outcomeSummary(
+        db,
+        id,
+        results.map((r) => r.id),
+        minimum,
+      )
+    : "";
   const draft: PerformanceReport = {
+    ...(followUp ? { followUpMinimum: minimum } : {}),
     ...(policy
       ? {
           standardEdition: policy.edition,
@@ -191,7 +204,8 @@ export async function performanceWorkspace(
             results.length < minimum
               ? "Passing outcomes suppressed for this cohort."
               : decisionImpact([...changes.values()]) +
-                (ungraded ? " Awaiting grading on " + ungraded + " latest submissions." : ""),
+                (ungraded ? " Awaiting grading on " + ungraded + " latest submissions." : "") +
+                (followUp ? " " + followUp : ""),
           released: release,
         }
       : {}),
