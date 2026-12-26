@@ -1,8 +1,8 @@
 # Program advising
 
-Apply migration `0057_advising.sql`. Advising is opt-in. Use an institutional section as the program cohort, with active learner memberships. The cohort can span several course sections. Course instructor, assessment manager and general administrator access do not confer advising access.
+Use [Institution administration](institution.md) to create or link cohorts, place exams and grant advising access. Advising is opt-in. Use an institutional section as the program cohort, with active learner memberships. The cohort can span several course sections. Course instructor, assessment manager and general administrator access do not confer advising access.
 
-## Provision a program
+## Legacy provisioning for installations on migration 0057
 
 An institution operator provisions the following rows in Deliver's D1 database. Replace the example identifiers with existing IDs from the same tenant. Verify the cohort, course assignments and staff list with the program lead before granting access. Use original assignments only. Deliver follows published makeup assignments for the students assigned to them.
 

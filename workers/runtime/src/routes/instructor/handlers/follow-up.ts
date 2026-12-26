@@ -14,7 +14,7 @@ export function handleFollowUp(c: InstructorContext) {
           : (
               await db
                 .prepare(
-                  "SELECT assignment_id FROM staff_grants WHERE tenant_id=? AND learner_id=? AND role='scorer' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)",
+                  "SELECT assignment_id FROM effective_grading_staff WHERE tenant_id=? AND learner_id=? AND role='scorer' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)",
                 )
                 .bind(tenantId, actor.actorId, new Date().toISOString())
                 .all<{ assignment_id: string }>()

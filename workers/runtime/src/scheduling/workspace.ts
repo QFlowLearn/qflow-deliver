@@ -1,3 +1,4 @@
+import { defaults } from "../institution/policy";
 import { connection, requirements } from "../proctor/provider";
 import type {
   ExamSchedule,
@@ -96,9 +97,13 @@ export async function workspace(
 ): Promise<ScheduleWorkspace> {
   const { db, tenantId } = scope;
   const assignment = await readAssignment(db, id);
-  const base = assignment.policySnapshot;
-  const version = assignment.assessmentVersionId;
   const { draft, live } = await schedule(db, id);
+  const proposed = await defaults(db, id);
+  const applied = action === "read" && live && !draft ? live.defaults : proposed;
+  const base = { ...assignment.policySnapshot };
+  if (applied?.minutes) base.timeLimitSeconds = applied.minutes * 60;
+  const version = assignment.assessmentVersionId;
+
   const plan = input ??
     draft ??
     live?.plan ?? { zone: base.reportingTimezone, rooms: [], originalId: "", gradePolicy: "" };
@@ -116,9 +121,11 @@ export async function workspace(
   const ids = [...byId.keys()];
   const memberships = await db
     .prepare(
-      `SELECT m.learner_id,s.title,s.id FROM sections s JOIN section_memberships m ON s.id=m.section_id WHERE s.tenant_id=? AND m.status='active' AND m.learner_id IN (SELECT value FROM json_each(?))`,
+      `SELECT m.learner_id,s.title,s.id FROM sections s JOIN section_memberships m ON s.id=m.section_id WHERE s.tenant_id=? AND m.status='active' AND m.learner_id IN (SELECT value FROM json_each(?))
+ AND (NOT EXISTS(SELECT 1 FROM institution_exams WHERE assignment=?3)
+ OR s.id IN (SELECT i.section FROM institution_sections i JOIN institution_exams e ON i.course=e.course WHERE e.assignment=?3))`,
     )
-    .bind(tenantId, JSON.stringify(ids))
+    .bind(tenantId, JSON.stringify(ids), id)
     .all<{ id: string; title: string; learner_id: string }>();
   const groups = new Map<string, string>();
   for (const m of memberships.results) {
@@ -127,7 +134,7 @@ export async function workspace(
   }
   const staff = await db
     .prepare(
-      `SELECT DISTINCT g.learner_id AS id,l.display_name AS name FROM staff_grants g JOIN harbor_learners l ON l.id=g.learner_id WHERE g.tenant_id=? AND l.tenant_id=g.tenant_id AND g.assignment_id=? AND g.role='invigilator' AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR datetime(g.expires_at)>datetime('now'))`,
+      `SELECT DISTINCT g.learner_id AS id,l.display_name AS name FROM (SELECT learner_id,tenant_id,assignment_id,role,revoked_at,expires_at FROM staff_grants UNION ALL SELECT actor,tenant,assignment,role,revoked,expires FROM institution_exam_roles) g JOIN harbor_learners l ON l.id=g.learner_id WHERE g.tenant_id=? AND l.tenant_id=g.tenant_id AND g.assignment_id=? AND g.role='invigilator' AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR datetime(g.expires_at)>datetime('now'))`,
     )
     .bind(tenantId, id)
     .all<{ id: string; name: string }>();
@@ -140,6 +147,7 @@ export async function workspace(
   const overrides = await readOverridesByLearner(db, id, ids);
   const previous = live?.seats ?? {};
   const seats: Record<string, StudentSitting> = Object.create(null);
+  if (proposed?.conflict) issues.push({ message: proposed.conflict });
   if (live && (live.plan.originalId !== plan.originalId || version !== live.version))
     issues.push({ message: "The published form and original exam link cannot change." });
   if (plan.originalId && assignment.ltiLinkages.length)
@@ -342,7 +350,12 @@ export async function workspace(
   }
   const publish = action === "publish" && !issues.some((i) => !i.warning);
   if (publish) {
-    const snapshot = JSON.stringify({ plan, seats, version } satisfies Publication);
+    const snapshot = JSON.stringify({
+      plan,
+      seats,
+      version,
+      defaults: proposed,
+    } satisfies Publication);
     await db.batch([
       db
         .prepare(

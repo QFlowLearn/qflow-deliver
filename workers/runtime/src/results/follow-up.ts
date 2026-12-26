@@ -134,7 +134,7 @@ export async function worklist(
   list.owners = (
     await db
       .prepare(
-        "SELECT DISTINCT l.id,l.display_name name FROM staff_grants g JOIN harbor_learners l ON l.id=g.learner_id AND l.tenant_id=g.tenant_id WHERE g.tenant_id=? AND (g.role='tenant-administrator' OR (g.role='scorer' AND g.assignment_id=?)) AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>?)",
+        "SELECT DISTINCT l.id,l.display_name name FROM effective_grading_staff g JOIN harbor_learners l ON l.id=g.learner_id AND l.tenant_id=g.tenant_id WHERE g.tenant_id=? AND (g.role='tenant-administrator' OR (g.role='scorer' AND g.assignment_id=?)) AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>?)",
       )
       .bind(tenant, id, new Date().toISOString())
       .all<{ id: string; name: string }>()

@@ -2,6 +2,7 @@ import type { ExamSchedule, StudentSitting } from "@harbor/attempt-protocol";
 import { LaunchRequestError } from "../launch/create-preview-attempt";
 
 export interface Publication {
+  defaults?: import("../institution/policy").AppliedDefaults;
   plan: ExamSchedule;
   version: string;
   seats: Record<string, StudentSitting>;

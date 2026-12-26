@@ -1638,3 +1638,13 @@ export function contactStaff(
 export function advisingRequest<T>(body: Record<string, unknown>) {
   return postJson<T>("/api/advising", body);
 }
+
+export const institutionAccess = () =>
+  getJson<{ manage: boolean; annual: boolean }>("/api/institution?access=1");
+export const institutionCatalog = () =>
+  getJson<import("@harbor/attempt-protocol").InstitutionWorkspace>("/api/institution");
+export function institutionAction<T>(command: Record<string, unknown>, token?: string) {
+  return postJson<T>("/api/institution", { command, token });
+}
+export const annualSources = () =>
+  getJson<import("@harbor/attempt-protocol").EvidenceCatalog>(evidenceUrl + "?annual=1");

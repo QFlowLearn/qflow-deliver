@@ -29,7 +29,7 @@ function reply(data: unknown) {
 async function home(db: D1Database, tenant: string, actor: string): Promise<AdvisingHome> {
   const programs = await db
     .prepare(
-      "SELECT s.id,s.title name,a.role FROM advising_staff a JOIN sections s ON s.id=a.program WHERE s.tenant_id=? AND a.actor=? ORDER BY s.title",
+      "SELECT s.id,s.title name,a.role FROM effective_advising_staff a JOIN sections s ON s.id=a.program WHERE s.tenant_id=? AND a.actor=? ORDER BY s.title",
     )
     .bind(tenant, actor)
     .all<AdvisingHome["programs"][number]>();
@@ -116,7 +116,7 @@ export async function advising(c: AppContext) {
   const staff = (
     await db
       .prepare(
-        "SELECT l.id,l.display_name name FROM advising_staff a JOIN harbor_learners l ON l.id=a.actor WHERE a.program=? AND l.tenant_id=? ORDER BY name,l.id",
+        "SELECT l.id,l.display_name name FROM effective_advising_staff a JOIN harbor_learners l ON l.id=a.actor WHERE a.program=? AND l.tenant_id=? ORDER BY name,l.id",
       )
       .bind(program, tenant)
       .all<Person>()

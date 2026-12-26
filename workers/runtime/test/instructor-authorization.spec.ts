@@ -1,3 +1,8 @@
+import type {
+  InstitutionWorkspace,
+  InstitutionPreview,
+  TimingPreview,
+} from "@harbor/attempt-protocol";
 import { http } from "msw/http";
 import { network } from "./network";
 import { jwtVerify, SignJWT } from "jose";
@@ -201,7 +206,7 @@ async function assignment(xml = itemXml) {
 beforeEach(async () => {
   await applyD1Migrations(env.HARBOR_DB, env.TEST_MIGRATIONS);
   await env.HARBOR_DB.exec(
-    "DELETE FROM staff_access_events; DELETE FROM staff_grants; DELETE FROM harbor_sessions; DELETE FROM learner_identities; DELETE FROM harbor_learners;",
+    "DELETE FROM institution_history; DELETE FROM institution_grants; DELETE FROM institution_policies; DELETE FROM institution_exams; DELETE FROM institution_sections; DELETE FROM institution_courses; DELETE FROM institution_units; DELETE FROM staff_access_events; DELETE FROM staff_grants; DELETE FROM harbor_sessions; DELETE FROM learner_identities; DELETE FROM harbor_learners;",
   );
 });
 describe("staff authorization boundary", () => {
@@ -840,6 +845,389 @@ describe("scheduled administrations with authenticated users", () => {
       });
     return { ...exam, path, manager, read, launch };
   }
+  async function campusFixture() {
+    const admin = await identity();
+    await grant(admin.learner.id, "tenant-administrator");
+    const endpoint = "/api/institution";
+    async function invoke(
+      command?: Record<string, unknown>,
+      token?: string,
+      cookie = admin.cookie,
+      status = 200,
+    ) {
+      const response = await request(endpoint, {
+        cookie,
+        ...(command ? { method: "POST", body: { command, token } } : {}),
+      });
+      expect(response.status, await response.clone().text()).toBe(status);
+      return response;
+    }
+    async function preview(command: Record<string, unknown>) {
+      return (await invoke(command)).json<InstitutionPreview>();
+    }
+    async function apply(command: Record<string, unknown>) {
+      const before = await preview(command);
+      expect(before.errors).toEqual([]);
+      return (await invoke(command, before.token)).json<InstitutionWorkspace>();
+    }
+    async function create(
+      kind: string,
+      name: string,
+      parent = "",
+      period = "",
+      owner = admin.learner.id,
+    ) {
+      const data = await apply({ operation: "create", kind, name, parent, period, owner });
+      return data.units.find(
+        (u) => u.name === name && u.parent === (parent || null) && u.period === (period || null),
+      )!.id;
+    }
+    const school = await create("school", "Engineering"),
+      period = await create("period", "2028");
+    const program = await create("program", "BEng", school),
+      group = await create("cohort", "Engineering 2028", program, period);
+    const course = await create("course", "STAT", school, period);
+    return { invoke, preview, apply, create, school, period, program, group, course, admin };
+  }
+  it("partitions a shared offering, restricts the real room and removes access in the same session", async () => {
+    const { invoke, apply, create, school, period, program, group, course } = await campusFixture();
+    const design = await create("school", "Design");
+    const other = await create("program", "BDes", design);
+    const studio = await create("cohort", "Studio", other, period);
+    const [a, b, manager, proctor, coordinator, advisor, outsider] = await Promise.all([
+      identity(),
+      identity(),
+      identity(),
+      identity(),
+      identity(),
+      identity(),
+      identity("outside"),
+    ]);
+    const exam = await setup([a.learner.id, b.learner.id]);
+    await invoke(undefined, undefined, outsider.cookie, 403);
+    await invoke(
+      { operation: "grant", scope: group, role: "advisor", actor: outsider.learner.id },
+      undefined,
+      undefined,
+      400,
+    );
+    for (const [scope, who] of [
+      [group, a.learner.id],
+      [studio, b.learner.id],
+    ] as const)
+      await apply({ operation: "roster", scope, people: [who] });
+    await apply({
+      operation: "map",
+      scope: course,
+      cohorts: [group, studio],
+      sections: [group, studio],
+    });
+    await apply({
+      operation: "place",
+      scope: course,
+      assignment: exam.assignmentId,
+      expected: "2028-05-07",
+    });
+    const assign = (role: string, scope: string, actor: string) =>
+      apply({ operation: "grant", scope, role, actor, expires: "2099-01-01T00:00:00Z" });
+    await assign("manager", school, manager.learner.id);
+    await assign("scorer", program, manager.learner.id);
+    const limited = await (
+      await invoke(undefined, undefined, manager.cookie)
+    ).json<InstitutionWorkspace>();
+    expect(limited.members.map((m) => m.learner)).toEqual([a.learner.id]);
+    expect(JSON.stringify(limited)).not.toContain(b.learner.id);
+    await invoke(
+      { operation: "grant", role: "manager", scope: design, actor: manager.learner.id },
+      undefined,
+      manager.cookie,
+      403,
+    );
+    for (const path of [
+      exam.path,
+      exam.path + "/roster",
+      exam.path + "/reporting",
+      exam.path + "/report-exports/bundle",
+      exam.path + "/score-amendments/export",
+      exam.path + "/performance-report",
+      exam.path + "/results",
+      exam.path + "/schedule",
+      "/api/instructor/learners",
+    ])
+      expect((await request(path, { cookie: manager.cookie })).status).toBe(403);
+    await assign("advisor", other, advisor.learner.id);
+    const advising = await request("/api/advising", {
+      cookie: advisor.cookie,
+      method: "POST",
+      body: { action: "home" },
+    });
+    expect(await advising.json()).toMatchObject({ programs: [{ id: studio, role: "advisor" }] });
+    await assign("coordinator", course, coordinator.learner.id);
+    const record = await assign("invigilator", exam.assignmentId, proctor.learner.id);
+    const roster = (cookie: string) => request(exam.path + "/roster", { cookie });
+    expect((await roster(proctor.cookie)).status).toBe(403);
+    const east = sitting("East", a.learner.id);
+    east.supervisors = [proctor.learner.id];
+    const release = await request(exam.path + "/schedule", {
+      cookie: coordinator.cookie,
+      method: "POST",
+      body: { action: "publish", plan: plan(east, sitting("West", b.learner.id)) },
+    });
+    expect(await release.json()).toMatchObject({ published: true });
+    const inspected = await (await invoke()).json<InstitutionWorkspace>();
+    expect(inspected.grants.find((g) => g.actor === proctor.learner.id)?.effects).toEqual([
+      expect.stringContaining("East"),
+    ]);
+    expect(inspected.grants.find((g) => g.role === "scorer")?.effects).toEqual([]);
+    const subset = await roster(proctor.cookie);
+    expect(subset.status).toBe(200);
+    const content = await subset.text();
+    expect(content).toContain(a.learner.id);
+    expect(content).not.toContain(b.learner.id);
+    await apply({
+      operation: "revoke",
+      grant: record.grants.find((g) => g.actor === proctor.learner.id)!.id,
+    });
+    expect((await roster(proctor.cookie)).status).toBe(403);
+    expect((await roster(coordinator.cookie)).status).toBe(200);
+  });
+  it("ends inherited scoring and advising after transfer, preserving independent grants, seats and annual evidence", async () => {
+    const { apply, create, group, period, course, program, admin } = await campusFixture();
+    const design = await create("school", "Design");
+    const studio = await create(
+      "cohort",
+      "Studio",
+      await create("program", "BDes", design),
+      period,
+    );
+    const [student, staff, reviewer] = await Promise.all([identity(), identity(), identity()]);
+    const id = student.learner.id;
+    const exam = await setup([id]);
+    await apply({ operation: "roster", scope: group, people: [id] });
+    await apply({ operation: "map", scope: course, cohorts: [group], sections: [group] });
+    await apply({
+      operation: "place",
+      scope: course,
+      assignment: exam.assignmentId,
+      expected: "2028-05-07",
+    });
+    for (const role of ["scorer", "advisor"])
+      await apply({ operation: "grant", role, scope: program, actor: staff.learner.id });
+    await apply({
+      operation: "grant",
+      role: "approver",
+      scope: program,
+      actor: reviewer.learner.id,
+    });
+    const follow = () => request(exam.path + "/follow-up", { cookie: staff.cookie });
+    const queue = async () =>
+      (
+        await request("/api/advising", {
+          cookie: staff.cookie,
+          method: "POST",
+          body: { action: "queue", program: group },
+        })
+      ).json();
+    expect((await follow()).status).toBe(200);
+    expect(await queue()).toMatchObject({ students: [{ id }] });
+    const annual = (operation: string, id?: string) =>
+      request("/api/instructor/competency-evidence", {
+        method: "POST",
+        cookie: reviewer.cookie,
+        body: { operation, id },
+      });
+    expect((await request(exam.path + "/results", { cookie: reviewer.cookie })).status).toBe(403);
+    expect(await (await annual("annual-catalog")).json()).toMatchObject({
+      cohorts: [{ id: group }],
+    });
+    for (const [packet, unit] of [
+      ["eng-packet", group],
+      ["des-packet", studio],
+    ]) {
+      await env.HARBOR_DB.prepare(
+        "INSERT INTO competency_packets VALUES (?,'tenant_auth','annual',10,datetime('now'),x'504b')",
+      )
+        .bind(packet)
+        .run();
+      await env.HARBOR_DB.prepare("INSERT INTO annual_reviews VALUES (?,?,?,NULL,NULL,'{}')")
+        .bind(packet, unit, admin.learner.id)
+        .run();
+    }
+    expect((await annual("annual-download", "des-packet")).status).toBe(404);
+    const live = await exam.read(plan(sitting("North", id)));
+    expect(live.published).toBe(true);
+    const snapshot = () =>
+      env.HARBOR_DB.prepare("SELECT published FROM exam_schedules WHERE assignment_id=?")
+        .bind(exam.assignmentId)
+        .first("published");
+    const before = await snapshot();
+    await apply({ operation: "roster", scope: studio, from: group, people: [id] });
+    expect(await queue()).toMatchObject({ students: [] });
+    expect((await follow()).status).toBe(403);
+    await apply({
+      operation: "edit",
+      scope: group,
+      name: "Former engineering cohort",
+      owner: admin.learner.id,
+    });
+    expect(await snapshot()).toEqual(before);
+    expect(
+      new Uint8Array(await (await annual("annual-download", "eng-packet")).arrayBuffer()),
+    ).toEqual(new Uint8Array([80, 75]));
+    const saved = await apply({
+      operation: "grant",
+      role: "scorer",
+      scope: exam.assignmentId,
+      actor: staff.learner.id,
+    });
+    await apply({
+      operation: "revoke",
+      grant: saved.grants.find((g) => g.role === "scorer" && g.scope === program)!.id,
+    });
+    expect((await follow()).status).toBe(200);
+  });
+  it("uses the real 1.5x accommodation and freezes defaults until the next publication", async () => {
+    const { apply, invoke, course, school, group } = await campusFixture();
+    const learner = await identity(),
+      id = learner.learner.id;
+    const exam = await setup([id]);
+    await apply({ operation: "roster", scope: group, people: [id] });
+    await apply({ operation: "map", scope: course, cohorts: [group], sections: [group] });
+    await apply({
+      operation: "place",
+      scope: course,
+      assignment: exam.assignmentId,
+      expected: "2028-05-07",
+    });
+    await env.HARBOR_DB.prepare(
+      "INSERT INTO accommodation_profiles(id,tenant_id,name,status,profile_json,created_at,updated_at) VALUES ('extended','tenant_auth','Extended','active',?,datetime('now'),datetime('now'))",
+    )
+      .bind(JSON.stringify({ additionalTestingTime: { mode: "time-multiplier", multiplier: 1.5 } }))
+      .run();
+    await env.HARBOR_DB.prepare(
+      "INSERT INTO learner_accommodation_assignments VALUES ('extra','tenant_auth',?,'extended','active','manual','2020-01-01T00:00:00Z',NULL,datetime('now'),datetime('now'))",
+    )
+      .bind(id)
+      .run();
+    await apply({ operation: "policy", scope: "campus", readiness: "required" });
+    await apply({ operation: "policy", scope: school, minutes: "90" });
+    const timing = async () =>
+      (await invoke({ operation: "timing", assignment: exam.assignmentId })).json<TimingPreview>();
+    expect((await timing()).people[0]).toMatchObject({
+      effective: 8100,
+      source: expect.stringContaining("1.5×"),
+    });
+    expect(
+      (
+        await (
+          await invoke({ operation: "policy", scope: school, readiness: "optional" })
+        ).json<InstitutionPreview>()
+      ).errors,
+    ).toContain("Campus requires readiness.");
+    const published = await exam.read(plan(sitting("East", id)));
+    expect(published.published, JSON.stringify(published.issues)).toBe(true);
+    expect((await exam.launch(learner.cookie)).status).toBe(403);
+    await apply({ operation: "policy", scope: school, minutes: "60" });
+    expect(await timing()).toMatchObject({
+      republish: true,
+      people: [{ effective: 5400, original: 8100 }],
+    });
+    const command = { operation: "policy", scope: school, minutes: "20" };
+    await invoke(command, "invalid", undefined, 409);
+    expect((await timing()).people[0].effective).toBe(5400);
+  });
+  it("counts 200 learners once across 50 shared enrollments, reconciles, transfers and rolls structure forward", async () => {
+    const { invoke, preview, apply, create, school, period, group, course } = await campusFixture();
+    const other = await create("school", "Design"),
+      design = await create("program", "Design program", other);
+    const second = await create("cohort", "Studio", design, period);
+    const next = await create("period", "2029");
+    await env.HARBOR_DB.prepare(
+      "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<200) INSERT INTO harbor_learners(id,tenant_id,display_name,created_at,updated_at) SELECT 'student'||i,'tenant_auth','Student '||i,datetime('now'),datetime('now') FROM n",
+    ).run();
+    const ids = Array.from({ length: 200 }, (_, i) => "student" + (i + 1));
+    const command = { operation: "roster", scope: group, people: ids.slice(0, 120) };
+    await apply(command);
+    expect((await preview(command)).summary).toContain("0 new");
+    await apply(command);
+    await apply({ operation: "roster", scope: second, people: ids.slice(120) });
+    await env.HARBOR_DB.prepare(
+      "INSERT INTO sections VALUES ('shared','tenant_auth','csv','stat','Statistics',datetime('now'),datetime('now'))",
+    ).run();
+    await env.HARBOR_DB.prepare(
+      "INSERT INTO section_memberships SELECT id,'shared',id,'learner','active',datetime('now'),datetime('now') FROM harbor_learners WHERE id IN (SELECT value FROM json_each(?))",
+    )
+      .bind(JSON.stringify([...ids.slice(0, 30), ...ids.slice(120, 140)]))
+      .run();
+    const mapping = {
+      operation: "map",
+      scope: course,
+      cohorts: [group, second],
+      sections: ["shared"],
+    };
+    expect((await preview(mapping)).summary).toContain("200 distinct students · 50 enrolled");
+    await apply(mapping);
+    const external = await apply({
+      operation: "create",
+      kind: "cohort",
+      section: "shared",
+      parent: design,
+      period,
+    });
+    expect(external.units.find((u) => u.id === "shared")).toMatchObject({ name: "Statistics" });
+    await invoke(
+      { operation: "roster", scope: "shared", people: [ids[0]] },
+      undefined,
+      undefined,
+      400,
+    );
+    const manager = await identity();
+    await apply({ operation: "grant", role: "manager", scope: school, actor: manager.learner.id });
+    const slice = await (
+      await invoke(undefined, undefined, manager.cookie)
+    ).json<InstitutionWorkspace>();
+    expect(slice.people.filter((p) => p.id.startsWith("student"))).toHaveLength(120);
+    expect(slice.members.filter((m) => m.section === "shared")).toHaveLength(30);
+    expect(slice.people.some((p) => p.id === ids[120])).toBe(false);
+    const move = await apply({ operation: "roster", scope: second, from: group, people: [ids[0]] });
+    expect(
+      move.members
+        .filter((m) => m.learner === ids[0])
+        .map((m) => m.section)
+        .sort(),
+    ).toEqual([second, "shared"].sort());
+    const roll = {
+      operation: "rollover",
+      scope: period,
+      period: next,
+      units: [course, group, second],
+    };
+    const temp = await identity();
+    await apply({ operation: "grant", role: "advisor", scope: group, actor: temp.learner.id });
+    await env.HARBOR_DB.prepare(
+      "UPDATE institution_grants SET expires='2001-01-01T00:00:00Z' WHERE actor=?",
+    )
+      .bind(temp.learner.id)
+      .run();
+    await apply({ operation: "edit", scope: course, name: "STAT", owner: "" });
+    const missing = await preview(roll);
+    expect(missing.errors).toContain("Assign an owner · STAT");
+    expect(missing.warnings.join(" ")).toContain("expired");
+    await invoke(roll, missing.token, undefined, 409);
+    await apply({ operation: "edit", scope: course, name: "STAT", owner: ids[0] });
+    const initial = await preview(roll);
+    expect(initial.errors).toEqual([]);
+    expect(
+      (await (await invoke()).json<InstitutionWorkspace>()).units.filter((u) => u.period === next),
+    ).toHaveLength(0);
+    const result = await apply(roll);
+    const copied = result.units.filter((u) => u.period === next);
+    expect(copied).toHaveLength(3);
+    expect(result.members.some((m) => copied.some((u) => u.id === m.section))).toBe(false);
+    expect((await preview(roll)).errors).toHaveLength(3);
+    await create("course", "STAT", other, next);
+    expect(result.units.find((u) => u.id === course)?.parent).toBe(school);
+  });
   it("restricts rooms and sensitive data on the actual roster, assignment and attempt APIs", async () => {
     const a = await identity(),
       b = await identity(),

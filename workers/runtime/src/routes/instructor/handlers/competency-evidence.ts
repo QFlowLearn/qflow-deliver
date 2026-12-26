@@ -14,25 +14,47 @@ function field(value: unknown, limit: number) {
 export function handleCompetencyEvidence(c: InstructorContext) {
   c.header("Cache-Control", "private, no-store");
   return withInstructorScope(c, async ({ db, tenantId }) => {
-    const { catalog, inventories } = await evidenceCatalog(
-      db,
-      tenantId,
-      c.get("staffVisibleAssignmentIds"),
-    );
-    const annualAccess = c.get("staffVisibleAssignmentIds") === null;
-    if (c.req.method === "GET") return c.json({ ...catalog, annualAccess });
-    const input = await readJsonObject(c.req.raw);
-    if (typeof input.operation === "string" && input.operation.startsWith("annual-")) {
-      if (!annualAccess)
-        throw new LaunchRequestError(403, "Program reporting requires tenant-wide results access.");
+    const visible = c.get("staffVisibleAssignmentIds");
+    const programs =
+      visible === null ? null : c.get("staffGrants").flatMap((g) => (g.program ? [g.program] : []));
+    const annualAccess = programs === null || programs.length > 0;
+    const input = c.req.method === "GET" ? {} : await readJsonObject(c.req.raw);
+    const annual = typeof input.operation === "string" && input.operation.startsWith("annual-");
+    const annualCatalog = c.req.method === "GET" && c.req.query("annual") === "1";
+    if ((annual || annualCatalog) && !annualAccess)
+      throw new LaunchRequestError(403, "Annual review access required.");
+    if (!annual && !annualCatalog && visible?.length === 0)
+      throw new LaunchRequestError(403, "Assignment results access required.");
+    const scopeIds =
+      programs && (annual || annualCatalog)
+        ? (
+            await db
+              .prepare(
+                "SELECT DISTINCT assignment FROM effective_advising_courses WHERE program IN (SELECT value FROM json_each(?))",
+              )
+              .bind(JSON.stringify(programs))
+              .all<{ assignment: string }>()
+          ).results.map((r) => r.assignment)
+        : visible;
+    const { catalog, inventories } = await evidenceCatalog(db, tenantId, scopeIds);
+    if (programs && (annual || annualCatalog)) {
+      catalog.sections = catalog.sections.filter((s) => programs.includes(s.id));
+      catalog.assignments = catalog.assignments.map((a) => ({
+        ...a,
+        sections: a.sections.filter((id) => programs.includes(id)),
+      }));
+    }
+    if (c.req.method === "GET")
+      return c.json({ ...catalog, annualAccess: programs === null || annualCatalog });
+    if (annual)
       return (await import("../services/annual")).annual(
         db,
         tenantId,
         c.get("staffActor").actorId,
         { catalog, inventories },
         input,
+        programs,
       );
-    }
     const selection = selectEvidence(catalog, input);
     // Reopening the same selection in another order must find the same decisions and editions.
     const scope = JSON.stringify({

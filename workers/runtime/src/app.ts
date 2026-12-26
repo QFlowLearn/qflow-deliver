@@ -1,3 +1,4 @@
+import { institution } from "./institution/routes";
 import { Hono } from "hono";
 import type { Env } from "./env";
 import type { OneRosterPreviewService } from "./provisioning/oneroster-rest-preview";
@@ -27,6 +28,8 @@ export function createApp(input: {
   app.route("/api/auth", createAuthRoutes());
   app.route("/api/auth/password", createPasswordAuthRoutes());
   app.route("/api/lti", createPublicLtiRoutes());
+  app.get("/api/institution", institution);
+  app.post("/api/institution", institution);
   app.route("/api/instructor", createInstructorRoutes(input));
   app.route("/api/launch", createLaunchRoutes());
   app.route("/api/qflow", createQflowSsoRoutes());

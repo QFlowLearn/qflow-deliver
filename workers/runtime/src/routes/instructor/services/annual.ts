@@ -62,7 +62,7 @@ async function listing(db: D1Database, tenant: string, { catalog }: Catalog) {
   const groups = new Map<string, AnnualCatalog["programs"][number]>();
   const rows = await db
     .prepare(
-      `SELECT ac.* FROM advising_courses ac JOIN sections s ON s.id=ac.program WHERE s.tenant_id=? AND NOT EXISTS(SELECT 1 FROM exam_schedules e WHERE e.assignment_id=ac.assignment AND e.original_id IS NOT NULL) ORDER BY expected,assignment`,
+      `SELECT ac.* FROM effective_advising_courses ac JOIN sections s ON s.id=ac.program WHERE s.tenant_id=? AND NOT EXISTS(SELECT 1 FROM exam_schedules e WHERE e.assignment_id=ac.assignment AND e.original_id IS NOT NULL) ORDER BY expected,assignment`,
     )
     .bind(tenant)
     .all<{ program: string; assignment: string; expected: string }>();
@@ -396,27 +396,33 @@ export async function annual(
   actor: string,
   base: Catalog,
   input: Record<string, unknown>,
+  authorized: string[] | null = null,
 ) {
   const operation = input.operation,
     minimum = base.catalog.minimum;
   const query =
-    " FROM annual_reviews a JOIN competency_packets p ON p.id=a.packet_id WHERE p.tenant_id=? AND p.minimum_learners>=?";
+    " FROM annual_reviews a JOIN competency_packets p ON p.id=a.packet_id WHERE p.tenant_id=? AND p.minimum_learners>=? AND (?3 IS NULL OR a.program IN (SELECT value FROM json_each(?3)))";
+  const grants = authorized ? JSON.stringify(authorized) : null;
   const reply = (body: unknown) =>
     Response.json(body, { headers: { "Cache-Control": "private, no-store" } });
   if (operation === "annual-download") {
     const id = field(input.id);
     const file = await db
       .prepare("SELECT p.packet" + query + " AND p.id=?")
-      .bind(tenant, minimum, id)
+      .bind(tenant, minimum, grants, id)
       .first<ArrayBuffer>("packet");
     if (!file) throw new LaunchRequestError(404, "Packet unavailable.");
     return respondZipAttachment(new Uint8Array(file), id + ".zip");
   }
   const list = await listing(db, tenant, base);
+  if (authorized) {
+    list.programs = list.programs.filter((p) => authorized.includes(p.id));
+    list.cohorts = list.cohorts.filter((p) => authorized.includes(p.id));
+  }
   if (operation === "annual-catalog") {
     const records = await db
       .prepare("SELECT a.snapshot" + query + " ORDER BY p.created_at DESC")
-      .bind(tenant, minimum)
+      .bind(tenant, minimum, grants)
       .all<{ snapshot: string }>();
     const archive = records.results.map((r) => {
       const { id, date, filter, finding, program } = JSON.parse(r.snapshot) as AnnualPacket;
@@ -460,7 +466,7 @@ export async function annual(
           query +
           " AND p.id=? AND a.program=? AND NOT EXISTS(SELECT 1 FROM annual_reviews n WHERE n.supersedes=p.id)",
       )
-      .bind(tenant, minimum, id, filter.program)
+      .bind(tenant, minimum, grants, id, filter.program)
       .first<string>("snapshot");
     if (!frozen) fail("Choose the current packet for this program.");
     return JSON.parse(frozen) as AnnualPacket;

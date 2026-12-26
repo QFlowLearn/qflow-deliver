@@ -20,6 +20,8 @@ export type StaffPermission =
 export interface StaffGrant {
   readonly id: string;
   readonly role: StaffRole;
+  readonly delegation?: "scheduler" | "coordinator" | "approver";
+  readonly program?: string;
   readonly assignmentId: string | null;
 }
 /** Determine authority without performing IO or trusting a caller-provided role. */
@@ -53,6 +55,17 @@ export function parseStaffRole(value: unknown): StaffRole | null {
   return parseStaffActorRole(value);
 }
 
+export function allowsGrant(grant: StaffGrant, permission: StaffPermission) {
+  if (grant.delegation === "approver") return false;
+  if (grant.delegation === "scheduler" || grant.delegation === "coordinator")
+    return (
+      permission === "exam.read" ||
+      permission === "assessment.manage" ||
+      (grant.delegation === "coordinator" && permission === "exam.operate")
+    );
+  return permitsStaffOperation(grant.role, permission);
+}
+
 /** Describe optional workspace reads using the same scoped grants that enforce each route. */
 export function assignmentStaffCapabilities(
   grants: readonly StaffGrant[],
@@ -62,7 +75,7 @@ export function assignmentStaffCapabilities(
     grants.some(
       (grant) =>
         (grant.assignmentId === null || grant.assignmentId === assignmentId) &&
-        permitsStaffOperation(grant.role, permission),
+        allowsGrant(grant, permission),
     );
   return {
     assignmentId,

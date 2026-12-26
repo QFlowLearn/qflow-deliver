@@ -1,3 +1,6 @@
+import { configuration, contentRequirements } from "../readiness/requirements";
+import { readCheck, summarize } from "../readiness/store";
+import { defaults } from "../institution/policy";
 import { schedule, seatFor, allowedAt, makeupFor } from "../scheduling/store";
 import {
   createEmptyAttemptPolicyState,
@@ -117,6 +120,9 @@ export async function launchStudentAssignment(input: {
     input.learner.learner.id,
   );
   const policy = parseStoredAssignmentPolicySnapshot(assignment.policy_snapshot_json);
+  const { live } = await schedule(input.db, assignment.id);
+  const campus = live ? live.defaults : await defaults(input.db, assignment.id);
+  if (campus?.minutes) policy.timeLimitSeconds = campus.minutes * 60;
   const effectivePolicy = learnerOverride
     ? applyAssignmentLearnerPolicyOverrides(policy, learnerOverride.policyOverrides)
     : policy;
@@ -127,7 +133,7 @@ export async function launchStudentAssignment(input: {
     assignmentId: assignment.id,
     actor,
   });
-  const { live } = await schedule(input.db, assignment.id);
+
   const admission = await admit(
     { HARBOR_DB: input.db, CONSTRUCTOR_PROCTOR_JSON: input.proctorConfig },
     live,
@@ -203,6 +209,27 @@ export async function launchStudentAssignment(input: {
       : null,
   });
 
+  if (campus?.conflict) throw new LaunchRequestError(409, campus.conflict);
+  if (campus?.readiness) {
+    const content = await contentRequirements(
+      input.db,
+      input.bucket,
+      assignment.assessment_version_id,
+    );
+    const learner = input.learner.learner.id;
+    const { digest } = await configuration(
+      content,
+      effectivePolicy,
+      accommodationSnapshot,
+      live?.seats[learner]?.proctor,
+    );
+    const status = summarize(
+      (await readCheck(input.db, assignment.id, learner)) ?? undefined,
+      digest,
+    ).status;
+    if (status !== "Ready" && status !== "Alternative")
+      throw new LaunchRequestError(403, "Complete the device check before starting this exam.");
+  }
   if (live) {
     const seat = seatFor(live, input.learner.learner.id);
     const time = resolveAccommodationTimingEvidence({

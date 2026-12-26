@@ -28,6 +28,26 @@ export async function readActiveStaffGrants(
     if ((role === "invigilator" || role === "scorer") !== (row.assignmentId !== null)) continue;
     grants.push({ id: row.id, role, assignmentId: row.assignmentId });
   }
+  const delegated = await db
+    .prepare(`SELECT g.id,g.role,g.assignment,NULL program FROM institution_exam_roles g
+ LEFT JOIN exam_schedules s ON s.assignment_id=g.assignment
+ WHERE g.tenant=?1 AND g.actor=?2 AND (g.role!='invigilator' OR EXISTS
+ (SELECT 1 FROM json_each(s.published,'$.plan.rooms') r,json_each(r.value,'$.supervisors') supervisor WHERE supervisor.value=?2))
+ UNION ALL SELECT id,role,cohort,cohort FROM institution_program_roles WHERE tenant=?1 AND actor=?2 AND role='approver'`)
+    .bind(tenantId, learnerId)
+    .all<{ id: string; role: string; assignment: string; program: string | null }>();
+  for (const g of delegated.results) {
+    if (g.role === "scorer" || g.role === "invigilator")
+      grants.push({ id: g.id, assignmentId: g.assignment, role: g.role });
+    if (g.role === "scheduler" || g.role === "coordinator" || g.role === "approver")
+      grants.push({
+        id: g.id,
+        assignmentId: g.assignment,
+        role: "assessment-manager",
+        delegation: g.role,
+        program: g.program ?? undefined,
+      });
+  }
   return grants;
 }
 

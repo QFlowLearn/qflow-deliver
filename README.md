@@ -1,5 +1,7 @@
 # QFlow Deliver
 
+See [Institution administration](docs/institution.md) for school setup, delegated access, exam defaults and rollover.
+
 See [Annual accreditation review](docs/annual-review.md) for program measures and approved committee packets.
 
 See [Program advising](docs/advising.md) for cohort setup, rules and student follow-up.

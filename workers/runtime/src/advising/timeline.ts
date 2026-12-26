@@ -35,7 +35,7 @@ interface Item {
 // makeup inherits its original requirement, only for its named participants.
 const sources = `WITH eligible AS (
  SELECT ac.assignment,ac.expected,m.learner_id learner
- FROM advising_courses ac JOIN section_memberships m ON m.section_id=ac.program
+ FROM effective_advising_courses ac JOIN section_memberships m ON m.section_id=ac.program
  JOIN assignments a ON a.id=ac.assignment JOIN assessments t ON t.id=a.assessment_id
  WHERE ac.program=?1 AND t.tenant_id=?2 AND m.status='active' AND m.role IN ('learner','student')
  AND NOT EXISTS(SELECT 1 FROM exam_schedules WHERE assignment_id=a.id AND original_id IS NOT NULL)

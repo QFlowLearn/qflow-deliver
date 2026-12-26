@@ -1,0 +1,161 @@
+.campus,
+.campus form:not([hidden]) > fieldset,
+.campus-preview {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  align-content: start;
+}
+.campus {
+  max-width: 74rem;
+  color: var(--harbor-copy-strong);
+  overflow-wrap: anywhere;
+}
+.campus h1,
+.campus h2,
+.campus h3,
+.campus p {
+  margin: 0;
+}
+.campus h1 {
+  font-size: var(--harbor-title-xl);
+}
+.campus h2 {
+  font-size: 1.2rem;
+}
+.campus h3 {
+  font-size: 1rem;
+}
+.campus fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.campus form,
+.campus-preview,
+.campus > section {
+  background: var(--harbor-surface);
+  padding: clamp(0.875rem, 2vw, 1.5rem);
+  border: 1px solid var(--harbor-line);
+  border-radius: var(--harbor-radius-lg);
+  min-width: 0;
+}
+.campus .exam-tasks button {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--harbor-copy);
+  font: inherit;
+  font-size: 0.93rem;
+  background: none;
+  padding: 0.75rem 0.25rem;
+  cursor: pointer;
+}
+.campus .exam-tasks [aria-current],
+.campus button[aria-pressed="true"] {
+  color: var(--harbor-primary);
+  border-color: var(--harbor-primary);
+  font-weight: 600;
+}
+.campus-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.campus-fields {
+  display: grid;
+  gap: 1rem;
+  align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+}
+.campus-fields:empty {
+  display: none;
+}
+.campus-fields .campus-fields {
+  display: contents;
+}
+.campus .field {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.campus .field :is(input, select) {
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid var(--harbor-input-line);
+  border-radius: var(--harbor-radius-sm);
+  color: inherit;
+}
+.campus .campus-fields > .primary-action {
+  align-self: end;
+}
+.campus .campus-checks {
+  grid-column: 1/-1;
+  max-height: 14rem;
+  overflow: auto;
+  display: grid;
+  gap: 0.5rem;
+  border-top: 1px solid var(--harbor-line);
+  padding: 0.5rem 0;
+}
+.campus legend {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.campus .campus-checks label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.925rem;
+  min-height: 2rem;
+}
+.campus table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 0.9rem;
+  text-align: left;
+  border-collapse: collapse;
+}
+.campus :is(td, th) {
+  padding: 0.75rem 0.4rem;
+  border-bottom: 1px solid var(--harbor-line);
+  text-align: left;
+  vertical-align: top;
+}
+.campus thead {
+  background: var(--harbor-surface-soft);
+}
+.campus summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.75rem 0;
+}
+.campus details {
+  border-top: 1px solid var(--harbor-line);
+  max-height: 22rem;
+  overflow: auto;
+}
+.campus details p {
+  padding: 0.375rem 0;
+}
+.campus [role="alert"] {
+  color: var(--harbor-danger-ink);
+  background: var(--harbor-danger-bg);
+  padding: 1rem;
+}
+.campus [role="status"] {
+  color: var(--harbor-success-ink);
+}
+@media (max-width: 600px) {
+  .campus table {
+    font-size: 0.8125rem;
+  }
+  .campus :is(td, th) {
+    padding: 0.55rem 0.2rem;
+  }
+  .campus .exam-tasks button {
+    min-height: 44px;
+  }
+}

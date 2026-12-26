@@ -31,3 +31,4 @@ export * from "./competency-evidence";
 export * from "./supervision";
 export * from "./advising";
 export * from "./annual";
+export * from "./institution";

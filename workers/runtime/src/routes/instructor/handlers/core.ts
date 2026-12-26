@@ -152,6 +152,24 @@ export async function handleInstructorAssignmentRoster(c: InstructorContext): Pr
       assignmentId,
       rooms,
     });
+    const grants = c.get("staffGrants");
+    if (
+      grants.some((g) => g.assignmentId === assignmentId && g.delegation) &&
+      !assignmentStaffCapabilities(grants, assignmentId).canReadResults
+    ) {
+      return c.json(
+        {
+          ...roster,
+          rows: roster.rows.map((row) => ({
+            ...row,
+            latestScore: null,
+            latestScoreRevision: null,
+            activeOverride: null,
+          })),
+        },
+        200,
+      );
+    }
     return c.json(roster, 200);
   });
 }

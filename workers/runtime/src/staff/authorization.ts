@@ -4,7 +4,7 @@ import type { AssignmentActorSnapshot } from "@harbor/attempt-protocol";
 import type { InstructorTenantEnv } from "../routes/instructor-scope";
 import { requireHarborSessionContext } from "../routes/auth/session";
 import { LaunchRequestError } from "../launch/create-preview-attempt";
-import { permitsStaffOperation, type StaffGrant, type StaffRole } from "./permissions";
+import { allowsGrant, type StaffGrant, type StaffRole } from "./permissions";
 import type { StaffRoute } from "./routes";
 import { readActiveStaffGrants } from "./store";
 
@@ -74,7 +74,19 @@ export async function authorizeStaffRoute(
   readonly visibleAssignmentIds: readonly string[] | null;
 } | null> {
   const eligible = principal.grants.filter((grant) =>
-    permitsStaffOperation(grant.role, route.permission),
+    grant.delegation === "approver"
+      ? route.path === "/competency-evidence"
+      : allowsGrant(grant, route.permission) &&
+        (!grant.delegation ||
+          route.permission !== "exam.read" ||
+          (route.resource !== "attempt" && !route.path.endsWith("/override"))) &&
+        (!grant.delegation ||
+          route.permission !== "assessment.manage" ||
+          [
+            "/assignments/:assignmentId/schedule",
+            "/assignments/:assignmentId/activate",
+            "/assignments/:assignmentId/close",
+          ].includes(route.path)),
   );
   if (!eligible.length) return null;
   let assignmentId: string | null = null;
@@ -96,12 +108,13 @@ export async function authorizeStaffRoute(
       role: first.role,
       assignmentId: null,
       visibleAssignmentIds: eligible.flatMap((grant) =>
-        grant.assignmentId === null ? [] : [grant.assignmentId],
+        grant.assignmentId === null || grant.delegation === "approver" ? [] : [grant.assignmentId],
       ),
     };
   }
   if (!assignmentId) return null;
-  const grant = eligible.find((value) => value.assignmentId === assignmentId);
+  const matching = eligible.filter((g) => g.assignmentId === assignmentId);
+  const grant = matching.find((g) => g.role !== "invigilator") ?? matching[0];
   if (!grant) return null;
   if (grant.role === "invigilator") {
     const { live, draft } = await schedule(db, assignmentId);
