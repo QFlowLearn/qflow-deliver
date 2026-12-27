@@ -21,6 +21,7 @@ type QflowCapabilityResponse =
       ok: true;
       enabled: true;
       followUp: 1;
+      accessibleForm: 1;
       passingStandard: 1;
       questionGroups: 1;
       qflowTenantId: string;
@@ -104,6 +105,7 @@ async function readQflowPublishCapability(input: {
     ok: true,
     enabled: true,
     followUp: 1,
+    accessibleForm: 1,
     passingStandard: 1,
     questionGroups: 1,
     qflowTenantId: input.qflowTenantId,

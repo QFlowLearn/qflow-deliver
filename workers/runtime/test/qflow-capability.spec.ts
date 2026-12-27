@@ -144,6 +144,7 @@ describe("qflow delivery capability", () => {
       ok: true,
       enabled: true,
       followUp: 1,
+      accessibleForm: 1,
       passingStandard: 1,
       questionGroups: 1,
       qflowTenantId: "qflow_tenant_01",

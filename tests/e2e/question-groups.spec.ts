@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import JSZip from "jszip";
@@ -86,6 +87,7 @@ for (const mode of ["shared", "staged"]) {
     await expect(page.getByText("200%", { exact: true })).toBeVisible();
     const next = page.getByTestId("next-item-button");
     if (mode === "staged") {
+      await expect(next).toBeEnabled();
       await expect(next).toHaveText("Submit answer and continue");
       await Promise.all([
         page.waitForEvent("dialog").then((dialog) => dialog.dismiss()),
@@ -113,3 +115,70 @@ for (const mode of ["shared", "staged"]) {
     }
   });
 }
+
+test("Author approved quarterly chart discloses revised data only after both commitments", async ({
+  page,
+  request,
+}) => {
+  const seed = "reviewed-chart-" + Date.now();
+  await page.setViewportSize({ width: 320, height: 850 });
+  const bytes = Buffer.from(
+    readFileSync("tests/fixtures/qti/reviewed-chart.zip.b64", "utf8"),
+    "base64",
+  );
+  expect(createHash("sha256").update(bytes).digest("hex")).toBe(
+    "1cc076cbbdecc0b5cf542dda011f65bb14733c3ddc15faf48365e34137a97f84",
+  );
+  const published = await request.post(`${origin}/internal/publish?assessmentSlug=${seed}`, {
+    headers: {
+      "content-type": "application/zip",
+      "x-harbor-package-name": "reviewed.zip",
+      "x-harbor-tenant-id": `tenant_${seed}`,
+    },
+    data: bytes,
+  });
+  expect(published.status(), await published.text()).toBe(201);
+  const version: unknown = await published.json();
+  if (
+    !version ||
+    typeof version !== "object" ||
+    !("assessmentVersionId" in version) ||
+    typeof version.assessmentVersionId !== "string"
+  )
+    throw new Error("Published version is invalid");
+  const delivered: string[] = [];
+  page.on("response", (res) => {
+    if (res.url().includes("/api/") && res.headers()["content-type"]?.includes("json"))
+      res
+        .text()
+        .then((t) => delivered.push(t))
+        .catch(() => {});
+  });
+  await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
+  await page.goto(`/?mode=preview&assessmentVersionId=${version.assessmentVersionId}`);
+
+  const position = page.getByTestId("current-item-position");
+  for (let n = 1; n <= 5; n++) {
+    await expect(position).toHaveText("Question " + n + " of 6");
+    const tree = await page.locator("body").ariaSnapshot();
+    expect(tree).not.toContain("Revised figures");
+    expect(delivered.join("")).not.toContain("Revised figures");
+    await expect(page.getByText("Revised figures")).toHaveCount(0);
+    if (n >= 4) {
+      await expect(page.getByRole("cell", { name: "68" }).first()).toBeVisible();
+      expect(tree).toContain("Quarterly revenue in USD");
+      expect(tree).toContain("USD");
+      expect(tree).not.toContain("chart.png");
+      page.once("dialog", (d) => d.accept());
+    }
+    await page.getByRole("radio").first().press("Space");
+    await expect(page.getByRole("radio").first()).toBeChecked();
+    await expect(page.getByTestId("next-item-button")).toBeEnabled();
+    await page.getByTestId("next-item-button").press("Enter");
+  }
+  await expect(position).toHaveText("Question 6 of 6");
+  await expect(page.getByRole("cell", { name: "91" }).first()).toBeVisible();
+  expect(await page.locator("body").ariaSnapshot()).toContain("Revised figures");
+  await page.getByTestId("previous-item-button").press("Enter");
+  await expect(position).toHaveText("Question 3 of 6");
+});

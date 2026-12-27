@@ -111,6 +111,19 @@ export async function qflowPublish(input: {
     intent,
     fetcher: packageFetcher,
   });
+  const form = JSON.parse(rawBody).accessibleForm;
+  if (form !== undefined) {
+    if (
+      form?.version !== 1 ||
+      typeof form.edition !== "string" ||
+      !/^[a-f0-9]{64}$/.test(form.edition) ||
+      typeof form.packageSha256 !== "string" ||
+      Object.keys(form).length !== 3
+    )
+      throw new LaunchRequestError(400, "Invalid accessibility edition");
+    if (form.packageSha256 !== fetchedPackage.sha256)
+      throw new LaunchRequestError(409, "Package differs from the reviewed edition");
+  }
   const packageName = sanitizePackageName(
     intent.packageName ?? packageNameFromUrl(intent.packageUrl),
   );

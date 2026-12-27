@@ -193,6 +193,60 @@ beforeEach(async () => {
 });
 
 describe("qflow publish runtime behavior", () => {
+  it("binds the signed accessibility edition to the exact package before importing", async () => {
+    const packageBytes = await createFixturePackage();
+    await linkQflowTenantToHarbor({
+      qflowTenantId: "qflow_tenant_01",
+      tenantId: "tenant_qflow_publish",
+    });
+    await grantQflowPublishEntitlement("tenant_qflow_publish");
+    const packageUrl =
+      "https://qflow.local/api/assessments/qflow_assessment_01/package?format=qti3";
+    const fetchRequests: Array<{ url: string; headers: Headers }> = [];
+    network.use(
+      http.get("https://qflow.local/api/assessments/qflow_assessment_01/package", ({ request }) => {
+        fetchRequests.push({ url: request.url, headers: new Headers(request.headers) });
+
+        return new Response(bodyFromBytes(packageBytes), {
+          status: 200,
+          headers: {
+            "content-type": "application/zip",
+            "x-qflow-export-warning-count": "1",
+            "x-qflow-export-warning-codes": "missing_alt_text",
+          },
+        });
+      }),
+    );
+
+    const body = {
+      publishId: "qpub_pull_01",
+      qflowTenantId: "qflow_tenant_01",
+      qflowAssessmentId: "qflow_assessment_01",
+      assessmentSlug: "qflow-assessment-01",
+      packageUrl,
+      packageName: "qflow-assessment-01.zip",
+      exportFormat: "qti3",
+      exportWarnings: [{ code: "authoring_warning" }],
+      actorId: "qflow_system",
+      issuedAt: "2026-04-28T10:00:00.000Z",
+    };
+
+    const hash = await crypto.subtle.digest("SHA-256", new Uint8Array(packageBytes));
+    const form = {
+      version: 1,
+      edition: "a".repeat(64),
+      packageSha256: Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join(
+        "",
+      ),
+    };
+    const send = (accessibleForm: unknown) => postSignedQflowPublish({ ...body, accessibleForm });
+    expect((await send({ ...form, note: "private" })).status).toBe(400);
+    expect((await send({ ...form, packageSha256: "0".repeat(64) })).status).toBe(409);
+    expect(await readCount("qflow_publish_requests")).toBe(0);
+    expect((await send(form)).status).toBe(201);
+    expect((await send({ ...form, edition: "b".repeat(64) })).status).toBe(409);
+    expect(await readCount("qflow_publish_requests")).toBe(1);
+  });
   it("pulls a signed qflow package through the runner key and publishes it as an immutable Harbor version", async () => {
     const packageBytes = await createFixturePackage();
     await linkQflowTenantToHarbor({

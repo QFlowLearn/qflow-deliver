@@ -58,3 +58,11 @@ Run `pnpm test` and use the local worker and browser fixture setup for Playwrigh
 - `accessibility.spec.ts` in the worker tests checks the exact 09:00–11:20 policy arithmetic. The browser suite checks real staged text recovery, mixed interactions and the qualification register.
 - `question-groups`, `assessment-instructions`, `pnp-a11y-support-ui`, `readiness`, `recovery`, `continuation` and `supervision` cover protected stages, reflow, supported alternatives, receipt and timing paths. CSS widths are reflow proxies, not a substitute for native zoom.
 - `score-corrections`, `annual` and `accreditation` inspect generated files. The manual scoring browser suite exercises a fixture-backed UI. Require a live human grading run before making a support claim.
+
+## Reviewed quarterly chart
+
+The synthetic Author fixture in `tests/fixtures/qti/reviewed-chart.zip.b64` is the original six-question package from the Author #11 transaction test. The recorded edition is `73356253e0d892bc87d25cd65ded8fb903316cfa7ca935ef2ac476f5fa8b777e`. The ZIP SHA-256 is `1cc076cbbdecc0b5cf542dda011f65bb14733c3ddc15faf48365e34137a97f84`. Fresh runs generate new IDs and approvals.
+
+Local Chromium 159.0.8154.6, Playwright 1.65.2, 320 CSS pixels, forced colors, keyboard, no screen reader. The Deliver question-groups browser suite imported the ZIP through the local package endpoint. Questions 4 and 5 showed USD 42 and 68. Revised figures were absent from the visible page, accessibility snapshot and captured JSON. Question 6 revealed 91 and 82 after both commitments. Previous returned to question 3, skipping locked answers. The test waits for the submit control to become enabled before committing. Signed handoff tests separately reject a changed package, extra review fields and reuse of a publication ID for another edition.
+
+Independent evaluation remains open. Repeat with NVDA on Windows and VoiceOver on macOS at 200% and 400% browser zoom. Record OS, browser, AT versions, package digest, focus order, spoken column headers and values, commitment announcement, recovery after reload, observed barriers, fixes and retest results. No conformance claim.
