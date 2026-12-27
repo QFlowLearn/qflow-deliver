@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { api, seedRecoveryExam, signInAndOpen } from "./lab-recovery-fixture";
-import { readTimingWitness, signInOutageStaff } from "./lab-outage-helpers";
+import { openLearnerPanel, readTimingWitness, signInOutageStaff } from "./lab-outage-helpers";
 
 test("an assigned invigilator records a chosen duration and real incident reason from the roster", async ({
   page,
@@ -17,6 +17,7 @@ test("an assigned invigilator records a chosen duration and real incident reason
     const actorId = await signInOutageStaff(request, staff.request, exam.assignmentId);
     await staff.goto("/roster");
     await expect(staff.getByTestId(`roster-row-${exam.learnerId}`)).toBeVisible();
+    await openLearnerPanel(staff);
     const form = staff.getByRole("form", { name: "Timing intervention" });
     await form.getByRole("button", { name: "Extend time", exact: true }).click();
     expect(

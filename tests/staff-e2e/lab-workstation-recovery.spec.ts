@@ -95,12 +95,15 @@ test("an assigned invigilator transfers accepted work to a clean browser and the
     await staff
       .getByLabel("Transfer reason", { exact: true })
       .fill("Workstation A failed; identity checked at B");
+    const transfer = staff.getByRole("button", { name: "Transfer workstation", exact: true });
+    await expect(transfer).toBeDisabled();
+    await staff.getByRole("checkbox", { name: /I verified this student’s identity/ }).check();
     const transferred = staff.waitForResponse(
       (response) =>
         response.url().endsWith(`/attempts/${attemptId}/actions`) &&
         response.request().method() === "POST",
     );
-    await staff.getByRole("button", { name: "Transfer workstation", exact: true }).click();
+    await transfer.click();
     expect((await transferred).status()).toBe(200);
 
     await replacement.getByTestId(`student-assessment-action-${exam.assignmentId}`).click();

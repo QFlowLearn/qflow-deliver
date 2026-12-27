@@ -1,12 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seedRecoveryExam } from "./lab-recovery-fixture";
-import { signInOutageStaff } from "./lab-outage-helpers";
+import { openLearnerPanel, signInOutageStaff } from "./lab-outage-helpers";
 
 async function openRoster(page: Page, assignmentId: string) {
   await page.goto("/assessments");
   await page.getByTestId(`assessment-card-${assignmentId}`).click();
   await page.getByTestId("nav-link-roster").click();
   await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+  await openLearnerPanel(page);
   await expect(page.getByTestId("save-learner-override-button")).toBeEnabled();
 }
 
@@ -24,16 +25,16 @@ test("a roster refresh preserves the instructor override draft and Save persists
   const exam = await seedRecoveryExam(request);
   const actorId = await signInOutageStaff(request, page.request);
   await openRoster(page, exam.assignmentId);
-  await page.getByLabel("Extra time seconds", { exact: true }).fill("600");
+  await page.getByLabel("Extra time (minutes)", { exact: true }).fill("10");
   await page.getByLabel("Max Attempts", { exact: true }).fill("3");
-  await page.getByLabel("Time limit", { exact: true }).fill("2400");
-  await page.getByLabel("Grace period", { exact: true }).fill("120");
+  await page.getByLabel("Time limit (minutes)", { exact: true }).fill("40");
+  await page.getByLabel("Grace period (minutes)", { exact: true }).fill("2");
   await page.getByLabel("Single-column layout", { exact: true }).check();
   await refreshRoster(page);
-  await expect(page.getByLabel("Extra time seconds", { exact: true })).toHaveValue("600");
+  await expect(page.getByLabel("Extra time (minutes)", { exact: true })).toHaveValue("10");
   await expect(page.getByLabel("Max Attempts", { exact: true })).toHaveValue("3");
-  await expect(page.getByLabel("Time limit", { exact: true })).toHaveValue("2400");
-  await expect(page.getByLabel("Grace period", { exact: true })).toHaveValue("120");
+  await expect(page.getByLabel("Time limit (minutes)", { exact: true })).toHaveValue("40");
+  await expect(page.getByLabel("Grace period (minutes)", { exact: true })).toHaveValue("2");
   await expect(page.getByLabel("Single-column layout", { exact: true })).toBeChecked();
   const saved = page.waitForResponse(
     (response) =>
@@ -59,10 +60,10 @@ test("a roster refresh preserves the instructor override draft and Save persists
   await expect(page.getByTestId("save-learner-override-button")).toBeEnabled();
   await page.reload();
   await openRoster(page, exam.assignmentId);
-  await expect(page.getByLabel("Extra time seconds", { exact: true })).toHaveValue("600");
+  await expect(page.getByLabel("Extra time (minutes)", { exact: true })).toHaveValue("10");
   await expect(page.getByLabel("Max Attempts", { exact: true })).toHaveValue("3");
-  await expect(page.getByLabel("Time limit", { exact: true })).toHaveValue("2400");
-  await expect(page.getByLabel("Grace period", { exact: true })).toHaveValue("120");
+  await expect(page.getByLabel("Time limit (minutes)", { exact: true })).toHaveValue("40");
+  await expect(page.getByLabel("Grace period (minutes)", { exact: true })).toHaveValue("2");
   await expect(page.getByLabel("Single-column layout", { exact: true })).toBeChecked();
   await testInfo.attach("override-persistence.json", {
     contentType: "application/json",
@@ -99,7 +100,7 @@ test("a failed override save keeps the draft through refresh and retries without
   await openRoster(page, exam.assignmentId);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.getByLabel("Extra time seconds", { exact: true }).fill("600");
+  await page.getByLabel("Extra time (minutes)", { exact: true }).fill("10");
   const endpoint = `**/learners/${exam.learnerId}/override`;
   await page.route(endpoint, (route) =>
     route.fulfill({
@@ -110,9 +111,9 @@ test("a failed override save keeps the draft through refresh and retries without
   );
   expect((await saveOverride(page, exam.learnerId)).status()).toBe(503);
   await expect(page.getByRole("alert")).toContainText("Override save unavailable");
-  await expect(page.getByLabel("Extra time seconds", { exact: true })).toHaveValue("600");
+  await expect(page.getByLabel("Extra time (minutes)", { exact: true })).toHaveValue("10");
   await refreshRoster(page);
-  await expect(page.getByLabel("Extra time seconds", { exact: true })).toHaveValue("600");
+  await expect(page.getByLabel("Extra time (minutes)", { exact: true })).toHaveValue("10");
   const beforeRetry = await page.request.get(
     `/api/instructor/assignments/${exam.assignmentId}/roster`,
   );
@@ -129,7 +130,7 @@ test("a failed override save keeps the draft through refresh and retries without
   expect(saved.status()).toBe(200);
   expect(await saved.json()).toMatchObject({ policyOverrides: { additionalTimeSeconds: 600 } });
   await refreshRoster(page);
-  await expect(page.getByLabel("Extra time seconds", { exact: true })).toHaveValue("600");
+  await expect(page.getByLabel("Extra time (minutes)", { exact: true })).toHaveValue("10");
   expect(errors).toEqual([]);
 });
 
@@ -151,15 +152,15 @@ test("an acknowledged save cannot overwrite a newer edit and clean forms follow 
     await route.fulfill({ response });
   });
   try {
-    await page.getByLabel("Extra time seconds", { exact: true }).fill("600");
+    await page.getByLabel("Extra time (minutes)", { exact: true }).fill("10");
     await page.getByTestId("save-learner-override-button").click();
     await reached.promise;
-    await page.getByLabel("Extra time seconds", { exact: true }).fill("900");
+    await page.getByLabel("Extra time (minutes)", { exact: true }).fill("15");
     release.open();
     await expect(page.getByTestId("save-learner-override-button")).toBeEnabled();
-    await expect(page.getByLabel("Extra time seconds", { exact: true })).toHaveValue("900");
+    await expect(page.getByLabel("Extra time (minutes)", { exact: true })).toHaveValue("15");
     await refreshRoster(page);
-    await expect(page.getByLabel("Extra time seconds", { exact: true })).toHaveValue("900");
+    await expect(page.getByLabel("Extra time (minutes)", { exact: true })).toHaveValue("15");
     await page.unroute(endpoint);
     const saved = await saveOverride(page, exam.learnerId);
     expect(saved.status()).toBe(200);
@@ -175,7 +176,7 @@ test("an acknowledged save cannot overwrite a newer edit and clean forms follow 
     );
     expect(updated.status()).toBe(200);
     await refreshRoster(page);
-    await expect(page.getByLabel("Extra time seconds", { exact: true })).toHaveValue("1200");
+    await expect(page.getByLabel("Extra time (minutes)", { exact: true })).toHaveValue("20");
     await testInfo.attach("override-acknowledgement.json", {
       contentType: "application/json",
       body: JSON.stringify({
@@ -227,10 +228,12 @@ test("switching learner or assessment cannot carry an unsaved override into anot
   ).toBe(200);
   await openRoster(page, first.assignmentId);
   await page.getByTestId(`roster-row-${first.learnerId}`).click();
-  await page.getByLabel("Extra time seconds", { exact: true }).fill("600");
+  await openLearnerPanel(page);
+  await page.getByLabel("Extra time (minutes)", { exact: true }).fill("10");
   await page.getByTestId(`roster-row-${second.learnerId}`).click();
-  await expect(page.getByLabel("Extra time seconds", { exact: true })).toHaveValue("");
-  await page.getByLabel("Extra time seconds", { exact: true }).fill("120");
+  await openLearnerPanel(page);
+  await expect(page.getByLabel("Extra time (minutes)", { exact: true })).toHaveValue("");
+  await page.getByLabel("Extra time (minutes)", { exact: true }).fill("2");
   const saved = await saveOverride(page, second.learnerId);
   expect(saved.status()).toBe(200);
   expect(await saved.json()).toMatchObject({
@@ -239,10 +242,11 @@ test("switching learner or assessment cannot carry an unsaved override into anot
     policyOverrides: { additionalTimeSeconds: 120 },
   });
   await page.getByTestId(`roster-row-${first.learnerId}`).click();
-  await expect(page.getByLabel("Extra time seconds", { exact: true })).toHaveValue("");
-  await page.getByLabel("Extra time seconds", { exact: true }).fill("900");
+  await openLearnerPanel(page);
+  await expect(page.getByLabel("Extra time (minutes)", { exact: true })).toHaveValue("");
+  await page.getByLabel("Extra time (minutes)", { exact: true }).fill("15");
   await openRoster(page, second.assignmentId);
-  await expect(page.getByLabel("Extra time seconds", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Extra time (minutes)", { exact: true })).toHaveValue("");
   const roster = await page.request.get(`/api/instructor/assignments/${first.assignmentId}/roster`);
   expect(await roster.json()).toMatchObject({
     rows: expect.arrayContaining([

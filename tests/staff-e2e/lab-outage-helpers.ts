@@ -1,6 +1,13 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { adminHeaders, api, password, tenantId } from "./lab-recovery-fixture";
 
+export async function openLearnerPanel(page: Page) {
+  const panel = page.getByTestId("learner-advanced-panel");
+  if (!(await panel.evaluate((element) => element.hasAttribute("open")))) {
+    await panel.locator(":scope > summary").click();
+  }
+}
+
 export async function signInOutageStaff(
   admin: APIRequestContext,
   staff: APIRequestContext,
