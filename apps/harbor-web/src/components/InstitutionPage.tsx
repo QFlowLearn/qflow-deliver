@@ -1,3 +1,4 @@
+import { ExamDay } from "./ExamDay";
 import { Integrations } from "./Integrations";
 import { Accessibility } from "./Accessibility";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -41,6 +42,7 @@ function command(form: HTMLFormElement) {
 }
 export function InstitutionPage() {
   const [data, set] = useState<InstitutionWorkspace>();
+  const [day, coordinate] = useState(false);
   const [register, enable] = useState(false);
   const [annual, setAnnual] = useState<EvidenceCatalog>();
   const [page, select] = useState("Structure");
@@ -71,13 +73,16 @@ export function InstitutionPage() {
     void run(async () => {
       const access = await institutionAccess();
       enable(access.accreditation);
-      if (!access.manage && !access.annual && !access.accreditation)
+      coordinate(access.coordinate);
+      if (!access.coordinate && !access.manage && !access.annual && !access.accreditation)
         throw Error("You need institution or annual review access.");
+      if (access.coordinate && (location.search.includes("examDay=") || !access.manage))
+        select("Exam day");
       if (access.manage) {
         const workspace = await institutionCatalog();
         set(workspace);
-        if (!workspace.admin) select("Enrollment");
-      } else select(access.annual ? "Annual review" : "Accreditation");
+        if (!workspace.admin) select(access.coordinate ? "Exam day" : "Enrollment");
+      } else if (!access.coordinate) select(access.annual ? "Annual review" : "Accreditation");
       if (access.annual) setAnnual(await annualSources());
     }).catch((e) => fail(String(e)));
   }, []);
@@ -91,6 +96,7 @@ export function InstitutionPage() {
     tell("");
   }
   const tabs = [
+    ...(day ? ["Exam day"] : []),
     ...(data
       ? data.admin
         ? [
@@ -120,6 +126,8 @@ export function InstitutionPage() {
             aria-current={page === tab ? "page" : undefined}
             onClick={() => {
               clear();
+              if (tab !== "Exam day" && location.search.includes("examDay="))
+                history.replaceState(null, "", location.pathname);
               select(tab);
             }}
           >
@@ -130,7 +138,9 @@ export function InstitutionPage() {
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {busy && <p role="status">Loading…</p>}
-      {page === "Integrations" && data?.admin ? (
+      {page === "Exam day" && day ? (
+        <ExamDay />
+      ) : page === "Integrations" && data?.admin ? (
         <Integrations data={data} />
       ) : page === "Accessibility" && data?.admin ? (
         <Accessibility />

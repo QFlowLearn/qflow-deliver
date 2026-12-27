@@ -1651,7 +1651,7 @@ export function advisingRequest<T>(body: Record<string, unknown>) {
 }
 
 export const institutionAccess = () =>
-  getJson<{ manage: boolean; annual: boolean; accreditation: boolean }>(
+  getJson<{ coordinate: boolean; manage: boolean; annual: boolean; accreditation: boolean }>(
     "/api/institution?access=1",
   );
 export const institutionCatalog = () =>
@@ -1716,3 +1716,6 @@ export async function accreditationDownload(program: string, cycle: string, id: 
 
 export const integrationRequest = <T>(body: Record<string, unknown>) =>
   postJson<T>("/api/institution/integrations", body);
+
+export const dayRequest = <T>(body: Record<string, unknown>) =>
+  postJson<T>("/api/institution/day", body);

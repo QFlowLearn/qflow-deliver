@@ -3,6 +3,7 @@ import { accreditation } from "./accreditation/routes";
 import { prepared } from "./continuation/routes";
 import { desk, studentHelp } from "./support/routes";
 import { campus } from "./institution/campus";
+import { examDay } from "./institution/day";
 import { institution } from "./institution/routes";
 import { Hono } from "hono";
 import type { Env } from "./env";
@@ -38,6 +39,7 @@ export function createApp(input: {
   app.post("/api/institution/integrations", campus);
   app.get("/api/institution", institution);
   app.post("/api/institution", institution);
+  app.post("/api/institution/day", examDay);
   app.post("/api/student/continuation", prepared);
   app.post("/api/support", desk);
   app.post("/api/student/support", studentHelp);

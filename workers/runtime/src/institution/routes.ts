@@ -1,3 +1,4 @@
+import { canCoordinate } from "./day-view";
 import { programs } from "../accreditation/sources";
 import { readStaffPrincipal } from "../staff/authorization";
 import type { AppContext } from "../routes/hono-utils";
@@ -22,6 +23,7 @@ export async function institution(c: AppContext) {
         .bind(staff.learnerId, staff.tenantId)
         .first());
     return c.json({
+      coordinate: canCoordinate(staff),
       manage: managed,
       accreditation: (await programs(db, staff)).length > 0,
       annual: admin || staff.grants.some((g) => g.delegation === "approver"),

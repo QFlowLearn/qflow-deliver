@@ -1,0 +1,107 @@
+.exam-day,
+.exam-day section,
+.exam-day details[open] {
+  display: grid;
+  min-width: 0;
+  gap: 0.8rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.exam-day .day-fields,
+.exam-day form:not([hidden]) > fieldset.day-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  align-items: end;
+  gap: 0.75rem;
+}
+.day-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
+  border-block: 1px solid var(--harbor-line);
+}
+.exam-day .day-row,
+.day-totals button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  border: 0;
+  border-radius: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0.8rem 0.5rem;
+  line-height: 1.45;
+}
+.day-totals button {
+  font-size: 0.85rem;
+  border-bottom: 3px solid transparent;
+}
+.day-totals strong {
+  display: block;
+  font-size: 1.45rem;
+  font-variant-numeric: tabular-nums;
+}
+.exam-day .day-row:hover,
+.day-totals button:hover,
+.day-totals button[aria-pressed="true"] {
+  background: var(--harbor-surface-soft);
+}
+.exam-day .day-row,
+.day-seat summary {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1.1fr 1fr 1fr;
+  align-items: center;
+  gap: 1rem;
+  border-bottom: 1px solid var(--harbor-line);
+  font-size: 0.9rem;
+}
+.day-row span,
+.day-seat summary span {
+  min-width: 0;
+}
+.day-row small,
+.day-row strong {
+  display: block;
+}
+.day-row small {
+  color: var(--harbor-muted);
+  font-size: 0.84rem;
+}
+.day-seat summary {
+  grid-template-columns: 1.3fr 0.9fr 1fr 1fr;
+}
+.day-seat summary span:first-child::before {
+  content: "▸ ";
+  color: var(--harbor-primary);
+}
+.day-seat[open] summary span:first-child::before {
+  content: "▾ ";
+}
+.exam-day .card-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.exam-day fieldset {
+  min-inline-size: 0;
+}
+.exam-day button,
+.exam-day select,
+.exam-day input {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 52rem) {
+  .exam-day .day-row,
+  .day-seat summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+  .day-row span:first-child {
+    grid-column: 1/-1;
+  }
+  .day-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

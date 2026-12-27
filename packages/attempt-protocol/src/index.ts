@@ -1,5 +1,6 @@
 export * from "./accessibility";
 export * from "./toolkit";
+export * from "./exam-day";
 export * from "./readiness";
 export * from "./sittings";
 export * from "./standard";

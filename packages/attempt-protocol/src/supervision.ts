@@ -55,6 +55,7 @@ export interface Intervention {
   outcome: string;
 }
 export interface Watch {
+  notices?: import("./exam-day").DayNotice[];
   refreshed: string;
   rows: WatchRow[];
   incidents: Incident[];

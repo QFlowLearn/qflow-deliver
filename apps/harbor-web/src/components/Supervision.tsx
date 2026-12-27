@@ -219,6 +219,18 @@ export function Supervision({
             Close
           </button>
         </header>
+        {data?.notices?.map((n) => (
+          <p key={n.id} role="status">
+            {n.room} · {time(n.sent)} · {n.message}{" "}
+            <button
+              type="button"
+              disabled={busy || stale}
+              onClick={() => void command("notice", { id: n.id })}
+            >
+              Acknowledge update
+            </button>
+          </p>
+        ))}
         {error && <p role="alert">{error}</p>}
         <div role="status">{notice}</div>
         {data && (

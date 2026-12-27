@@ -266,7 +266,12 @@ export default function App() {
       return items;
     });
     const support = ref(false);
-    const institution = ref({ manage: false, annual: false, accreditation: false });
+    const institution = ref({
+      coordinate: false,
+      manage: false,
+      annual: false,
+      accreditation: false,
+    });
     watch(
       () => isOperatorWorkspace.value,
       (active) => {
@@ -285,7 +290,12 @@ export default function App() {
               institution.value = value;
             },
             () => {
-              institution.value = { manage: false, annual: false, accreditation: false };
+              institution.value = {
+                coordinate: false,
+                manage: false,
+                annual: false,
+                accreditation: false,
+              };
             },
           );
       },
@@ -303,6 +313,7 @@ export default function App() {
         items.push(createNavItem("manual-scoring", "Manual scoring"));
       }
       if (
+        institution.value.coordinate ||
         institution.value.manage ||
         institution.value.annual ||
         institution.value.accreditation ||

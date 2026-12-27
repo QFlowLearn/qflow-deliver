@@ -161,5 +161,13 @@ export async function watch(
       )),
     );
   }
-  return { refreshed: new Date().toISOString(), rows, incidents, history, restricted };
+  const notices = (
+    await db
+      .prepare(
+        "SELECT n.id,n.message,n.sent,n.recipient,n.failed,n.acknowledged,i.room FROM day_notices n JOIN exam_incidents i ON n.incident=i.id WHERE i.assignment_id=? AND n.recipient=? AND n.failed=0 AND n.acknowledged IS NULL ORDER BY n.id DESC",
+      )
+      .bind(id, c.get("staffActor").actorId)
+      .all<import("@harbor/attempt-protocol").DayNotice>()
+  ).results.filter((n) => rooms.has(n.room));
+  return { refreshed: new Date().toISOString(), rows, incidents, history, restricted, notices };
 }

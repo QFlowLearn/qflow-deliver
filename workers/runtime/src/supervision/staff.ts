@@ -170,6 +170,14 @@ export function supervise(c: InstructorContext) {
     if (c.req.method === "GET") return json(data);
     const b = await readJsonObject(c.req.raw);
     const now = new Date().toISOString();
+    if (b.kind === "notice") {
+      if (!data.notices?.some((n) => n.id === b.id)) denied();
+      await db
+        .prepare("UPDATE day_notices SET acknowledged=? WHERE id=? AND recipient=?")
+        .bind(now, Number(b.id), actor.actorId)
+        .run();
+      return json({ saved: true });
+    }
     if (b.kind === "refer") {
       const incident = data.incidents.find((i) => i.id === b.id);
       if (!incident) denied();

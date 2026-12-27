@@ -67,13 +67,17 @@ export function SupportDesk() {
     }
   }
   useEffect(() => {
-    run("queue");
+    const ticket = new URLSearchParams(location.search).get("case");
+    run("queue", ticket ? { id: ticket } : {});
   }, []);
   const tabs = ["Queue", "Assisted intake", "Practice", ...(q?.admin ? ["Settings"] : [])];
   return (
     <section class="campus support">
       <div class="campus-title">
         <h1>Support desk</h1>
+        {new URLSearchParams(location.search).has("examDay") && (
+          <a href={"/institution" + location.search}>Return to exam day</a>
+        )}
         <button
           type="button"
           disabled={busy}
