@@ -9,6 +9,17 @@ export default defineConfig(async () => {
 
   return {
     plugins: [
+      // The standalone PDF library plus its generated map exceeds 11 MB on
+      // the test pool WebSocket. Vite only applies an empty map to changed
+      // code, so append one newline. Keep application source maps intact.
+      {
+        name: "omit-pdfkit-test-sourcemap",
+        enforce: "pre",
+        transform(code: string, id: string) {
+          if (id.endsWith("/pdfkit/js/pdfkit.standalone.js"))
+            return { code: code + "\n", map: { mappings: "" } };
+        },
+      },
       cloudflareTest({
         main: "./workers/runtime/test/runtime-main.ts",
         config: "./workers/runtime/cloudflare.config.ts",
