@@ -1,5 +1,5 @@
 import { env, exports as workers } from "cloudflare:workers";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { AdvisingHome, Queue, Rule, StudentCase } from "@harbor/attempt-protocol";
 import {
   ensureLearnerIdentity,
@@ -10,10 +10,12 @@ import {
   createAssignedAttempt,
   publishFixture,
   postJson,
+  getJson,
   resetBindings,
   seedAuthoritativeResult,
   getTestEnv,
 } from "./history-fixture";
+import { match } from "../src/advising/rules";
 import { evaluate } from "../src/results/standard";
 const { HARBOR_DB: db } = getTestEnv();
 const tenant = "tenant_local_demo",
@@ -474,4 +476,245 @@ it("compares fractional points before rounding, and does not expose a superseded
   expect(await lead.api("preview", { rule })).toHaveLength(1);
   await sql("DELETE FROM standard_releases WHERE result_id=?", id);
   expect(await lead.api("preview", { rule: { ...standard, count: 1 } })).toEqual([]);
+});
+
+// A previously published exam, with the same task assigned for two missed requirements.
+async function publishedTask(id: string, learner: string, check?: string) {
+  const submit = await course(id, 6);
+  const result = await submit(learner, 65, 65);
+  const activity = {
+    title: "Safety",
+    why: "Practice",
+    action: "Show lab setup",
+    contact: "Lab office",
+    verifier: "Observer",
+    retry: "Book a review",
+    criteria: "Confidential rubric",
+    resource: "https://example.edu/lab",
+    days: 7,
+    check,
+  };
+  const edition = "standard-1";
+  const decision = evaluate(
+    {
+      edition,
+      rules: ["Safety", "Equipment"].map((label) => ({
+        label,
+        unit: "points" as const,
+        value: "70",
+        ids: ["exam"],
+      })),
+    },
+    [{ item_id: "exam", score: 65, max_score: 100 }],
+    0,
+  );
+  await sql(
+    "UPDATE standard_releases SET snapshot=? WHERE result_id=?",
+    JSON.stringify(decision),
+    result,
+  );
+  await sql(
+    "INSERT INTO standard_decisions SELECT result_id,0,snapshot,released_at,? FROM standard_releases WHERE result_id=?",
+    edition,
+    result,
+  );
+  await sql(
+    "UPDATE assessment_item_metadata SET metadata_json=json_set(metadata_json,'$.passingStandard',json(?)) WHERE assessment_version_id=(SELECT assessment_version_id FROM assignments WHERE id=?)",
+    JSON.stringify({ edition }),
+    id,
+  );
+  await publishPlan(id, {
+    followUp: { edition, tasks: [0, 1].map((index) => ({ index, activity })) },
+  });
+  const path = "/api/instructor/assignments/" + id + "/follow-up";
+  const list = async () =>
+    (await getJson(path)).json<import("@harbor/attempt-protocol").Worklist>();
+  const row = (await list()).rows[0];
+  expect(row.indices).toEqual([0, 1]);
+  const act = async (action: string, extra: object = {}) => {
+    const r = await postJson(path, { key: row.key, learner, action, due: day(-2), ...extra });
+    expect(r.status, await r.clone().text()).toBe(200);
+  };
+  return { act, list };
+}
+async function publishPlan(id: string, payload: object) {
+  await sql(
+    `INSERT INTO qflow_publish_requests(id,tenant_id,qflow_tenant_id,qflow_assessment_id,assessment_slug,package_url,package_name,export_format,request_sha256,package_sha256,package_size_bytes,assessment_id,assessment_version_id,status,payload_json,fetched_at,created_at,updated_at)
+ SELECT ?,?,'sample',a.id,a.id,'https://example.edu/file','sample','qti','r','p',1,a.assessment_id,a.assessment_version_id,'complete',?,'now','now','now' FROM assignments a WHERE a.id=?`,
+    crypto.randomUUID(),
+    tenant,
+    JSON.stringify(payload),
+    id,
+  );
+}
+it("resolves makeup seats and duplicate course titles once per student and reconciles legacy releases only by explicit choice", async () => {
+  const { lead, advisor, jamie, lee } = await setup();
+  const home = async () => (await jamie.api<AdvisingHome>("home")).followUp;
+  await course("original", 8);
+  const makeup = await publishedTask("late", jamie.id);
+  await sql(
+    "INSERT INTO exam_schedules(assignment_id,original_id,published) VALUES('late','original',?)",
+    JSON.stringify({ seats: { [jamie.id]: {} } }),
+  );
+  await sql("INSERT INTO sections VALUES('arts',?,'sis','arts','Arts','now','now')", tenant);
+  await sql(
+    "INSERT INTO section_memberships VALUES('arts-member','arts',?,'student','active','now','now')",
+    jamie.id,
+  );
+  await sql("INSERT INTO advising_staff VALUES('arts',?,'lead')", lead.id);
+  await sql("INSERT INTO advising_courses VALUES('arts','original',?)", day(10));
+  await sql(
+    "INSERT INTO advising_plans VALUES(?,?,?,'Safety',?, ?,NULL)",
+    program,
+    jamie.id,
+    "import",
+    "https://example.edu/lab",
+    day(3),
+  );
+  await sql(
+    "INSERT INTO advising_plans VALUES(?,?,?,'Safety',?, ?,NULL)",
+    program,
+    jamie.id,
+    "other",
+    "https://example.edu/distinct",
+    day(-2),
+  );
+  await lead.api("Release", {
+    learner: jamie.id,
+    owner: advisor.id,
+    due: day(3),
+    plan: "import",
+    instructions: "Original instructions",
+    note: "Private history",
+  });
+  expect(await home()).toEqual([]);
+  await makeup.act("Release");
+  const [first] = await home();
+  const detail = await jamie.api<import("@harbor/attempt-protocol").TaskDetail>("detail", {
+    id: first.id,
+  });
+  expect(detail.instructions.reasons).toEqual(["Safety", "Equipment"]);
+  expect((await lead.api("queue")).legacy?.map((x) => x.status)).toEqual(["Matched", "Unmatched"]);
+  const second = await publishedTask("materials", jamie.id);
+  await second.act("Release", { due: day(-4) });
+  expect((await home()).map((x) => x.course)).toEqual(["late", "materials"]);
+  const queue = await lead.api("queue");
+  expect(queue.legacy?.map((x) => x.status)).toEqual(["Ambiguous", "Unmatched"]);
+  expect((await lead.api("queue", { program: "arts" })).students[0].plans).toHaveLength(1);
+  const link = { learner: jamie.id, plan: "import", target: "exam:" + first.id };
+  await advisor.api("linkPlan", link, 403);
+  await lead.api("linkPlan", { ...link, learner: lee.id }, 403);
+  await lead.api("linkPlan", link);
+  await lead.api("linkPlan", link);
+  expect((await jamie.api<AdvisingHome>("home")).tasks).toEqual([]);
+  const data = (await advisor.api("queue")).students.find((s) => s.id === jamie.id)!;
+  expect(data.plans).toHaveLength(3);
+  expect(data.history).toMatchObject([{ note: "Private history", plan: { id: "import" } }]);
+  expect(JSON.stringify(data.plans)).not.toContain("Confidential");
+  expect(await home()).toHaveLength(2);
+  await sql("DELETE FROM advising_staff WHERE actor=?", advisor.id);
+  for (const action of ["queue", "export", "source", "linkPlan"])
+    await advisor.api(action, link, 403);
+  await sql("DELETE FROM assignment_section_targets WHERE assignment_id='original'");
+  expect((await home()).map((x) => x.course)).toEqual(["materials"]);
+  for (const action of ["print", "detail", "acknowledgeTask"])
+    await jamie.api(action, { id: first.id, message: detail.message }, 403);
+  expect((await lead.api("queue", { program: "arts" })).students[0].plans).toEqual([]);
+});
+
+it("keeps a 3 of 5 check open, suspends a pending retry, verifies a released 4, then pauses on correction", async ({
+  onTestFinished,
+}) => {
+  const { lead, jamie } = await setup();
+  const take = await course("check", 3);
+  await publishPlan("check", {});
+  const version = await db
+    .prepare("SELECT assessment_version_id FROM assignments WHERE id='check'")
+    .first<string>("assessment_version_id");
+  const exam = await publishedTask("final", jamie.id, version!);
+  await exam.act("Release", { assignment: "check" });
+  await lead.api("enable", { rule: { kind: "Overdue", days: 1 } });
+  const task = (await jamie.api<AdvisingHome>("home")).followUp[0];
+  async function verify(status: string, group: string, count: number) {
+    const faculty = (await exam.list()).rows[0];
+    const student = (await jamie.api<AdvisingHome>("home")).followUp;
+    const detail = await jamie.api<import("@harbor/attempt-protocol").TaskDetail>("print", {
+      id: task.id,
+    });
+    const advised = (await lead.api("queue")).students.find((s) => s.id === jamie.id)!;
+    expect(faculty.status).toBe(status);
+    expect(student).toMatchObject([{ group, overdue: count === 1 }]);
+    expect(detail.instructions.status).toBe(student[0].status);
+    expect(advised.plans[0].exam?.status).toBe(student[0].status);
+    expect(advised.reasons).toHaveLength(count);
+    expect(JSON.stringify(detail)).not.toMatch(/Confidential|earned|score|criteria/);
+    return detail;
+  }
+  expect((await verify("Open", "Open", 0)).checkAssignment).toBe("check");
+  const score = async (result: string, value: number, revision = 0) => {
+    const decision = evaluate(
+      { edition: "check", rules: [{ label: "Pass", unit: "points", value: "4", ids: ["item"] }] },
+      [{ item_id: "item", score: value, max_score: 5 }],
+      revision,
+    );
+    await sql(
+      "UPDATE attempt_results SET total_score=?,max_score=5,status='complete' WHERE id=?",
+      value,
+      result,
+    );
+    await sql(
+      "INSERT INTO standard_decisions VALUES(?,?,?,?,'check')",
+      result,
+      revision,
+      JSON.stringify(decision),
+      day(0),
+    );
+    await sql(
+      "UPDATE standard_releases SET snapshot=? WHERE result_id=?",
+      JSON.stringify(decision),
+      result,
+    );
+  };
+  const failed = await take(jamie.id, 3, 3);
+  await score(failed, 3);
+  await verify("Review attempt", "Paused", 0);
+  await exam.act("Record check", { next: "Repeat in lab" });
+  await verify("Needs another attempt", "Open", 0);
+  const retry = await take(jamie.id, 4, 4);
+  await sql("UPDATE attempt_results SET status='pending',submitted_at=? WHERE id=?", day(0), retry);
+  await verify("Review check", "Paused", 0);
+  await score(retry, 4);
+  await verify("Review check", "Paused", 0);
+  await exam.act("Record check", { reason: "Second attempt" });
+  await verify("Verified", "Past", 0);
+  await score(retry, 3, 1);
+  await verify("Review check", "Paused", 0);
+  await exam.act("Record check", { reason: "Regraded", next: "New demonstration" });
+  const later = day(-4);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(new Date(later));
+  const again = await person("Jamie");
+  expect((await again.api<AdvisingHome>("home")).followUp[0].overdue).toBe(true);
+  expect(
+    (await (await person("Lead")).api("queue")).students.find((s) => s.id === jamie.id)?.reasons,
+  ).toHaveLength(1);
+});
+it("waits for campus midnight on both 23- and 25-hour days", async () => {
+  const { lead, jamie } = await setup();
+  const exam = await publishedTask("dst", jamie.id);
+  await exam.act("Release");
+  const student = (await lead.api("queue")).students.find((s) => s.id === jamie.id)!;
+  const plan = student.plans[0];
+  plan.exam!.zone = "America/New_York";
+  const flags = (now: string) =>
+    match(student, { ...standard, kind: "Overdue", days: 1 }, new Map(), now);
+  plan.due = "2026-03-08";
+  expect(flags("2026-03-09T03:59:59Z")).toHaveLength(0);
+  expect(flags("2026-03-09T04:00:00Z")).toHaveLength(1);
+  plan.due = "2026-11-01";
+  expect(flags("2026-11-02T04:59:59Z")).toHaveLength(0);
+  expect(flags("2026-11-02T05:00:00Z")).toHaveLength(1);
 });

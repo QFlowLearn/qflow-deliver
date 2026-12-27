@@ -8,6 +8,7 @@ import {
 import { sum as decimalSum } from "../results/standard";
 import { LaunchRequestError } from "../launch/create-preview-attempt";
 
+import { campusDay } from "./released";
 function invalid(): never {
   throw new LaunchRequestError(400, "Check the rule, observation window and evidence minimum.");
 }
@@ -49,10 +50,14 @@ export function match(
   today: string,
 ): Reason[] {
   const description = describeRule(rule, skills.get(rule.competency) ?? rule.competency);
-  const midnight = Date.parse(today);
+  const midnight = Date.parse(today.slice(0, 10));
   if (rule.kind === "Overdue")
     return student.plans
-      .filter((p) => !p.verified && midnight - Date.parse(p.due) >= rule.days * 86400000)
+      .filter((p) => {
+        if (p.verified || (p.exam && p.exam.group !== "Open")) return false;
+        const day = p.exam ? Date.parse(campusDay(p.exam.zone, today)) : midnight;
+        return day - Date.parse(p.due) >= rule.days * 86400000;
+      })
       .map((plan) => ({ rule, description, plan, evidence: [] }));
   const streak: Observation[] = [];
   for (const point of student.timeline) {

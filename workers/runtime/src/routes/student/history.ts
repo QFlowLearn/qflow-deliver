@@ -1,5 +1,5 @@
 import { readHarborSessionContext } from "../auth/session";
-import { learnerChecklist } from "../../results/follow-up";
+import { learnerChecklist } from "../../advising/released";
 import { summarizeStagedAssessment, type AttemptVariableSnapshot } from "@harbor/attempt-protocol";
 import type {
   AssignmentHistoryResponse,

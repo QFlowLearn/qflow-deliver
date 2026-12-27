@@ -1,3 +1,4 @@
+import { MyFollowUp } from "./MyFollowUp";
 import { downloadTextFile } from "@/lib/harbor-runtime/downloads";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
@@ -55,9 +56,10 @@ export function Advising({ actor }: { actor: string }) {
         </button>
       </div>
     );
-  if (!home || (!home.programs.length && !home.tasks.length)) return null;
+  if (!home || (!home.programs.length && !home.tasks.length && !home.followUp?.length)) return null;
   return (
     <section class="advice-home" aria-label="Advising">
+      <MyFollowUp tasks={home.followUp ?? []} refresh={() => void load()} />
       {home.tasks.map((t) => (
         <section key={t.id}>
           <StudentMessage task={t} />
@@ -109,7 +111,7 @@ function Reasons({ reasons }: { reasons: Reason[] }) {
           <strong>{r.description}</strong>
           {r.plan && (
             <small>
-              {r.plan.title} · due {r.plan.due}
+              {r.plan.exam?.course} {r.plan.title} · due {r.plan.due} {r.plan.exam?.zone}
             </small>
           )}
           {r.evidence.map((e) => (
@@ -311,9 +313,9 @@ function Workspace({ actor, program, lead }: { actor: string; program: string; l
   const rows = data?.students.filter(
     (s) =>
       (view === "All students" ||
-        (view === "Closed"
-          ? s.status === "Closed"
-          : !["Closed", "Monitoring"].includes(s.status))) &&
+        (view === "Closed" || view === "Resolved"
+          ? s.status === view
+          : !["Closed", "Monitoring", "Resolved"].includes(s.status))) &&
       (s.name + " " + s.id).toLowerCase().includes(search.toLowerCase()),
   );
   return (
@@ -340,6 +342,50 @@ function Workspace({ actor, program, lead }: { actor: string; program: string; l
         ) : (
           <>
             {lead && <Rules data={data} program={program} run={run} />}
+            {lead && !!data.legacy?.length && (
+              <details>
+                <summary>Review manual plans ({data.legacy.length})</summary>
+                {data.legacy.map(({ learner, name, plan, status, candidates }) => (
+                  <form
+                    key={JSON.stringify([learner, plan.id])}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const target = new FormData(e.currentTarget).get("target");
+                      return void run("linkPlan", { learner, plan: plan.id, target });
+                    }}
+                  >
+                    <strong>
+                      {status} · {name} · {plan.title}
+                    </strong>
+                    <span>
+                      {learner} · {plan.id} · {plan.due}
+                    </span>
+                    <a target="_blank" rel="noreferrer" href={plan.url}>
+                      Original plan
+                    </a>
+                    {!!candidates.length && (
+                      <>
+                        <label>
+                          Released activity
+                          <select name="target" required>
+                            <option value="">Choose an activity</option>
+                            {candidates.map((t) => (
+                              <option value={t.id} key={t.id}>
+                                {t.match ? "Match · " : ""}
+                                {t.course} · {t.title} · {t.due} · {t.id}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <button type="submit" class="secondary-action">
+                          Replace manual tracking
+                        </button>
+                      </>
+                    )}
+                  </form>
+                ))}
+              </details>
+            )}
             <div class="advice-fields">
               <label>
                 View
@@ -347,6 +393,7 @@ function Workspace({ actor, program, lead }: { actor: string; program: string; l
                   <option>Queue</option>
                   <option>All students</option>
                   <option>Closed</option>
+                  <option>Resolved</option>
                 </select>
               </label>
               <label>
@@ -387,7 +434,8 @@ function Workspace({ actor, program, lead }: { actor: string; program: string; l
                         <td>
                           {s.reasons.map((r) => (
                             <p key={r.description + (r.plan?.id ?? "")}>
-                              {r.description} {r.plan?.title}
+                              {r.description} {r.plan?.exam?.course} {r.plan?.title} {r.plan?.due}{" "}
+                              {r.plan?.exam?.zone}
                             </p>
                           ))}
                           {!s.reasons.length && last ? "No current match" : null}
@@ -399,7 +447,7 @@ function Workspace({ actor, program, lead }: { actor: string; program: string; l
                           <small>{last?.due}</small>
                         </td>
                         <td>
-                          {s.status}
+                          {s.status === "Resolved" ? "Evidence resolved" : s.status}
                           {last && (
                             <small>
                               {last.action} · {last.created.slice(0, 10)}
@@ -570,14 +618,45 @@ function Case({
           </ol>
         </section>
       )}
-      {s.plans.map((p) => (
-        <p key={p.id}>
-          <a href={p.url} target="_blank" rel="noreferrer">
-            {p.title}
-          </a>{" "}
-          · {p.verified ? "Verified " + p.verified : "Due " + p.due}
-        </p>
-      ))}
+      {s.plans.map((p) =>
+        p.exam ? (
+          <details key={p.id} class="advice-exam">
+            <summary>
+              {p.exam.course} · {p.title} · {p.exam.status}{" "}
+              {p.due && " · Due " + p.due + " " + p.exam.zone}
+            </summary>
+            <p>{p.exam.requirements.join(" · ")}</p>
+            {p.exam.review && (
+              <p>
+                {p.exam.review.reason}{" "}
+                {p.exam.review.at && " · " + new Date(p.exam.review.at).toLocaleString()}
+              </p>
+            )}
+            {p.exam.acknowledged && (
+              <p>Instructions acknowledged {new Date(p.exam.acknowledged).toLocaleString()}</p>
+            )}
+            <ol>
+              {p.exam.changes.map((change, i) => (
+                <li key={i}>
+                  {new Date(change.at).toLocaleString()} · {change.action} · {change.status}
+                  {change.due && " · Due " + change.due}{" "}
+                  {change.check && " · Check " + change.check}
+                </li>
+              ))}
+            </ol>
+            <small>
+              Decision {p.exam.edition} · Activity {p.exam.activity}
+            </small>
+          </details>
+        ) : (
+          <p key={p.id}>
+            <a href={p.url} target="_blank" rel="noreferrer">
+              {p.title}
+            </a>{" "}
+            · {p.verified ? "Verified " + p.verified : "Due " + p.due}
+          </p>
+        ),
+      )}
       <h4>Record an action</h4>
       <form
         onSubmit={(e) => {
@@ -623,25 +702,27 @@ function Case({
               onInput={(e) => schedule(e.currentTarget.value)}
             />
           </label>
-          <label>
-            Existing plan
-            <select
-              value={plan}
-              onChange={(e) => {
-                link(e.currentTarget.value);
-                show(false);
-              }}
-            >
-              <option value="">None</option>
-              {s.plans
-                .filter((p) => !p.verified)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-            </select>
-          </label>
+          {s.plans.some((p) => !p.exam && !p.verified) && (
+            <label>
+              Existing plan
+              <select
+                value={plan}
+                onChange={(e) => {
+                  link(e.currentTarget.value);
+                  show(false);
+                }}
+              >
+                <option value="">None</option>
+                {s.plans
+                  .filter((p) => !p.exam && !p.verified)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
         </div>
         <label>
           {action === "Close" ? "Outcome" : action === "Refer" ? "Referral" : "Staff note"} · staff

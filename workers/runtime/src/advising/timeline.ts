@@ -9,6 +9,7 @@ import {
 import { sum as decimalSum } from "../results/standard";
 import { evidenceCatalog } from "../routes/instructor/services/competency-evidence";
 
+import { released, advisorPlan } from "./released";
 interface Source {
   learner: string;
   assignment: string;
@@ -182,14 +183,21 @@ export async function programEvidence(
   for (const s of students.values()) s.timeline.sort((a, b) => a.date.localeCompare(b.date));
   return { students, skills, rows, observations };
 }
-export async function timeline(db: D1Database, tenant: string, program: string) {
+export async function timeline(
+  db: D1Database,
+  tenant: string,
+  program: string,
+  now = new Date().toISOString(),
+) {
   const { students, skills } = await programEvidence(db, tenant, program);
   const plans = await db
     .prepare(
-      "SELECT learner,id,title,url,due,verified FROM advising_plans WHERE program=? ORDER BY due,id",
+      "SELECT learner,id,title,url,due,verified FROM advising_plans p WHERE program=? AND NOT EXISTS(SELECT 1 FROM advising_plan_links l WHERE l.program=p.program AND l.learner=p.learner AND l.plan=p.id) ORDER BY due,id",
     )
     .bind(program)
     .all<Plan & { learner: string }>();
   for (const { learner, ...plan } of plans.results) students.get(learner)?.plans.push(plan);
-  return { students, skills };
+  const tasks = await released(db, tenant, { program }, now);
+  for (const task of tasks) students.get(task.learner)?.plans.push(advisorPlan(task));
+  return { students, skills, tasks };
 }

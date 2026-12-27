@@ -29,7 +29,44 @@ export interface Observation {
 export interface AdvisingSource extends Observation {
   scores: { position: number | null; earned: number | null; possible: number | null }[];
 }
+export interface ReleasedTask {
+  id: number;
+  course: string;
+  title: string;
+  status: string;
+  group: "Open" | "Paused" | "Past";
+  due: string;
+  zone: string;
+  overdue: boolean;
+}
+export interface TaskDetail extends ReleasedTask {
+  message: number;
+  acknowledged: string | null;
+  checkAssignment?: string;
+  instructions: import("./follow-up").Checklist;
+}
+export interface ExamPlan {
+  review?: { reason: string; at?: string };
+  acknowledged?: string;
+  assignment: string;
+  course: string;
+  activity: string;
+  edition: string;
+  zone: string;
+  status: string;
+  group: ReleasedTask["group"];
+  requirements: string[];
+  changes: { at: string; status: string; due: string; action: string; check?: string }[];
+}
+export interface LegacyMatch {
+  learner: string;
+  name: string;
+  plan: Plan;
+  status: "Matched" | "Ambiguous" | "Unmatched";
+  candidates: { id: string; course: string; title: string; due: string; match: boolean }[];
+}
 export interface Plan {
+  exam?: ExamPlan;
   id: string;
   title: string;
   url: string;
@@ -72,20 +109,23 @@ export interface StudentCase extends Person {
   plans: Plan[];
   history: CaseEvent[];
   reasons: Reason[];
-  status: "New" | "Monitoring" | "Closed" | "Acknowledged" | "Referred" | "Follow-up";
+  status: "Resolved" | "New" | "Monitoring" | "Closed" | "Acknowledged" | "Referred" | "Follow-up";
 }
 export interface AdvisingHome {
   programs: { id: string; name: string; role: string }[];
   tasks: Instructions[];
+  followUp: ReleasedTask[];
 }
 export interface Queue {
+  legacy?: LegacyMatch[];
   students: StudentCase[];
   staff: Person[];
   skills: Person[];
   rules: { id: string; rule: Rule; description: string }[];
 }
 export function describeRule(r: Rule, skill: string) {
-  if (r.kind === "Overdue") return "Unverified plan overdue by at least " + r.days + " days";
+  if (r.kind === "Overdue")
+    return "Follow-up overdue by at least " + r.days + (r.days === 1 ? " day" : " days");
   return (
     r.count +
     " consecutive " +

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { seed } from "./local-d1";
 import { activeExam } from "./active-exam";
 
 import JSZip from "jszip";
@@ -300,4 +301,114 @@ test("a director selects a published competency, records follow-up and exports o
     "Suppressed",
   );
   await expect(dialog.getByText("Saved packets (1)")).toBeVisible();
+});
+
+test("keyboard access to released instructions on a narrow home after the exam closes", async ({
+  page,
+  request,
+  baseURL,
+  browser,
+}, info) => {
+  test.skip(baseURL !== "http://127.0.0.1:4173", "Local synthetic records");
+  const {
+    student: examSession,
+    assignmentId: id,
+    assignmentTitle,
+  } = await submittedExam(page, request, info.parallelIndex);
+  await examSession.close();
+  const student = await browser.newPage({ baseURL, viewport: { width: 360, height: 780 } });
+  student.setDefaultTimeout(5000);
+  expect(id).toMatch(/^[a-zA-Z0-9_-]+$/);
+  const edition = "spring";
+  const decision = JSON.stringify({
+    edition,
+    revision: 0,
+    state: "Below",
+    requirements: [{ label: "Safety", state: "Below", earned: "0", maximum: "12", minimum: "8" }],
+  });
+  const activity = {
+    title: "Demonstration",
+    why: "Practice",
+    action: "Bring your workbook",
+    resource: "https://example.edu/lab",
+    contact: "Lab desk",
+    retry: "Book a review",
+    verifier: "Observer",
+    criteria: "Private checklist",
+    days: 7,
+  };
+  const plan = JSON.stringify({ followUp: { edition, tasks: [{ index: 0, activity }] } });
+  try {
+    seed(`UPDATE assessment_item_metadata SET metadata_json=json_set(metadata_json,'$.passingStandard',json('{"edition":"spring"}')) WHERE assessment_version_id=(SELECT assessment_version_id FROM assignments WHERE id='${id}');
+ INSERT INTO qflow_publish_requests(id,tenant_id,qflow_tenant_id,qflow_assessment_id,assessment_slug,package_url,package_name,export_format,request_sha256,package_sha256,package_size_bytes,assessment_id,assessment_version_id,status,payload_json,fetched_at,created_at,updated_at)
+ SELECT id,'tenant_local_demo','sample',id,id,'https://example.edu/file','sample','qti','r','p',1,assessment_id,assessment_version_id,'complete','${plan}','now','now','now' FROM assignments WHERE id='${id}';
+ INSERT INTO standard_decisions SELECT id,0,'${decision}','now','spring' FROM attempt_results WHERE assignment_id='${id}';
+ INSERT INTO exam_review_events(assignment_id,assessment_version_id,actor_json,created_at,action_json,attempt_count,revision_count) SELECT id,assessment_version_id,'{}','now','{}',1,0 FROM assignments WHERE id='${id}';
+ INSERT INTO performance_reports VALUES('${id}','${id}',1,last_insert_rowid(),'lead','{}',X'00');
+ INSERT INTO standard_releases SELECT '${id}',id,'${decision}','2026-09-09' FROM attempt_results WHERE assignment_id='${id}';
+ UPDATE assignments SET status='closed' WHERE id='${id}';`);
+    const path = "/api/instructor/assignments/" + id + "/follow-up";
+    const [row] = (await (await page.request.get(path)).json()).rows;
+    const res = await page.request.post(path, {
+      data: {
+        action: "Release",
+        key: row.key,
+        learner: row.learner,
+        due: "2099-09-16",
+        note: "Private observation",
+      },
+    });
+    expect(res.status(), await res.text()).toBe(200);
+    await student.goto("/api/auth/institutional/login?profile=demo-student&redirectTo=/");
+    const box = student.getByRole("region", { name: "My follow-up" });
+    const button = box.getByRole("button", { name: new RegExp(assignmentTitle) });
+    await button.press("Enter");
+    const resource = box.getByRole("link", { name: activity.resource });
+    await expect(resource).toBeVisible();
+    await student.keyboard.press("Tab");
+    await expect(resource).toBeFocused();
+    await expect(resource).toHaveAttribute("href", activity.resource);
+    await expect(box).not.toContainText("Private");
+    expect(await box.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await box.getByRole("button", { name: "Acknowledge instructions" }).press("Enter");
+    await expect(box.getByRole("status")).toContainText("Acknowledged");
+    await student.emulateMedia({ media: "print" });
+    await expect(box.getByText(activity.action)).toBeVisible();
+    await expect(box.getByRole("button", { name: "Refresh" })).toBeHidden();
+    const advisor = await browser.newPage({ baseURL });
+    advisor.setDefaultTimeout(5000);
+    try {
+      await advisor.goto("/api/auth/institutional/login?profile=demo-student-alt&redirectTo=/");
+      const actor = (await (await advisor.request.get("/api/auth/session")).json()).learner.id;
+      expect(actor).toMatch(/^[a-zA-Z0-9_-]+$/);
+      expect(row.learner).toMatch(/^[a-zA-Z0-9_-]+$/);
+      seed(`INSERT INTO sections VALUES('${id}','tenant_local_demo','fixture','${id}','${id}','now','now');
+       INSERT INTO section_memberships VALUES('${id}','${id}','${row.learner}','learner','active','now','now');
+       INSERT INTO advising_staff VALUES('${id}','${actor}','lead');
+       INSERT INTO advising_courses VALUES('${id}','${id}','2026-09-01');
+       INSERT INTO advising_plans VALUES('${id}','${row.learner}','legacy','Old demonstration','https://example.edu/lab','2026-09-16',NULL);`);
+      await advisor.reload();
+      await advisor.getByRole("button", { name: "Advising · " + id }).press("Enter");
+      const dialog = advisor.getByRole("dialog", { name: "Advising" });
+      await dialog.getByText("Review manual plans (1)").press("Enter");
+      await expect(dialog.getByText(/Matched · Morgan Lee/)).toBeVisible();
+      await dialog.getByLabel("Released activity").selectOption({ index: 1 });
+      await dialog.getByRole("button", { name: "Replace manual tracking" }).press("Enter");
+      await expect(dialog.getByText("Review manual plans (1)")).toHaveCount(0);
+      await dialog
+        .getByRole("combobox", { name: "View", exact: true })
+        .selectOption("All students");
+      await dialog.getByRole("button", { name: "Morgan Lee" }).press("Enter");
+      await dialog.locator(".advice-exam summary").press("Enter");
+      await expect(dialog.locator(".advice-exam")).toContainText("Instructions acknowledged");
+      await expect(dialog).not.toContainText("Private observation");
+    } finally {
+      await advisor.close();
+    }
+  } finally {
+    seed(
+      `DELETE FROM sections WHERE id='${id}' AND source_kind='fixture'; DELETE FROM follow_up_events WHERE assignment_id='${id}'; DELETE FROM qflow_publish_requests WHERE id='${id}';`,
+    );
+    await student.close();
+  }
 });

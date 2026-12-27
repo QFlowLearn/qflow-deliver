@@ -7,6 +7,7 @@ import { proposed, readPlan, revision } from "./follow-up-plan";
 async function evidence(db: D1Database, id: string, learner?: string) {
   const data = await db
     .prepare(`SELECT e.actor_id learner,r.id result,r.attempt_id attempt,r.submitted_at at,r.status,
+ (SELECT recorded_at FROM standard_decisions WHERE result_id=r.id ORDER BY rowid DESC LIMIT 1) decidedAt,
  (SELECT snapshot FROM standard_decisions WHERE result_id=r.id ORDER BY rowid DESC LIMIT 1) current,
  (SELECT snapshot FROM standard_releases WHERE result_id=r.id ORDER BY rowid DESC LIMIT 1) published,
  (SELECT released_at FROM standard_releases WHERE result_id=r.id ORDER BY rowid DESC LIMIT 1) released
@@ -21,6 +22,7 @@ async function evidence(db: D1Database, id: string, learner?: string) {
       attempt: string;
       at: string;
       status: string;
+      decidedAt: string | null;
       current: string | null;
       published: string | null;
       released: string;
@@ -56,7 +58,11 @@ export function state(row: Work) {
   if (last.assignment && last.status !== "Waived") {
     const check = row.checks.find((c) => c.id === last.assignment);
     const latest = check?.attempts[0];
-    if (!check || (last.check && (!same(last.check, latest) || !latest?.released)))
+    if (
+      !check ||
+      (latest && !latest.released) ||
+      (last.check && (!same(last.check, latest) || !latest?.released))
+    )
       return "Review check";
     if (latest?.released && !last.check)
       return latest.decision?.state === "Meets" ? "Confirm pass" : "Review attempt";
@@ -343,7 +349,27 @@ export function record(
 }
 
 export function disputed(status: string) {
-  return ["Paused", "Review withdrawal", "Review check", "Reconcile"].includes(status);
+  return [
+    "Paused",
+    "Review withdrawal",
+    "Review check",
+    "Reconcile",
+    "Confirm pass",
+    "Review attempt",
+  ].includes(status);
+}
+// All read paths use the same disposition. A proposed row has no student message.
+export function disposition(row: Work) {
+  const last = row.history.at(-1)!;
+  const review = disputed(state(row));
+  const status = review ? "Paused for faculty review" : last.status;
+  const group =
+    review || status === "Deferred"
+      ? ("Paused" as const)
+      : ["Verified", "Waived", "Withdrawn"].includes(status)
+        ? ("Past" as const)
+        : ("Open" as const);
+  return { group, status, due: review || group === "Past" ? "" : last.due };
 }
 export function checklist(rows: Work[], zone: string): Checklist[] {
   return rows.flatMap((row) => {
@@ -361,10 +387,11 @@ export function checklist(rows: Work[], zone: string): Checklist[] {
           ? a.decision!.requirements.map((r) => r.earned + "/" + r.maximum).join(", ")
           : undefined,
       }));
-    const paused = disputed(state(row));
+    const { status, due } = disposition(row);
     return [
       {
         attempts,
+        reasons: last.indices.map((i) => last.source.decision!.requirements[i].label),
         title,
         why,
         action,
@@ -373,33 +400,24 @@ export function checklist(rows: Work[], zone: string): Checklist[] {
         verifier,
         retry,
         zone,
-        status: paused ? "Paused for faculty review" : last.status,
-        due: paused || ["Verified", "Waived", "Withdrawn"].includes(last.status) ? "" : last.due,
+        status,
+        due,
         history: history.map((e, i) => ({
           edition: i + 1,
+          due: e.due,
           at: e.at,
           status: e.status,
           next: e.status === "Withdrawn" ? "No further work required" : e.next,
-          scores: e.showScores
-            ? e.indices.map((n) => {
-                const r = e.source.decision!.requirements[n];
-                return r.label + " " + r.earned + "/" + r.maximum + " · " + r.minimum;
-              })
-            : undefined,
+          scores:
+            last.showScores && e.showScores
+              ? e.indices.map((n) => {
+                  const r = e.source.decision!.requirements[n];
+                  return r.label + " " + r.earned + "/" + r.maximum + " · " + r.minimum;
+                })
+              : undefined,
           check: e.check?.decision?.state,
         })),
       },
     ];
   });
-}
-export async function learnerChecklist(db: D1Database, id: string, learner: string) {
-  const tenant = await db
-    .prepare(
-      "SELECT tenant_id FROM harbor_learners WHERE id=? AND EXISTS(SELECT 1 FROM follow_up_events WHERE assignment_id=? AND learner_id=?)",
-    )
-    .bind(learner, id, learner)
-    .first<string>("tenant_id");
-  if (!tenant) return [];
-  const list = await worklist(db, id, tenant, null, learner);
-  return checklist(list.rows, list.zone);
 }

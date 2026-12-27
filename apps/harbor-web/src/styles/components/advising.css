@@ -49,3 +49,73 @@
 .advice h4 {
   margin-top: 1rem;
 }
+
+.my-follow {
+  width: 100%;
+  min-width: 0;
+}
+.my-follow header,
+.follow-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  flex-wrap: wrap;
+}
+.my-follow h2,
+.my-follow h3 {
+  margin: 0.7rem 0;
+}
+.my-follow h3 {
+  font-size: 1rem;
+}
+.my-follow .follow-toggle {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--harbor-line);
+  border-radius: 0;
+  padding: 0.9rem 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.follow-toggle span:last-child {
+  font-size: 0.9rem;
+}
+.follow-toggle:hover strong,
+.follow-toggle[aria-expanded="true"] strong {
+  text-decoration: underline;
+}
+.follow-copy {
+  padding: 0 0 1rem 1rem;
+  border-left: 3px solid var(--harbor-primary);
+}
+.follow-copy article {
+  border: 0;
+  padding: 0;
+}
+.advice-exam {
+  margin: 1rem 0;
+  overflow-wrap: anywhere;
+}
+@media screen {
+  .follow-copy .task-date,
+  .follow-copy .task-state,
+  .follow-copy h2,
+  .follow-copy article h3 {
+    display: none;
+  }
+}
+@media print {
+  body:has(.follow-copy) :not(:has(.follow-copy), .follow-copy, .follow-copy *),
+  .follow-copy .card-actions {
+    display: none !important;
+  }
+  .follow-copy {
+    border: 0;
+    padding: 0;
+  }
+}

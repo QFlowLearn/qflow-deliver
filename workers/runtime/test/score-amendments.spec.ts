@@ -23,7 +23,7 @@ import {
 import JSZip from "jszip";
 import { applyD1Migrations } from "cloudflare:test";
 import { env, exports as workerExports } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AssignmentHistoryResponse,
   ExamReview,
@@ -1458,7 +1458,12 @@ describe("faculty exam review with real score revisions", () => {
   };
   const flag = { type: "flag", itemId: "item-1", summary: "Private challenge about denominator" };
   const finish = { type: "finish" };
-  it("imports the approved Author form, releases Jo and Ren, excludes five points and reverses without rewriting committee copies", async () => {
+  it("imports the approved Author form, releases Jo and Ren, excludes five points and reverses without rewriting committee copies", async ({
+    onTestFinished,
+  }) => {
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const db = getTestEnv().HARBOR_DB,
       zip = new JSZip();
     zip.file("assessment.xml", standard0);
@@ -1673,26 +1678,74 @@ describe("faculty exam review with real score revisions", () => {
     const path = base + "/follow-up";
     const list = async () =>
       (await getJson(path)).json<import("@harbor/attempt-protocol").Worklist>();
-    const cookies = await Promise.all(
-      learners.map(async ({ displayName: subject }) => {
-        const identity = {
-          db,
-          tenantId: SCORE_AMENDMENTS_TENANT_ID,
-          providerKind: "institutional-sso" as const,
-          issuer: "https://institution.harbor.local",
-          subject,
-          displayName: subject,
-          email: subject + "@example.edu",
-        };
-        const learner = await ensureLearnerIdentity(identity);
-        const session = await createHarborSession({ ...identity, learner });
-        return buildSessionCookieHeader(
-          session.id,
-          env.BOOTSTRAP_SIGNING_SECRET,
-          session.expiresAt,
-        );
-      }),
-    );
+    const advisor = await createLearner("Coach", "Coach");
+    await db.batch([
+      db
+        .prepare("INSERT INTO sections VALUES('cohort',?,'sis','cohort','Cohort','now','now')")
+        .bind(SCORE_AMENDMENTS_TENANT_ID),
+      db.prepare("INSERT INTO advising_courses VALUES('cohort',?,'2098-09-01')").bind(assignmentId),
+      db.prepare("INSERT INTO advising_staff VALUES('cohort',?,'lead')").bind(advisor.id),
+      ...learners.map((l) =>
+        db
+          .prepare(
+            "INSERT INTO section_memberships VALUES(?,'cohort',?,'student','active','now','now')",
+          )
+          .bind(crypto.randomUUID(), l.id),
+      ),
+    ]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const cookies: string[] = [];
+    const date = async (day: string) => {
+      vi.setSystemTime(new Date("2098-09-" + day + "T14:00:00Z"));
+      cookies.splice(
+        0,
+        cookies.length,
+        ...(await Promise.all(
+          [...learners, advisor].map(async ({ displayName: subject }) => {
+            const identity = {
+              db,
+              tenantId: SCORE_AMENDMENTS_TENANT_ID,
+              providerKind: "institutional-sso" as const,
+              issuer: "https://institution.harbor.local",
+              subject,
+              displayName: subject,
+              email: subject + "@example.edu",
+            };
+            const learner = await ensureLearnerIdentity(identity);
+            const session = await createHarborSession({ ...identity, learner });
+            return buildSessionCookieHeader(
+              session.id,
+              env.BOOTSTRAP_SIGNING_SECRET,
+              session.expiresAt,
+            );
+          }),
+        )),
+      );
+    };
+    await date("08");
+    const advise = async <T = import("@harbor/attempt-protocol").Queue>(
+      action: string,
+      as = 2,
+      input: object = {},
+      status = 200,
+    ) => {
+      const r = await workerExports.default.fetch(
+        new Request("https://harbor.local/api/advising", {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie: cookies[as] },
+          body: JSON.stringify({ program: "cohort", action, ...input }),
+        }),
+      );
+      expect(r.status, await r.clone().text()).toBe(status);
+      return r.json<T>();
+    };
+    const inbox = async (n = 0) =>
+      (await advise<import("@harbor/attempt-protocol").AdvisingHome>("home", n)).followUp;
+    const advisee = async (n = 0) =>
+      (await advise("queue")).students.find((s) => s.id === learners[n].id)!;
+    await advise("enable", 2, { rule: { kind: "Overdue", days: 1 } });
+    expect(await inbox()).toEqual([]);
+    expect(JSON.stringify(await advise("queue"))).not.toContain("Ledger clinic");
     const visit = (n: number, as = n) =>
       workerExports.default.fetch(
         new Request("https://harbor.local/api/attempts/" + attempts[n] + "/history", {
@@ -1713,7 +1766,7 @@ describe("faculty exam review with real score revisions", () => {
       action: "Release",
       key: jo.key,
       learner: jo.learner,
-      due: "2099-01-01",
+      due: "2098-09-16",
       note: "Private annotation",
     };
     await post(path, release, 409);
@@ -1731,7 +1784,41 @@ describe("faculty exam review with real score revisions", () => {
     const first = (await (await post(report, { release: true })).json<PerformanceWorkspace>())
       .editions[0].report;
     expect((await history(0)).releases?.[0].decision.state).toBe("Below");
+    await date("09");
     await post(path, release);
+    const [open] = await inbox();
+    expect(open).toMatchObject({ group: "Open", due: "2098-09-16", overdue: false });
+    expect((await advisee()).plans).toHaveLength(1);
+    const detail = await advise<import("@harbor/attempt-protocol").TaskDetail>("detail", 0, {
+      id: open.id,
+    });
+    expect(JSON.stringify(detail)).not.toMatch(/Private|criteria|earned|scores|actor|owner/);
+    for (const action of ["print", "detail", "acknowledgeTask"])
+      await advise(action, 1, { id: open.id, message: detail.message }, 403);
+    await advise("acknowledgeTask", 0, { id: open.id, message: detail.message });
+    expect((await advisee()).plans[0].verified).toBeNull();
+    await date("15");
+    await post(path, {
+      ...release,
+      action: "Extend",
+      due: "2098-09-23",
+      reason: "Private schedule",
+    });
+    await date("17");
+    expect((await advisee()).reasons).toEqual([]);
+    expect(await inbox()).toMatchObject([{ id: open.id, due: "2098-09-23", overdue: false }]);
+    await date("24");
+    expect((await inbox())[0].overdue).toBe(true);
+    expect((await advisee()).reasons).toMatchObject([
+      { plan: { due: "2098-09-23", exam: { zone: "America/New_York" } } },
+    ]);
+    await advise("Follow up", 2, {
+      learner: jo.learner,
+      owner: advisor.id,
+      due: "2098-09-28",
+      note: "Private outreach",
+    });
+    await date("25");
     expect((await visit(0, 1)).status).toBe(403);
     expect(await (await getJson("/api/attempts/" + attempts[0] + "/history")).text()).not.toContain(
       "Ledger clinic",
@@ -1740,7 +1827,17 @@ describe("faculty exam review with real score revisions", () => {
     expect(copy[0]).toMatchObject({ title: "Ledger clinic", status: "Open" });
     expect(JSON.stringify(copy)).not.toMatch(/Private|learner_id|scores/);
     expect((await student(1)).followUp).toBeUndefined();
-    await post(path, { ...release, action: "Verified" });
+    await post(path, { ...release, due: "2098-09-23", action: "Verified" });
+    expect(await inbox()).toMatchObject([{ group: "Past", status: "Verified" }]);
+    expect(await advisee()).toMatchObject({
+      status: "Resolved",
+      reasons: [],
+      history: [{ note: "Private outreach" }],
+    });
+    expect(JSON.stringify(await advise("print", 0, { id: open.id }))).not.toMatch(
+      /Private|criteria|earned|scores/,
+    );
+    expect((await advise<{ csv: string }>("export")).csv).not.toContain(jo.learner);
     const preview = await (
       await post(corrections + "/preview", { ...exclude, itemId })
     ).json<ScoreAmendmentPreviewResponse>();
@@ -1769,6 +1866,12 @@ describe("faculty exam review with real score revisions", () => {
     expect((await history(0)).releases?.[0].decision.state).toBe("Below");
     expect(await dashboard()).toEqual(["Meets", "Below"]);
     expect((await student(0)).followUp?.[0].status).toContain("Paused");
+    expect(await advisee()).toMatchObject({
+      status: "Follow-up",
+      reasons: [],
+      plans: [{ exam: { group: "Paused", review: { reason: "Review withdrawal" } } }],
+    });
+    await advise("acknowledgeTask", 0, { id: open.id, message: detail.message }, 403);
     await post(path, { ...release, action: "Withdraw", reason: "Now meets" }, 409);
     await post(review, { ...keep, itemId });
     await post(review, finish);
@@ -1777,10 +1880,13 @@ describe("faculty exam review with real score revisions", () => {
     await post(path, { ...release, action: "Withdraw", reason: "Now meets" });
     expect((await student(0)).followUp?.[0].history.map((h) => h.status)).toEqual([
       "Open",
+      "Open",
       "Verified",
       "Withdrawn",
     ]);
-    await post(path, { ...release, learner: learners[1].id });
+    await post(path, { ...release, due: "2098-10-02", learner: learners[1].id });
+    expect((await advisee()).plans[0].exam?.status).toBe("Withdrawn");
+    expect((await advisee(1)).plans[0]).toMatchObject({ due: "2098-10-02", verified: null });
     expect((await student(1)).followUp?.[0].status).toBe("Open");
     expect(second.passing).toContain("Follow-up suppressed");
     expect(second.passing).toContain("to meets 1, to below 1");
@@ -1795,10 +1901,43 @@ describe("faculty exam review with real score revisions", () => {
       actor,
       reason: "Original question restored",
     });
+    for (const n of [0, 1]) {
+      expect((await inbox(n))[0].group).toBe("Paused");
+      expect((await advisee(n)).reasons).toEqual([]);
+    }
     const workspace = await (await getJson(report)).json<PerformanceWorkspace>();
     expect(workspace.editions[1].report).toEqual(first);
     expect(workspace.draft.passing).toContain("to meets 0, to below 0");
     expect((await history(0)).releases).toHaveLength(2);
+    await post(review, { ...keep, itemId });
+    await post(review, finish);
+    await post(report, { release: true });
+    await post(path, {
+      ...release,
+      learner: learners[1].id,
+      action: "Withdraw",
+      reason: "Original result restored",
+    });
+    await post(path, {
+      ...release,
+      action: "Reuse evidence",
+      due: "2098-09-23",
+      reason: "Original demonstration applies",
+    });
+    const restored = (await list()).rows;
+    expect(restored.find((r) => r.status === "Verified")).toMatchObject({ learner: jo.learner });
+    const verified = restored.find((r) => r.learner === jo.learner)!.history;
+    expect(verified.at(-1)).toMatchObject({ due: "2098-09-23", owner: verified[0].owner });
+    expect(verified.map((e) => e.status)).toEqual([
+      "Open",
+      "Open",
+      "Verified",
+      "Withdrawn",
+      "Verified",
+    ]);
+    expect((await inbox(1))[0].status).toBe("Withdrawn");
+    expect((await advisee()).plans[0].exam?.status).toBe("Verified");
+    expect((await advisee(1)).plans[0].exam?.status).toBe("Withdrawn");
     await db.prepare("UPDATE competency_reporting_policy SET minimum_learners=5").run();
     expect((await getJson(report + "?pdf=" + second.id)).status).toBe(403);
     expect((await getJson(report + "?html=" + second.id)).status).toBe(403);
@@ -1816,7 +1955,7 @@ describe("faculty exam review with real score revisions", () => {
     expect(result.amendment).toBeUndefined();
     expect(result.policyHistory?.[0].edition).toBe(plan?.edition);
     expect(result.draft.standardEdition).toBe(plan?.edition);
-    expect((await history(0)).releases).toHaveLength(2);
+    expect((await history(0)).releases).toHaveLength(3);
     expect((await history(0)).totalScore).toBe(69);
     expect(await db.prepare("SELECT count(*) n FROM standard_decisions").first("n")).toBe(8);
   }, 30000);

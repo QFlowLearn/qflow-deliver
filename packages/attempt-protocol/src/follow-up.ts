@@ -19,6 +19,7 @@ export type FollowUpPlan = {
   tasks: { index: number; scope: string; activity: Activity }[];
 };
 export type Evidence = {
+  decidedAt?: string | null;
   result: string;
   attempt: string;
   decision?: Decision;
@@ -68,6 +69,8 @@ export type Worklist = {
   zone: string;
 };
 export type Checklist = {
+  reasons?: string[];
+  release?: number;
   attempts?: { at: string; state: string; score?: string }[];
   title: string;
   why: string;
@@ -84,6 +87,7 @@ export type Checklist = {
     status: string;
     next: string;
     edition: number;
+    due?: string;
     scores?: string[];
     check?: string;
   }[];

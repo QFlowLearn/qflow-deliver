@@ -226,6 +226,8 @@ export default function HarborHomePage(props: { navigateTo: (page: HarborPage) =
                   return (
                     <article
                       key={assignment.assignmentId}
+                      id={"reassessment-" + assignment.assignmentId}
+                      tabIndex={-1}
                       class="assessment-card"
                       data-status={assignment.attemptStatus}
                     >

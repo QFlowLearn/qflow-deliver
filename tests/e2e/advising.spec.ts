@@ -30,7 +30,7 @@ test("keyboard advising from overdue preview to a student's completion", async (
       await button.press("Enter");
     };
     await enter("Advising · " + program);
-    await page.locator(".advice summary").press("Enter");
+    await page.locator(".advice summary").first().press("Enter");
     await page.getByRole("combobox", { name: "Rule", exact: true }).press("o");
     await enter("Preview rule");
     await expect(page.getByText("1 of 1 students match")).toBeVisible();
