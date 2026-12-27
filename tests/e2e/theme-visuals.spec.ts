@@ -105,7 +105,7 @@ for (const theme of HARBOR_QTI3_COLOR_THEMES) {
       const selectedChoice = document.querySelector('.qti3-choice-option[data-selected="true"]');
       const focusedInput = document.activeElement;
       const focusedChoice = focusedInput?.closest(".qti3-choice-option");
-      const control = document.querySelector<HTMLElement>(".assessment-item-panel button");
+      const control = shell.querySelector<HTMLElement>(".response-actions button");
       const feedback = document.querySelector<HTMLElement>(".theme-test-feedback");
       const shellStyle = getComputedStyle(shell);
       const playerStyle = player ? getComputedStyle(player) : null;
@@ -116,6 +116,9 @@ for (const theme of HARBOR_QTI3_COLOR_THEMES) {
       const controlStyle = control ? getComputedStyle(control) : null;
       const feedbackStyle = feedback ? getComputedStyle(feedback) : null;
       return {
+        title: getComputedStyle(shell.querySelector(".assessment-brand > span")!).color,
+        choiceLabel: getComputedStyle(choice!.querySelector(".qti3-choice-label")!).color,
+        selectedLabel: getComputedStyle(selectedChoice!.querySelector(".qti3-choice-label")!).color,
         shellForeground: shellStyle.color,
         shellBackground: shellStyle.backgroundColor,
         playerForeground: playerStyle?.color,
@@ -137,6 +140,9 @@ for (const theme of HARBOR_QTI3_COLOR_THEMES) {
     expect(contrastRatio(colors.shellForeground, colors.shellBackground)).toBeGreaterThanOrEqual(
       4.5,
     );
+    expect(colors.title).toBe(colors.shellForeground);
+    expect(colors.choiceLabel).toBe(colors.choiceForeground);
+    expect(colors.selectedLabel).toBe(colors.selectedForeground);
     expect(colors.playerForeground).toBe(colors.shellForeground);
     expect(colors.playerBackground).toBe(colors.shellBackground);
     expect(contrastRatio(colors.choiceForeground, colors.choiceBackground)).toBeGreaterThanOrEqual(

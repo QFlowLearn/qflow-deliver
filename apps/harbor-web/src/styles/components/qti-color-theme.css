@@ -111,6 +111,7 @@
   --harbor-surface-muted: var(--qflow-surface-container-high);
   --harbor-heading: var(--qti-theme-foreground);
   --harbor-copy: var(--qti-theme-foreground);
+  --harbor-copy-strong: var(--qti-theme-foreground);
   --harbor-muted: var(--qti-theme-foreground);
   --harbor-kicker: var(--qti-theme-foreground);
   --harbor-line: var(--qflow-surface-container-highest);
@@ -140,7 +141,7 @@
 
 .session-page[class*="qti3-player-color-"] .session-utility-action {
   border-color: transparent;
-  background: transparent;
+  background: var(--qti-theme-background);
 }
 
 .session-page[class*="qti3-player-color-"]
@@ -172,6 +173,10 @@
   border-radius: var(--harbor-radius-md);
   background: var(--qti-theme-background);
   color: var(--qti-theme-foreground);
+}
+
+.renderer-canvas[class*="qti3-player-color-"] .qti3-choice-option .qti3-choice-label {
+  color: inherit !important;
 }
 
 .renderer-canvas[class*="qti3-player-color-"] .qti3-choice-option:hover,
