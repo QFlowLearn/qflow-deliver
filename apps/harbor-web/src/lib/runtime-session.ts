@@ -1570,7 +1570,7 @@ export function annualRequest<T>(operation: string, body: Record<string, unknown
   return postJson<T>(evidenceUrl, { ...body, operation: "annual-" + operation });
 }
 export async function exportEvidence(
-  filter: import("@harbor/attempt-protocol").EvidenceFilter | "annual",
+  filter: import("@harbor/attempt-protocol").EvidenceFilter | "annual" | "research" | "identifiers",
   packetId?: string,
 ) {
   const headers = await createRuntimeContextHeaders();
@@ -1579,8 +1579,16 @@ export async function exportEvidence(
     method: "POST",
     headers,
     body: JSON.stringify(
-      filter === "annual"
-        ? { operation: "annual-download", id: packetId }
+      typeof filter === "string"
+        ? {
+            operation:
+              filter === "annual"
+                ? "annual-download"
+                : filter === "research"
+                  ? "annual-research-download"
+                  : "annual-research-identifiers",
+            id: packetId,
+          }
         : { ...filter, operation: packetId ? "download" : "export", packetId },
     ),
   });

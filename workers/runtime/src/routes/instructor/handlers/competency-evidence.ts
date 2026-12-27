@@ -2,7 +2,12 @@ import { withInstructorScope, type InstructorContext } from "../context";
 import { LaunchRequestError } from "../../../launch/create-preview-attempt";
 import { readJsonObject, readRequiredString } from "../../route-request-utils";
 import { competencyPacket } from "../../../reports/competency-packet";
-import { evidenceCatalog, evidenceSnapshot, selectEvidence } from "../services/competency-evidence";
+import {
+  programCatalog,
+  evidenceCatalog,
+  evidenceSnapshot,
+  selectEvidence,
+} from "../services/competency-evidence";
 import { respondZipAttachment } from "./reporting-responses";
 import type { EvidenceWorkspace } from "@harbor/attempt-protocol";
 
@@ -25,25 +30,10 @@ export function handleCompetencyEvidence(c: InstructorContext) {
       throw new LaunchRequestError(403, "Annual review access required.");
     if (!annual && !annualCatalog && visible?.length === 0)
       throw new LaunchRequestError(403, "Assignment results access required.");
-    const scopeIds =
-      programs && (annual || annualCatalog)
-        ? (
-            await db
-              .prepare(
-                "SELECT DISTINCT assignment FROM effective_advising_courses WHERE program IN (SELECT value FROM json_each(?))",
-              )
-              .bind(JSON.stringify(programs))
-              .all<{ assignment: string }>()
-          ).results.map((r) => r.assignment)
-        : visible;
-    const { catalog, inventories } = await evidenceCatalog(db, tenantId, scopeIds);
-    if (programs && (annual || annualCatalog)) {
-      catalog.sections = catalog.sections.filter((s) => programs.includes(s.id));
-      catalog.assignments = catalog.assignments.map((a) => ({
-        ...a,
-        sections: a.sections.filter((id) => programs.includes(id)),
-      }));
-    }
+    const { catalog, inventories } =
+      annual || annualCatalog
+        ? await programCatalog(db, tenantId, programs)
+        : await evidenceCatalog(db, tenantId, visible);
     if (c.req.method === "GET")
       return c.json({ ...catalog, annualAccess: programs === null || annualCatalog });
     if (annual)

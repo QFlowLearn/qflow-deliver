@@ -1,4 +1,5 @@
-import { useEffect, useState } from "preact/hooks";
+import { Research } from "./Research";
+import { useCallback, useEffect, useState } from "preact/hooks";
 import {
   annualMethod,
   annualSubject,
@@ -52,6 +53,9 @@ function initial(program: AnnualCatalog["programs"][number]): AnnualFilter {
 }
 
 export function AnnualEvidence({ catalog }: { catalog: EvidenceCatalog }) {
+  const [research, researchMode] = useState(false);
+  const [title, nameQuestion] = useState("");
+  const [saved, selectSaved] = useState<string>();
   const [list, setList] = useState<AnnualCatalog>();
   const [filter, setFilter] = useState<AnnualFilter>();
   const [preview, show] = useState<AnnualReview>();
@@ -67,7 +71,7 @@ export function AnnualEvidence({ catalog }: { catalog: EvidenceCatalog }) {
       })
       .catch((e) => fail(String(e)));
   }, []);
-  async function run(fn: () => Promise<void>) {
+  const run = useCallback(async (fn: () => Promise<void>) => {
     wait(true);
     fail("");
     notify("");
@@ -78,16 +82,10 @@ export function AnnualEvidence({ catalog }: { catalog: EvidenceCatalog }) {
     } finally {
       wait(false);
     }
-  }
+  }, []);
+  const runResearch = useCallback((fn: () => Promise<void>) => void run(fn), [run]);
   if (!list) return <p role="status">{error || "Loading academic periods…"}</p>;
   const program = list.programs.find((p) => p.id === filter?.program);
-  const courses = program?.courses ?? [];
-  const skills = new Map(
-    catalog.assignments
-      .filter((a) => courses.some((c) => c.id === a.id))
-      .flatMap((a) => a.competencies)
-      .map((c) => [competencyKey(c), c]),
-  );
   const current = list.archive.filter(
     (a) => a.program === program?.id && !list.archive.some((b) => b.supersedes === a.id),
   );
@@ -98,6 +96,14 @@ export function AnnualEvidence({ catalog }: { catalog: EvidenceCatalog }) {
     notify("");
   }
   function period(p: AnnualPeriod, index: number) {
+    const courses =
+      (p.program ? list!.programs.find((x) => x.id === p.program) : program)?.courses ?? [];
+    const skills = new Map(
+      catalog.assignments
+        .filter((a) => courses.some((c) => c.id === a.id))
+        .flatMap((a) => a.competencies)
+        .map((c) => [competencyKey(c), c]),
+    );
     function update(v: Partial<AnnualPeriod>) {
       const next = { ...p, ...v };
       if (v.from !== undefined || v.to !== undefined)
@@ -115,8 +121,42 @@ export function AnnualEvidence({ catalog }: { catalog: EvidenceCatalog }) {
     ));
     return (
       <fieldset key={index}>
-        <legend>{index ? "Current period" : "Prior period"}</legend>
+        <legend>
+          {research ? "Period " + (index + 1) : index ? "Current period" : "Prior period"}
+        </legend>
         <div class="evidence-fields">
+          {research && index > 0 && (
+            <label>
+              Compare program
+              <select
+                value={p.program ?? program?.id}
+                onChange={(e) =>
+                  update({
+                    program: e.currentTarget.value,
+                    assignments: [],
+                    skill: "",
+                    cohort: "",
+                    exclude: "",
+                  })
+                }
+              >
+                {list!.programs.map((x) => (
+                  <option value={x.id} key={x.id}>
+                    {x.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {research && index > 1 && (
+            <button
+              type="button"
+              class="secondary-action"
+              onClick={() => change({ periods: filter!.periods.filter((_, i) => i !== index) })}
+            >
+              Remove period
+            </button>
+          )}
           <label>
             Start
             <input
@@ -229,258 +269,329 @@ export function AnnualEvidence({ catalog }: { catalog: EvidenceCatalog }) {
       </label>
     );
   }
+  function editor(filter: AnnualFilter) {
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (research)
+            return void run(async () => {
+              const result = await annualRequest<{ id: string }>("research-save", {
+                filter,
+                title,
+              });
+              selectSaved(result.id);
+            });
+          return void run(async () =>
+            show(await annualRequest<AnnualReview>("preview", { filter })),
+          );
+        }}
+      >
+        {research && (
+          <label>
+            Research question
+            <input
+              required
+              maxLength={120}
+              value={title}
+              onInput={(e) => nameQuestion(e.currentTarget.value)}
+            />
+          </label>
+        )}
+        <div class="evidence-fields">
+          <label>
+            Program
+            <select
+              value={filter.program}
+              onChange={(e) => {
+                change(initial(list!.programs.find((p) => p.id === e.currentTarget.value)!));
+                record(blank);
+              }}
+            >
+              {list!.programs.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Program target (%)
+            <input
+              required
+              type="number"
+              min={1}
+              max={100}
+              value={filter.target}
+              onInput={(e) => change({ target: e.currentTarget.valueAsNumber })}
+            />
+          </label>
+          <label>
+            Minimum scored items
+            <input
+              required
+              type="number"
+              min={1}
+              max={10000}
+              value={filter.minimum}
+              onInput={(e) => change({ minimum: e.currentTarget.valueAsNumber })}
+            />
+          </label>
+          <label>
+            Released scores
+            <select
+              value={filter.scores}
+              onChange={(e) => change({ scores: e.currentTarget.value as AnnualFilter["scores"] })}
+            >
+              <option value="current">Current revisions</option>
+              <option value="original">Before corrections</option>
+            </select>
+          </label>
+          <label>
+            Attempts
+            <select
+              value={filter.policy}
+              onChange={(e) => change({ policy: e.currentTarget.value as AnnualFilter["policy"] })}
+            >
+              <option value="latest">Latest eligible attempt</option>
+              <option value="first">First eligible attempt</option>
+              {research && <option value="best">Best eligible attempt</option>}
+            </select>
+          </label>
+        </div>
+        {filter.periods.map(period)}
+        {research && filter.periods.length < 10 && (
+          <button
+            type="button"
+            class="secondary-action"
+            onClick={() =>
+              change({
+                periods: [
+                  ...filter.periods,
+                  { ...filter.periods.at(-1)!, from: "", to: "", cohort: "", assignments: [] },
+                ],
+              })
+            }
+          >
+            Add period
+          </button>
+        )}
+        {filter.periods.some((p) => p.skill !== filter.periods[0].skill) && (
+          <label>
+            Documented equivalence, if approved
+            <textarea
+              maxLength={500}
+              value={filter.equivalence}
+              onInput={(e) => change({ equivalence: e.currentTarget.value })}
+            />
+          </label>
+        )}
+        <button class="primary-action" type="submit">
+          {research ? "Save and preview" : "Preview attainment"}
+        </button>
+      </form>
+    );
+  }
   return (
     <fieldset disabled={busy} class="annual-review">
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
-      <details open={!filter || !!message}>
-        <summary>Approved packets ({list.archive.length})</summary>
-        {list.archive.map((a) => (
-          <article key={a.id}>
-            <p>
-              <strong>
-                {a.name} · {a.date.slice(0, 10)}
-              </strong>{" "}
-              · {a.id} {list.archive.some((b) => b.supersedes === a.id) ? " · Superseded" : ""}
-            </p>
-            <p>
-              {a.change} · {a.finding.owner} · due {a.finding.due} · review {a.next}
-            </p>
-            <button
-              type="button"
-              class="secondary-action"
-              onClick={() =>
-                void run(async () => downloadBlobFile(await exportEvidence("annual", a.id)))
-              }
-            >
-              Download packet
-            </button>
-            {list.programs.some((p) => p.id === a.program) &&
-              !list.archive.some((b) => b.supersedes === a.id) && (
-                <button
-                  class="secondary-action"
-                  type="button"
-                  onClick={() => {
-                    setFilter(a.filter);
-                    record({ ...a.finding, supersedes: a.id, explanation: "" });
-                    show(undefined);
-                    notify("");
-                  }}
-                >
-                  Prepare correction
-                </button>
-              )}
-          </article>
-        ))}
-      </details>
-      {!filter || !program ? (
-        <p>No program assessments configured.</p>
+      <div class="card-actions">
+        <button
+          class="secondary-action"
+          type="button"
+          onClick={() => {
+            researchMode(!research);
+            show(undefined);
+            fail("");
+            notify("");
+            if (research && list.programs.length) setFilter(initial(list.programs[0]));
+          }}
+        >
+          {research ? "Back to annual review" : "Research reports"}
+        </button>
+      </div>
+      {research ? (
+        <Research
+          key={saved}
+          selected={saved}
+          run={runResearch}
+          copy={(f) => {
+            setFilter(f);
+            nameQuestion("");
+          }}
+          editor={!filter || !program ? <p>No program assessments configured.</p> : editor(filter)}
+        />
       ) : (
         <>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              return void run(async () =>
-                show(await annualRequest<AnnualReview>("preview", { filter })),
-              );
-            }}
-          >
-            <div class="evidence-fields">
-              <label>
-                Program
-                <select
-                  value={filter.program}
-                  onChange={(e) => {
-                    change(initial(list.programs.find((p) => p.id === e.currentTarget.value)!));
-                    record(blank);
-                  }}
-                >
-                  {list.programs.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Program target (%)
-                <input
-                  required
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={filter.target}
-                  onInput={(e) => change({ target: e.currentTarget.valueAsNumber })}
-                />
-              </label>
-              <label>
-                Minimum scored items
-                <input
-                  required
-                  type="number"
-                  min={1}
-                  max={10000}
-                  value={filter.minimum}
-                  onInput={(e) => change({ minimum: e.currentTarget.valueAsNumber })}
-                />
-              </label>
-              <label>
-                Released scores
-                <select
-                  value={filter.scores}
-                  onChange={(e) =>
-                    change({ scores: e.currentTarget.value as AnnualFilter["scores"] })
+          <details open={!filter || !!message}>
+            <summary>Approved packets ({list.archive.length})</summary>
+            {list.archive.map((a) => (
+              <article key={a.id}>
+                <p>
+                  <strong>
+                    {a.name} · {a.date.slice(0, 10)}
+                  </strong>{" "}
+                  · {a.id} {list.archive.some((b) => b.supersedes === a.id) ? " · Superseded" : ""}
+                </p>
+                <p>
+                  {a.change} · {a.finding.owner} · due {a.finding.due} · review {a.next}
+                </p>
+                <button
+                  type="button"
+                  class="secondary-action"
+                  onClick={() =>
+                    void run(async () => downloadBlobFile(await exportEvidence("annual", a.id)))
                   }
                 >
-                  <option value="current">Current revisions</option>
-                  <option value="original">Before corrections</option>
-                </select>
-              </label>
-              <label>
-                Attempts
-                <select
-                  value={filter.policy}
-                  onChange={(e) =>
-                    change({ policy: e.currentTarget.value as AnnualFilter["policy"] })
-                  }
-                >
-                  <option value="latest">Latest eligible attempt</option>
-                  <option value="first">First eligible attempt</option>
-                </select>
-              </label>
-            </div>
-            {filter.periods.map(period)}
-            {filter.periods[0].skill !== filter.periods[1].skill && (
-              <label>
-                Documented equivalence, if approved
-                <textarea
-                  maxLength={500}
-                  value={filter.equivalence}
-                  onInput={(e) => change({ equivalence: e.currentTarget.value })}
-                />
-              </label>
-            )}
-            <button class="primary-action" type="submit">
-              Preview attainment
-            </button>
-          </form>
-          {preview && (
-            <>
-              <h3>{annualSubject(preview)}</h3>
-              <p role="status">{preview.trend}</p>
-              {annualTables(preview).map((t) => (
-                <div key={t.title} class="evidence-table">
-                  <table>
-                    <caption>{t.title}</caption>
-                    <thead>
-                      <tr>
-                        {t.headers.map((h) => (
-                          <th scope="col" key={h}>
-                            {h}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {t.rows.map(([label, ...cells], i) => (
-                        <tr key={i}>
-                          <th scope="row">{label}</th>
-                          {cells.map((v, j) => (
-                            <td key={j}>{v}</td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ))}
-              <details>
-                <summary>Measure and source revisions</summary>
-                {annualMethod(preview).map((v) => (
-                  <p key={v}>{v}</p>
-                ))}
-                <p>{preview.revision}</p>
-              </details>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  return void run(async () => {
-                    const packet = await annualRequest<AnnualPacket & { warning: string }>(
-                      "approve",
-                      { filter, finding, revision: preview.revision },
-                    );
-                    setList(await annualRequest<AnnualCatalog>("catalog"));
-                    show(undefined);
-                    record(blank);
-                    notify("Approved " + packet.id + " " + packet.warning);
-                  });
-                }}
-              >
-                <h3>Committee decision</h3>
-                {finding.supersedes && (
-                  <>
-                    <p>Supersedes {finding.supersedes}</p>
-                    {note("explanation", "Reason for correction")}
-                    <button type="button" class="secondary-action" onClick={() => record(blank)}>
-                      Cancel correction
-                    </button>
-                  </>
-                )}
-                {note("finding", "Finding")}
-                {note("change", "Proposed change")}
-                <div class="evidence-fields">
-                  <label>
-                    Owner
-                    <input
-                      required
-                      maxLength={120}
-                      value={finding.owner}
-                      onInput={(e) => record({ ...finding, owner: e.currentTarget.value })}
-                    />
-                  </label>
-                  <label>
-                    Due date
-                    <input
-                      required
-                      type="date"
-                      value={finding.due}
-                      onInput={(e) => record({ ...finding, due: e.currentTarget.value })}
-                    />
-                  </label>
-                  <label>
-                    Next review period
-                    <input
-                      required
-                      maxLength={120}
-                      value={finding.next}
-                      onInput={(e) => record({ ...finding, next: e.currentTarget.value })}
-                    />
-                  </label>
-                  <label>
-                    Prior action
-                    <select
-                      value={finding.follows}
-                      onChange={(e) =>
-                        record({ ...finding, follows: e.currentTarget.value, outcome: "" })
-                      }
-                    >
-                      <option value="">None</option>
-                      {current
-                        .filter((a) => a.filter.periods[1].to < filter.periods[1].from)
-                        .map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.next} · {a.change}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                </div>
-                {finding.follows && note("outcome", "Follow-up outcome")}
-                {note("uncertainty", "Uncertainty about cause", false)}
-                <button class="primary-action" type="submit">
-                  Approve and freeze packet
+                  Download packet
                 </button>
-              </form>
+                {list.programs.some((p) => p.id === a.program) &&
+                  !list.archive.some((b) => b.supersedes === a.id) && (
+                    <button
+                      class="secondary-action"
+                      type="button"
+                      onClick={() => {
+                        setFilter(a.filter);
+                        record({ ...a.finding, supersedes: a.id, explanation: "" });
+                        show(undefined);
+                        notify("");
+                      }}
+                    >
+                      Prepare correction
+                    </button>
+                  )}
+              </article>
+            ))}
+          </details>
+          {!filter || !program ? (
+            <p>No program assessments configured.</p>
+          ) : (
+            <>
+              {editor(filter)}
+              {preview && (
+                <>
+                  <h3>{annualSubject(preview)}</h3>
+                  <p role="status">{preview.trend}</p>
+                  {annualTables(preview).map((t) => (
+                    <div key={t.title} class="evidence-table">
+                      <table>
+                        <caption>{t.title}</caption>
+                        <thead>
+                          <tr>
+                            {t.headers.map((h) => (
+                              <th scope="col" key={h}>
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {t.rows.map(([label, ...cells], i) => (
+                            <tr key={i}>
+                              <th scope="row">{label}</th>
+                              {cells.map((v, j) => (
+                                <td key={j}>{v}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ))}
+                  <details>
+                    <summary>Measure and source revisions</summary>
+                    {annualMethod(preview).map((v) => (
+                      <p key={v}>{v}</p>
+                    ))}
+                    <p>{preview.revision}</p>
+                  </details>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      return void run(async () => {
+                        const packet = await annualRequest<AnnualPacket & { warning: string }>(
+                          "approve",
+                          { filter, finding, revision: preview.revision },
+                        );
+                        setList(await annualRequest<AnnualCatalog>("catalog"));
+                        show(undefined);
+                        record(blank);
+                        notify("Approved " + packet.id + " " + packet.warning);
+                      });
+                    }}
+                  >
+                    <h3>Committee decision</h3>
+                    {finding.supersedes && (
+                      <>
+                        <p>Supersedes {finding.supersedes}</p>
+                        {note("explanation", "Reason for correction")}
+                        <button
+                          type="button"
+                          class="secondary-action"
+                          onClick={() => record(blank)}
+                        >
+                          Cancel correction
+                        </button>
+                      </>
+                    )}
+                    {note("finding", "Finding")}
+                    {note("change", "Proposed change")}
+                    <div class="evidence-fields">
+                      <label>
+                        Owner
+                        <input
+                          required
+                          maxLength={120}
+                          value={finding.owner}
+                          onInput={(e) => record({ ...finding, owner: e.currentTarget.value })}
+                        />
+                      </label>
+                      <label>
+                        Due date
+                        <input
+                          required
+                          type="date"
+                          value={finding.due}
+                          onInput={(e) => record({ ...finding, due: e.currentTarget.value })}
+                        />
+                      </label>
+                      <label>
+                        Next review period
+                        <input
+                          required
+                          maxLength={120}
+                          value={finding.next}
+                          onInput={(e) => record({ ...finding, next: e.currentTarget.value })}
+                        />
+                      </label>
+                      <label>
+                        Prior action
+                        <select
+                          value={finding.follows}
+                          onChange={(e) =>
+                            record({ ...finding, follows: e.currentTarget.value, outcome: "" })
+                          }
+                        >
+                          <option value="">None</option>
+                          {current
+                            .filter((a) => a.filter.periods[1].to < filter.periods[1].from)
+                            .map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.next} · {a.change}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    </div>
+                    {finding.follows && note("outcome", "Follow-up outcome")}
+                    {note("uncertainty", "Uncertainty about cause", false)}
+                    <button class="primary-action" type="submit">
+                      Approve and freeze packet
+                    </button>
+                  </form>
+                </>
+              )}
             </>
           )}
         </>

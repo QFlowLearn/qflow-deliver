@@ -32,6 +32,11 @@ export default {
   },
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const now = new Date(controller.scheduledTime).toISOString();
+    ctx.waitUntil(
+      import("./reports/research-service").then(({ deliverResearch }) =>
+        deliverResearch(env.HARBOR_DB, now),
+      ),
+    );
     ctx.waitUntil(reportProcessingHealth(env.HARBOR_DB, controller.scheduledTime));
     ctx.waitUntil(
       runPendingSubmitFinalizationRequeues({

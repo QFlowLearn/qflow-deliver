@@ -1,5 +1,6 @@
 import type { Competency } from "./competency-evidence";
 export interface AnnualPeriod {
+  program?: string;
   from: string;
   to: string;
   cohort: string;
@@ -16,7 +17,7 @@ export interface AnnualFilter {
   target: number;
   equivalence: string;
   scores: "current" | "original";
-  policy: "first" | "latest";
+  policy: "first" | "latest" | "best";
 }
 export interface Finding {
   finding: string;

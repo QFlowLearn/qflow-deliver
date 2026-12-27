@@ -305,3 +305,23 @@ export async function evidenceSnapshot(
     rows.push(await assignmentRow(db, a, inventories.get(a.version) ?? new Map(), selection));
   return { ...fields, rows, generatedAt: new Date().toISOString() };
 }
+
+export async function programCatalog(db: D1Database, tenant: string, programs: string[] | null) {
+  const ids = programs
+    ? (
+        await db
+          .prepare(
+            "WITH originals AS (SELECT assignment FROM effective_advising_courses WHERE program IN (SELECT value FROM json_each(?))) SELECT assignment FROM originals UNION SELECT assignment_id assignment FROM exam_schedules WHERE original_id IN (SELECT assignment FROM originals)",
+          )
+          .bind(JSON.stringify(programs))
+          .all<{ assignment: string }>()
+      ).results.map((r) => r.assignment)
+    : null;
+  const base = await evidenceCatalog(db, tenant, ids);
+  if (programs)
+    base.catalog.sections = base.catalog.sections.filter((s) => programs.includes(s.id));
+  if (programs)
+    for (const a of base.catalog.assignments)
+      a.sections = a.sections.filter((id) => programs.includes(id));
+  return base;
+}

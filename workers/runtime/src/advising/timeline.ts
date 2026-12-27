@@ -67,7 +67,7 @@ export async function programEvidence(
   db: D1Database,
   tenant: string,
   program: string,
-  policy: "first" | "latest" = "latest",
+  policy: "first" | "latest" | "best" = "latest",
   selection?: string[],
   scores: "current" | "original" = "current",
   existing?: Awaited<ReturnType<typeof evidenceCatalog>>,
@@ -173,7 +173,16 @@ export async function programEvidence(
       } else point.status = "Insufficient";
     }
     const prior = latest.get(key);
-    if (prior?.result && policy === "first" && prior.makeup === point.makeup) {
+    if (point.status === "Insufficient" && prior?.status === "Released") continue;
+    if (
+      prior?.status === "Released" &&
+      prior.makeup === point.makeup &&
+      (policy === "first" ||
+        (policy === "best" &&
+          prior.total &&
+          point.total &&
+          prior.total.earned * point.total.possible > point.total.earned * prior.total.possible))
+    ) {
       point.status = "Superseded";
       continue;
     }

@@ -45,14 +45,14 @@ function object(v: unknown) {
   if (!v || typeof v !== "object" || Array.isArray(v)) fail("Invalid annual review.");
   return v as Record<string, unknown>;
 }
-async function digest(value: unknown) {
+export async function digest(value: unknown) {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(JSON.stringify(value)),
   );
   return Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, "0")).join("");
 }
-async function listing(db: D1Database, tenant: string, { catalog }: Catalog) {
+export async function listing(db: D1Database, tenant: string, { catalog }: Catalog) {
   const cohorts = (
     await db
       .prepare("SELECT id,title name FROM sections WHERE tenant_id=? ORDER BY title,id")
@@ -87,25 +87,37 @@ async function listing(db: D1Database, tenant: string, { catalog }: Catalog) {
   return { programs: [...groups.values()], cohorts };
 }
 type List = Awaited<ReturnType<typeof listing>>;
-function parse(input: unknown, list: List, { catalog }: Catalog): AnnualFilter {
+export function parse(
+  input: unknown,
+  list: List,
+  { catalog }: Catalog,
+  research = false,
+): AnnualFilter {
   const f = object(input);
   const program = list.programs.find((p) => p.id === f.program);
   if (
     !program ||
     !Array.isArray(f.periods) ||
-    f.periods.length !== 2 ||
-    (f.policy !== "first" && f.policy !== "latest") ||
+    (research ? f.periods.length < 2 || f.periods.length > 10 : f.periods.length !== 2) ||
+    (f.policy !== "first" && f.policy !== "latest" && !(research && f.policy === "best")) ||
     (f.scores !== "current" && f.scores !== "original")
   )
-    fail("Choose a program and two academic periods.");
+    fail(
+      research
+        ? "Choose a program, two to ten periods and an attempt policy."
+        : "Choose a program and two academic periods.",
+    );
   const periods = f.periods.map((entry): AnnualPeriod => {
     const p = object(entry),
       from = date(p.from),
       to = date(p.to);
     if (from > to || !Array.isArray(p.assignments) || !p.assignments.length)
       fail("Include assessments in both periods.");
+    const selectedProgram =
+      research && p.program ? list.programs.find((x) => x.id === p.program) : program;
+    if (!selectedProgram) fail("Program unavailable.");
     const ids = new Set(p.assignments);
-    const assignments = program.courses
+    const assignments = selectedProgram.courses
       .filter((a) => ids.has(a.id) && a.expected >= from && a.expected <= to)
       .map((a) => a.id);
     if (assignments.length !== ids.size) fail("Assessment outside program or period.");
@@ -114,12 +126,13 @@ function parse(input: unknown, list: List, { catalog }: Catalog): AnnualFilter {
     if (
       !catalog.assignments.some(
         (a) =>
-          program.courses.some((c) => c.id === a.id) &&
+          selectedProgram.courses.some((c) => c.id === a.id) &&
           a.competencies.some((c) => competencyKey(c) === p.skill),
       )
     )
       fail("Select a published competency in this program.");
     return {
+      ...(research ? { program: selectedProgram.id } : {}),
       from,
       to,
       assignments,
@@ -130,16 +143,22 @@ function parse(input: unknown, list: List, { catalog }: Catalog): AnnualFilter {
       threshold: positive(p.threshold),
     };
   });
-  if (periods[0].to >= periods[1].from)
-    fail("Academic periods must be consecutive in order without overlap.");
+  if (
+    periods.some((p, i) =>
+      periods.slice(0, i).some((q) => q.program === p.program && q.to >= p.from),
+    )
+  )
+    fail("Order each program’s periods by date without overlap.");
   return {
     program: program.id,
     periods,
     target: positive(f.target),
     minimum: positive(f.minimum, 10000),
-    policy: f.policy,
+    policy: f.policy as AnnualFilter["policy"],
     scores: f.scores,
-    equivalence: periods[0].skill === periods[1].skill ? "" : field(f.equivalence, false),
+    equivalence: periods.every((p) => p.skill === periods[0].skill)
+      ? ""
+      : field(f.equivalence, false),
   };
 }
 function measure(
@@ -178,9 +197,16 @@ function measure(
     percent: sufficient ? (100 * met) / sufficient : null,
   };
   if (
-    [enrolled, sufficient, assessed, met, sufficient - met, missing].some(
-      (n) => n > 0 && n < minimum,
-    )
+    [
+      enrolled,
+      sufficient,
+      assessed,
+      met,
+      sufficient - met,
+      missing,
+      enrolled - assessed,
+      assessed - sufficient,
+    ].some((n) => n > 0 && n < minimum)
   )
     return { name, level, status: "Suppressed", counts: null };
   return {
@@ -198,27 +224,38 @@ function measure(
             : "Below target",
   };
 }
+export type Population = {
+  members: Set<string>;
+  excluded: number;
+  rows: Awaited<ReturnType<typeof programEvidence>>["rows"];
+  selected: Map<string, string>;
+};
 export async function review(
   db: D1Database,
   tenant: string,
   base: Catalog,
   list: List,
   filter: AnnualFilter,
+  populations?: Population[],
 ): Promise<AnnualReview> {
-  const program = list.programs.find((p) => p.id === filter.program)!;
-  const evidence = await programEvidence(
-    db,
-    tenant,
-    program.id,
-    filter.policy,
-    filter.periods.flatMap((p) => p.assignments),
-    filter.scores,
-    base,
-  );
+  const evidenceByProgram = new Map<string, Awaited<ReturnType<typeof programEvidence>>>();
   const { catalog, inventories } = base;
   const lookup = new Map(catalog.assignments.map((a) => [a.id, a]));
   const years = [];
   for (const p of filter.periods) {
+    const program = list.programs.find((x) => x.id === (p.program ?? filter.program))!;
+    const evidence =
+      evidenceByProgram.get(program.id) ??
+      (await programEvidence(
+        db,
+        tenant,
+        program.id,
+        filter.policy,
+        filter.periods.flatMap((p) => p.assignments),
+        filter.scores,
+        base,
+      ));
+    evidenceByProgram.set(program.id, evidence);
     const selected = program.courses.filter((a) => p.assignments.includes(a.id));
     const skill = [...selected, ...program.courses]
       .flatMap((a) => lookup.get(a.id)!.competencies)
@@ -245,6 +282,20 @@ export async function review(
     const observations = evidence.rows.filter(
       (r) => enrolled.has(r.learner) && p.assignments.includes(r.requirement),
     );
+    populations?.push({
+      members: enrolled,
+      excluded: [...evidence.students.keys()].filter(
+        (id) => (!p.cohort || eligible.has(id)) && excluded.has(id),
+      ).length,
+      rows: observations,
+      selected: new Map(
+        observations.flatMap((r) =>
+          r.result && evidence.observations.get(r)?.status === "Released"
+            ? [[r.result, r.learner] as const]
+            : [],
+        ),
+      ),
+    });
     function add(name: string, level: AnnualRow["level"], ids: string[]) {
       const points = new Map<string, Points[]>(),
         members = new Set<string>();
@@ -341,10 +392,13 @@ export async function review(
   }
   return {
     filter,
-    program: program.name,
+    program: years[0].rows[0].name,
     years,
     minimum: catalog.minimum,
-    trend: annualTrend(years, filter),
+    trend: annualTrend([years[0], years.at(-1)!], {
+      ...filter,
+      periods: [filter.periods[0], filter.periods.at(-1)!],
+    }),
     revision: await digest([filter, years, catalog.minimum]),
   };
 }
@@ -419,6 +473,16 @@ export async function annual(
     list.programs = list.programs.filter((p) => authorized.includes(p.id));
     list.cohorts = list.cohorts.filter((p) => authorized.includes(p.id));
   }
+  if (typeof operation === "string" && operation.startsWith("annual-research-"))
+    return (await import("../../../reports/research-service")).research(
+      db,
+      tenant,
+      actor,
+      base,
+      list,
+      input,
+      authorized,
+    );
   if (operation === "annual-catalog") {
     const records = await db
       .prepare("SELECT a.snapshot" + query + " ORDER BY p.created_at DESC")
