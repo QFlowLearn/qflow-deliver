@@ -143,6 +143,7 @@ export function DeviceCheck({ id }: { id: string }) {
               {req.exhibit && <li>Sample exhibit in practice</li>}
               {req.video.length > 0 && <li>Video support · {req.video.join(", ")}</li>}
             </ul>
+            {req.toolBlocker && <p role="alert">{req.toolBlocker}</p>}
             {req.proctor && (
               <section>
                 <strong>Constructor Proctor</strong>
@@ -250,6 +251,7 @@ export function DeviceCheck({ id }: { id: string }) {
                 class="primary-action"
                 disabled={
                   busy ||
+                  !!req.toolBlocker ||
                   blocked ||
                   (!!req.proctor && !tried.includes("proctor")) ||
                   tasks.some((t) => !tried.includes(t)) ||

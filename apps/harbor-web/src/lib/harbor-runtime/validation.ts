@@ -53,7 +53,7 @@ function isRequiredQtiInteraction(element: Element): boolean {
   return Number.isFinite(minChoices) && minChoices > 0;
 }
 
-function hasQtiResponseValue(value: unknown): boolean {
+export function hasQtiResponseValue(value: unknown): boolean {
   if (value === null || value === undefined) {
     return false;
   }

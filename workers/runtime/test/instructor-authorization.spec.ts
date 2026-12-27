@@ -1549,6 +1549,43 @@ describe("scheduled administrations with authenticated users", () => {
     };
     return { exam, id, check, report, inspect, path, staff, learner };
   }
+  it("previews approved tools alongside no-return rules and stops a scientific calculator downgrade", async () => {
+    const { id, inspect, check, report } = await readiness();
+    const before = await inspect();
+    const db = env.HARBOR_DB;
+    await db
+      .prepare(
+        "INSERT INTO accommodation_profiles(id,tenant_id,name,status,profile_json,created_at,updated_at) VALUES ('tools','tenant_auth','Tools','active',?,datetime('now'),datetime('now'))",
+      )
+      .bind(JSON.stringify({ shellTools: { calculator: "basic", notepad: true } }))
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO learner_accommodation_assignments VALUES ('tools-grant','tenant_auth',?,'tools','active','manual','2020-01-01T00:00:00Z',NULL,datetime('now'),datetime('now'))",
+      )
+      .bind(id)
+      .run();
+    const approved = await inspect();
+    expect(approved.configuration).not.toEqual(before.configuration);
+    expect(approved.requirements.supports).toEqual(
+      expect.arrayContaining([
+        "Basic calculator · All sections",
+        "Notepad · All sections",
+        "No return after moving on",
+      ]),
+    );
+    expect((await report())[0]?.toolPreview).toEqual(approved.requirements.supports);
+    await db
+      .prepare("UPDATE accommodation_profiles SET profile_json=? WHERE id='tools'")
+      .bind(JSON.stringify({ shellTools: { calculator: "scientific" } }))
+      .run();
+    const blocked = await inspect();
+    expect(blocked.requirements.toolBlocker).toContain("Scientific calculator");
+    expect((await check("practice", { configuration: approved.configuration })).status).toBe(409);
+    const attempt = await check("practice", { configuration: blocked.configuration });
+    expect(attempt.status).toBe(409);
+    expect(await attempt.text()).toContain("approved alternative");
+  });
   it("routes blocked tools to exam managers without disclosing access needs to a room supervisor", async () => {
     const { exam, check, report, staff, id } = await readiness();
     const supervisor = await identity();

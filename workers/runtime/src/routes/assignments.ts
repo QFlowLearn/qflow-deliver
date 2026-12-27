@@ -131,6 +131,21 @@ export async function persistAssignment(input: {
     assessmentVersionId: input.request.assessmentVersionId,
   });
 
+  const toolkit = input.request.policySnapshot.toolkit;
+  if (toolkit?.sections.length) {
+    const ids = await input.db
+      .prepare(
+        "SELECT json_extract(value,'$.identifier') AS id FROM assessment_versions,json_each(delivery_policy_snapshot,'$.qtiTiming.sections') WHERE assessment_versions.id=?",
+      )
+      .bind(input.request.assessmentVersionId)
+      .all<{ id: string }>();
+    for (const s of toolkit.sections)
+      if (!ids.results.some((r) => r.id === s.id))
+        throw new LaunchRequestError(
+          400,
+          "Choose a section in the selected edition. Missing section " + s.id,
+        );
+  }
   const existing = await readAssignmentRow(input.db, input.request.assignmentId);
   if (existing && input.mode === "create") {
     throw new LaunchRequestError(409, "Assignment already exists");

@@ -1,3 +1,4 @@
+import { examTools } from "@harbor/attempt-protocol";
 import { stageStatus } from "../../attempts/question-groups";
 import {
   parseAssessmentInstructionBlocks,
@@ -168,27 +169,7 @@ export async function readDeliveryManifest(input: {
       : undefined;
   let flatCurrentItemId = context.currentItemId;
   if (!progress && !fixedOrder) {
-    const stub = input.env.ATTEMPT_COORDINATOR.get(
-      input.env.ATTEMPT_COORDINATOR.idFromName(attemptId),
-    );
-    const response = await stub.fetch("https://harbor-attempt.local/session", {
-      headers: { [ATTEMPT_COORDINATOR_ATTEMPT_ID_HEADER]: attemptId },
-    });
-    if (!response.ok)
-      throw new LaunchRequestError(response.status, "Unable to read current assessment position");
-    const session: unknown = await response.json();
-    if (
-      !session ||
-      typeof session !== "object" ||
-      !("currentItemRef" in session) ||
-      !session.currentItemRef ||
-      typeof session.currentItemRef !== "object" ||
-      !("itemId" in session.currentItemRef) ||
-      typeof session.currentItemRef.itemId !== "string" ||
-      !Object.hasOwn(context.manifest.items, session.currentItemRef.itemId)
-    )
-      throw new LaunchRequestError(502, "Invalid current assessment position");
-    flatCurrentItemId = session.currentItemRef.itemId;
+    flatCurrentItemId = await currentPosition(input.env, attemptId, context.manifest);
   }
   const itemOrder = progress
     ? [progress.currentItemRef.itemId]
@@ -314,6 +295,21 @@ export async function readDeliveryItem(input: {
     throw new LaunchRequestError(404, "Item not found for pinned attempt");
   }
 
+  const policy = context.deliveryPolicy;
+  const tools = policy.toolkit
+    ? examTools(
+        policy.toolkit,
+        attemptId.startsWith("practice_")
+          ? item.id
+          : context.manifest.qtiTiming?.itemRefs.find((r) => r.itemId === item.id)?.sectionId,
+      )
+    : undefined;
+  if (
+    policy.navigationMode === "linear" &&
+    policy.toolkit?.sections.length &&
+    (await currentPosition(input.env, attemptId, context.manifest)) !== item.id
+  )
+    throw new LaunchRequestError(403, "Enter this question before opening its section tools.");
   if (!item.adaptive && !item.deliveryObjectKey) {
     throw new LaunchRequestError(409, "Pinned attempt item is missing its secure delivery payload");
   }
@@ -364,6 +360,7 @@ export async function readDeliveryItem(input: {
         timeDependent: item.timeDependent === true,
         timeLimits: item.timeLimits ?? null,
         itemSessionControl: item.itemSessionControl ?? null,
+        ...(tools ? { tools } : {}),
         ...view,
         assets,
       },
@@ -421,4 +418,26 @@ async function materializeAdaptiveItemXml(input: {
     xml: payload.candidateSafeXml,
     adaptiveCompleted: payload.completionStatus === "completed",
   };
+}
+
+async function currentPosition(env: ContentEnv, attemptId: string, manifest: DeliveryManifest) {
+  const stub = env.ATTEMPT_COORDINATOR.get(env.ATTEMPT_COORDINATOR.idFromName(attemptId));
+  const response = await stub.fetch("https://harbor-attempt.local/session", {
+    headers: { [ATTEMPT_COORDINATOR_ATTEMPT_ID_HEADER]: attemptId },
+  });
+  if (!response.ok)
+    throw new LaunchRequestError(response.status, "Unable to read current assessment position");
+  const session: unknown = await response.json();
+  if (
+    !session ||
+    typeof session !== "object" ||
+    !("currentItemRef" in session) ||
+    !session.currentItemRef ||
+    typeof session.currentItemRef !== "object" ||
+    !("itemId" in session.currentItemRef) ||
+    typeof session.currentItemRef.itemId !== "string" ||
+    !Object.hasOwn(manifest.items, session.currentItemRef.itemId)
+  )
+    throw new LaunchRequestError(502, "Invalid current assessment position");
+  return session.currentItemRef.itemId;
 }

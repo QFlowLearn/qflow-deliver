@@ -973,7 +973,28 @@ export default function HarborInstructorRosterPage(props: {
                           ))}
                         </select>
                       </label>
+                      <label class="field">
+                        Calculator
+                        <select
+                          value={state.profileForm.calculator}
+                          onChange={(e) => {
+                            state.profileForm.calculator = e.currentTarget.value as
+                              | "none"
+                              | "basic";
+                          }}
+                        >
+                          <option value="none">Exam settings</option>
+                          <option value="basic">Basic in every section</option>
+                        </select>
+                      </label>
                       <div class="profile-toggle-grid">
+                        <ProfileCheckbox
+                          label="Private notes in every section"
+                          checked={state.profileForm.notepad}
+                          onChange={(v) => {
+                            state.profileForm.notepad = v;
+                          }}
+                        />
                         <ProfileCheckbox
                           label="Single column"
                           checked={state.profileForm.singleColumn}

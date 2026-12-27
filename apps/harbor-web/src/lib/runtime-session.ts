@@ -147,6 +147,7 @@ export interface RuntimeItemPayload {
     title: string;
     href: string;
     adaptive?: boolean;
+    tools?: import("@harbor/attempt-protocol").ExamTools;
     adaptiveCompleted?: boolean;
     timeDependent?: boolean;
     timeLimits?: QtiTimeLimitsSnapshot | null;

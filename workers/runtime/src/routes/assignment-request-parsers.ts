@@ -1,3 +1,4 @@
+import { readToolkit } from "../delivery/toolkit";
 import type {
   AssignmentPolicySnapshot,
   AssignmentStatus,
@@ -77,6 +78,7 @@ export function readAssignmentPolicySnapshot(
     ),
     timeLimitSeconds: readOptionalNonNegativeInteger(policy.timeLimitSeconds),
     gracePeriodSeconds: readOptionalNonNegativeInteger(policy.gracePeriodSeconds),
+    ...(policy.toolkit !== undefined ? { toolkit: readToolkit(policy.toolkit) } : {}),
     navigationMode: readRequiredString(
       policy.navigationMode,
       "policySnapshot.navigationMode is required",

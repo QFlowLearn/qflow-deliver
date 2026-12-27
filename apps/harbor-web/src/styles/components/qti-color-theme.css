@@ -244,6 +244,7 @@
     forced-color-adjust: auto;
   }
 
+  .session-page[class*="qti3-player-color-"] .primary-action:not(:disabled),
   .session-page[class*="qti3-player-color-"] [aria-current="step"],
   .renderer-canvas[class*="qti3-player-color-"] .qti3-choice-option[data-selected="true"],
   .renderer-canvas[class*="qti3-player-color-"] .qti3-choice-option[data-selected="true"]:hover,

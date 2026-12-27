@@ -1,3 +1,5 @@
+import { ToolSettings } from "./ToolSettings";
+import { defaultTools, type Toolkit } from "@harbor/attempt-protocol";
 import { LearnerPicker } from "./LearnerPicker";
 import { DurationInput } from "./DurationInput";
 import { durationEntry, durationSeconds } from "@/lib/duration-entry";
@@ -25,6 +27,7 @@ type AssignmentFormState = {
   maxAttempts: string;
   timeLimitEntry: string;
   gracePeriodEntry: string;
+  toolkit: Toolkit;
   navigationMode: "linear" | "free";
   standaloneAllowed: boolean;
   iframeAllowed: boolean;
@@ -198,6 +201,7 @@ export default function HarborInstructorAssessmentsPage(_props: {
           maxAttempts: String(assignment.policySnapshot.maxAttempts),
           timeLimitEntry: durationEntry(assignment.policySnapshot.timeLimitSeconds),
           gracePeriodEntry: durationEntry(assignment.policySnapshot.gracePeriodSeconds),
+          toolkit: assignment.policySnapshot.toolkit ?? { exam: { ...defaultTools }, sections: [] },
           navigationMode: assignment.policySnapshot.navigationMode,
           standaloneAllowed: assignment.policySnapshot.standaloneAllowed,
           iframeAllowed: assignment.policySnapshot.iframeAllowed,
@@ -285,6 +289,7 @@ export default function HarborInstructorAssessmentsPage(_props: {
       openAssignment,
       saveAssignment,
       selectedPublishedVersionId,
+      selectedPublishedVersion,
       selectedSummary,
       showAllAssessments,
       startNewAssignment,
@@ -621,6 +626,8 @@ export default function HarborInstructorAssessmentsPage(_props: {
                     selected={state.selectedPublishedVersionId.value}
                     loading={instructorPublishedAssessmentVersionsLoading.value}
                     choose={(id) => {
+                      if (id !== state.selectedPublishedVersionId.value)
+                        state.form.toolkit = { ...state.form.toolkit, sections: [] };
                       state.selectedPublishedVersionId.value = id;
                     }}
                   />
@@ -716,7 +723,15 @@ export default function HarborInstructorAssessmentsPage(_props: {
                   </label>
                 </div>
               </details>
-
+              <ToolSettings
+                key={state.form.assessmentVersionId}
+                policy={state.form.toolkit}
+                sections={state.selectedPublishedVersion.value?.toolSections ?? []}
+                navigation={state.form.navigationMode}
+                update={(v) => {
+                  state.form.toolkit = v;
+                }}
+              />
               <details class="editor-section editor-section--collapsed">
                 <summary class="advanced-summary">
                   <span class="advanced-summary-copy">
@@ -964,6 +979,7 @@ function createEmptyForm(): AssignmentFormState {
     maxAttempts: "1",
     timeLimitEntry: "30",
     gracePeriodEntry: "0:30",
+    toolkit: { exam: { ...defaultTools }, sections: [] },
     navigationMode: "free",
     standaloneAllowed: true,
     iframeAllowed: false,
@@ -989,6 +1005,7 @@ function buildAssignmentRequest(form: AssignmentFormState): Omit<UpdateAssignmen
       maxAttempts: normalizeInteger(form.maxAttempts, 1),
       timeLimitSeconds: durationSeconds(form.timeLimitEntry),
       gracePeriodSeconds: durationSeconds(form.gracePeriodEntry),
+      toolkit: form.toolkit,
       navigationMode: form.navigationMode,
       standaloneAllowed: form.standaloneAllowed,
       iframeAllowed: form.iframeAllowed,

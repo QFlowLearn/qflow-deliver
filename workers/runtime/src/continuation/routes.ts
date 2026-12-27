@@ -1,3 +1,4 @@
+import { profilesForSitting } from "../accommodations/profiles";
 import type { DeliveryManifest } from "@harbor/content-model";
 import { collectionActions, type ContinuationReport } from "@harbor/attempt-protocol";
 import { withAssignment, type InstructorContext } from "../routes/instructor/context";
@@ -76,7 +77,23 @@ async function inspect(env: Env, id: string) {
     id,
     learners.map((l) => l.learner_id),
   );
+  const profile = learners.length
+    ? await profilesForSitting(
+        db,
+        learners[0]!.tenant_id,
+        learners.map((l) => l.learner_id),
+        new Date().toISOString(),
+      )
+    : null;
   for (const learner of learners) {
+    if (
+      profile?.(learner.learner_id, overrides.get(learner.learner_id)).shellTools.calculator ===
+      "scientific"
+    )
+      issues.push(
+        learner.display_name +
+          " needs an approved scientific calculator alternative before offline preparation.",
+      );
     const key = learner.learner_id;
     const effective = applyAssignmentLearnerPolicyOverrides(
       p,

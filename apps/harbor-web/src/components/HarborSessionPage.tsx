@@ -1,3 +1,7 @@
+import { ExamTools } from "./session/ExamTools";
+import { usePrivateWork, blank, countWork } from "./session/private-work";
+import { defaultTools } from "@harbor/attempt-protocol";
+import { useState } from "preact/hooks";
 import { ClearResponses } from "./session/ClearResponses";
 import { useEffect, useRef } from "preact/hooks";
 import { RecoveryPanel } from "./RecoveryPanel";
@@ -66,6 +70,14 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
   }, [item, ready]);
   const showDebugPanel = shouldShowSessionDebugPanel();
 
+  const sessionData = bootstrappedSession.value?.payload;
+  const { pages, save, warning } = usePrivateWork(
+    sessionData?.attemptId,
+    sessionData?.assessmentVersionId,
+    deliveryState.value === "submitted" || submissionState.value.status === "confirmed",
+  );
+  const [timerHidden, hideTimer] = useState(false);
+  const tools = currentItemPayload.value?.item.tools ?? defaultTools;
   const practice = bootstrappedSession.value?.payload.attemptId.startsWith("practice_");
   if (!bootstrappedSession.value) {
     return (
@@ -99,6 +111,24 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
     !state.previewRestartRequired.value &&
     Boolean(currentItemPayload.value) &&
     ((single && !needsAnswer) || (completed && !canNavigateForward.value));
+  const preview = state.responsePreview.value;
+  const captured = runtime.capturedItemStates.value;
+  const counts = countWork(
+    inventory?.itemOrder ?? [],
+    pages,
+    preview?.id === item && item && preview?.state
+      ? { ...captured, [item]: preview.state }
+      : captured,
+  );
+  const summary =
+    counts.answered +
+    " answered · " +
+    counts.remaining.length +
+    " unanswered · " +
+    counts.flagged +
+    " flagged · " +
+    counts.crossed +
+    " crossed out";
   const finishButton = (
     <button
       class={finishInFooter ? "primary-action finish-action" : "secondary-action finish-action"}
@@ -112,6 +142,17 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
       }
       data-testid="submit-attempt-button"
       onClick={() => {
+        if (
+          !sequence &&
+          Object.values(pages).some(
+            (p) => p.flag || p.note || p.marks.length || p.crossed.length,
+          ) &&
+          !window.confirm(
+            summary +
+              "\nSubmit your responses and finish? Blank answers stay blank. Private notes and marks will be cleared. You cannot return.",
+          )
+        )
+          return;
         submitAttempt().catch(reportUiError);
       }}
     >
@@ -205,6 +246,15 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                       {state.studentStateLabel.value}
                     </span>
                   )}
+                  {state.timerIsBounded.value && tools.timer === "optional" && (
+                    <button
+                      class="session-utility-action"
+                      type="button"
+                      onClick={() => hideTimer(!timerHidden)}
+                    >
+                      {timerHidden ? "Show time" : "Hide time"}
+                    </button>
+                  )}
                   {state.timerIsBounded.value && (
                     <span
                       class="status-pill status-pill--timer"
@@ -213,7 +263,9 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                       aria-live="off"
                       aria-label={state.timerAriaLabel.value}
                     >
-                      {state.timerLabel.value}
+                      {timerHidden && tools.timer === "optional"
+                        ? "Time hidden"
+                        : state.timerLabel.value}
                     </span>
                   )}
                   {state.showSyncStatusPill.value && (
@@ -303,6 +355,26 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                     <span data-testid="time-dependent-item-cue">Timed scoring</span>
                   )}
                 </div>
+                {item &&
+                  ready &&
+                  !completed &&
+                  !attemptEditingLocked.value &&
+                  !state.previewRestartRequired.value &&
+                  !stage?.locked &&
+                  currentItemPayload.value?.item.id === item && (
+                    <ExamTools
+                      key={JSON.stringify([sessionData?.attemptId, item])}
+                      tools={tools}
+                      shell={state.rendererShell}
+                      work={pages[item] ?? blank}
+                      save={(v) => save(item, v)}
+                    />
+                  )}
+                {warning && (
+                  <p role="alert">
+                    Tab storage unavailable. Private work cannot be recovered after reload.
+                  </p>
+                )}
               </section>
 
               {state.sessionNotice.value && (
@@ -378,7 +450,10 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
                               : undefined
                           }
                           tabIndex={entry.itemId === state.rovingItemStepId.value ? 0 : -1}
-                          aria-label={entry.ariaLabel}
+                          data-flag={pages[entry.itemId]?.flag ? "yes" : undefined}
+                          aria-label={
+                            entry.ariaLabel + (pages[entry.itemId]?.flag ? ", flagged" : "")
+                          }
                           aria-current={entry.state === "current" ? "step" : undefined}
                           aria-disabled={entry.unavailableReason ? "true" : undefined}
                           data-testid="item-progress-step"
@@ -468,6 +543,44 @@ export default function HarborSessionPage(props: { navigateTo: (page: HarborPage
 
               {currentItemPayload.value && !state.previewRestartRequired.value && (
                 <>
+                  {!sequence && (
+                    <details class="exam-counts">
+                      <summary>{summary}</summary>
+                      <p>
+                        Finish submits selected answers and written responses. Blank answers stay
+                        blank. Private work clears and you cannot return.
+                      </p>
+                      {(
+                        [
+                          ["Unanswered", counts.remaining],
+                          ["Flagged", counts.flags],
+                        ] as const
+                      ).map(
+                        ([label, numbers]) =>
+                          numbers.length > 0 && (
+                            <div class="exam-actions" key={label}>
+                              <strong>{label}</strong>
+                              {numbers.map((n) => {
+                                const entry = state.itemNavigationEntries.value[n - 1];
+                                return entry?.canNavigate ? (
+                                  <button
+                                    class="session-utility-action"
+                                    type="button"
+                                    key={n}
+                                    aria-label={"Go to " + label.toLowerCase() + " question " + n}
+                                    onClick={() => state.handleItemStepActivation(entry)}
+                                  >
+                                    {n}
+                                  </button>
+                                ) : (
+                                  <span key={n}>{n}</span>
+                                );
+                              })}
+                            </div>
+                          ),
+                      )}
+                    </details>
+                  )}
                   <footer class="assessment-nav-footer">
                     {!sequence && !single && (
                       <button

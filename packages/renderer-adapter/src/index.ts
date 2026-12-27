@@ -105,6 +105,7 @@ export interface RendererHostHandle {
   snapshotAttempt(target: string): void;
   scoreAttempt(target: string): void;
   clearResponse?(id: string): boolean;
+  choiceTools?(): { id: string; label: string; element: Element }[];
   getRenderedText(): string;
   getAnswerMaskChoiceRegions(): RendererAnswerMaskChoiceRegion[];
   getCatalogSupportResolution(
@@ -205,6 +206,22 @@ export class QtiRendererHost extends HTMLElement implements RendererHostHandle {
     );
   }
 
+  choiceTools() {
+    return (this.playerRef.current?.getInteractionRegions() ?? []).flatMap((r) =>
+      r.kind === "choice" &&
+      r.interactionType === "choice" &&
+      r.responseIdentifier &&
+      r.choiceIdentifier
+        ? [
+            {
+              id: JSON.stringify([r.responseIdentifier, r.choiceIdentifier]),
+              label: (r.label || r.element.textContent || "").trim(),
+              element: r.element,
+            },
+          ]
+        : [],
+    );
+  }
   clearResponse(id: string) {
     const state = this.playerHandle.serialize();
     if (!state) return false;
@@ -215,6 +232,7 @@ export class QtiRendererHost extends HTMLElement implements RendererHostHandle {
     this.playerHandle.restore({ ...state, responses, interactionStates, validationMessages: [] });
     const current = this.playerHandle.serialize();
     if (!current || current.responses[id] != null) return false;
+    this.dispatchEvent(new CustomEvent("response-preview", { detail: current }));
     this.dispatchEvent(new CustomEvent("renderer-interaction-observed"));
     return true;
   }
@@ -339,6 +357,14 @@ export class QtiRendererHost extends HTMLElement implements RendererHostHandle {
   }
 
   private bindEvents(): void {
+    this.canvasElement.addEventListener(
+      "qti-statechange",
+      (event) => {
+        const state = (event as CustomEvent).detail?.state;
+        if (state) this.dispatchEvent(new CustomEvent("response-preview", { detail: state }));
+      },
+      { capture: true },
+    );
     for (const eventName of ["input", "change", "click", "keyup"] as const) {
       this.canvasElement.addEventListener(
         eventName,

@@ -219,6 +219,11 @@ export async function launchStudentAssignment(input: {
       : null,
   });
 
+  if (accommodationSnapshot.shellTools.calculator === "scientific")
+    throw new LaunchRequestError(
+      409,
+      "Scientific calculator requires an approved alternative. Contact exam staff before launch.",
+    );
   if (campus?.conflict) throw new LaunchRequestError(409, campus.conflict);
   if (campus?.readiness) {
     const content = await contentRequirements(

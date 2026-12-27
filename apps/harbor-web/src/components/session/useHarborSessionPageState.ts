@@ -69,7 +69,6 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
     );
     const lineReaderActive = ref(false);
     const maskActive = ref(false);
-    const notepadText = ref("");
     const lineReaderTop = ref(45);
     const lineReaderHeight = ref(3);
     const maskRevealTop = ref(42);
@@ -81,6 +80,7 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
     const catalogSupportResolution = ref<RendererCatalogSupportResolution | null>(null);
     const textToSpeechTraversal = ref<RendererTextToSpeechTraversal | null>(null);
     const selectedAnswerMaskChoiceRegionIndex = ref<number | null>(null);
+    const responsePreview = ref<{ id: string; state: unknown } | null>(null);
     const calculatorLeft = ref(0);
     const calculatorRight = ref(0);
     const calculatorOperator = ref<"+" | "-" | "*" | "/">("+");
@@ -233,8 +233,6 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
         showTextToSpeechTool.value ||
         showLineReaderTool.value ||
         showAnswerMaskingTool.value ||
-        showCalculatorTool.value ||
-        showNotepadTool.value ||
         showCaptionTool.value ||
         showTranscriptTool.value ||
         showMediaAlternativesTool.value,
@@ -600,12 +598,18 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
 
       boundRendererElements.add(host);
       host.addEventListener("item-ready", () => {
+        responsePreview.value = null;
         handleItemReady();
         queueMicrotask(() => refreshRendererSupportMetadata());
         refreshAnswerMaskChoiceRegions().catch(reportUiError);
       });
       host.addEventListener("renderer-interaction-observed", () => {
         handleRendererInteractionObserved();
+      });
+      host.addEventListener("response-preview", (event) => {
+        const id = currentItemId.value;
+        if (id && itemReady.value)
+          responsePreview.value = { id, state: readCustomEventDetail(event) };
       });
       host.addEventListener("score-attempt-completed", (event) => {
         handleScoreAttemptCompleted(readCustomEventDetail(event));
@@ -820,6 +824,7 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
     }
 
     return {
+      responsePreview,
       previewRestartRequired,
       currentItemOrdinal,
       currentItemPointLabel,
@@ -864,7 +869,6 @@ export function useHarborSessionPageState(runtime: HarborRuntimeController) {
         maskRevealStyle,
         maskRevealTop,
         mediaAlternativesPanelOpen,
-        notepadText,
         pauseTextToSpeech,
         resumeTextToSpeech,
         revealAnswerMaskChoiceRegion,

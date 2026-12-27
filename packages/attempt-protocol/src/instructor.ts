@@ -85,6 +85,7 @@ export interface InstructorAssignmentListResponse {
 }
 
 export interface InstructorPublishedAssessmentVersionListItem {
+  toolSections?: string[];
   assessmentId: string;
   assessmentTitle: string;
   assessmentSlug: string;

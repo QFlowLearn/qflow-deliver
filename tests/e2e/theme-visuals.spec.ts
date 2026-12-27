@@ -186,6 +186,11 @@ test("forced-colors mode remains owned by the operating system", async ({
   });
   await expect(page.locator(".session-page")).toHaveCSS("forced-color-adjust", "auto");
   await expect(page.locator(".renderer-canvas")).toHaveCSS("forced-color-adjust", "auto");
+  const finish = page.getByTestId("submit-attempt-button");
+  const colors = await finish.evaluate(
+    (el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor] as const,
+  );
+  expect(contrastRatio(colors[0], colors[1])).toBeGreaterThanOrEqual(4.5);
   const forcedColorChoices = page.locator(".qti3-choice-option input");
   await forcedColorChoices.first().click();
   await page.keyboard.press("ArrowDown");

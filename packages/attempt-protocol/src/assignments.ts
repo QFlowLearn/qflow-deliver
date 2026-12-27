@@ -17,6 +17,7 @@ export interface AssignmentActorSnapshot {
 }
 
 export interface AssignmentPolicySnapshot {
+  toolkit?: import("@harbor/content-model").Toolkit;
   availableFrom: string | null;
   availableUntil: string | null;
   reportingTimezone: string;

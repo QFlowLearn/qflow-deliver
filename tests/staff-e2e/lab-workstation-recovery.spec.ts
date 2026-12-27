@@ -22,6 +22,8 @@ test("an assigned invigilator transfers accepted work to a clean browser and the
   await expect(page.getByTestId("response-save-status")).toContainText("Server confirmed");
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect(page.getByTestId("current-item-id")).toHaveText("item-2");
+  await page.getByRole("button", { name: "Flag", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Flagged", exact: true })).toBeVisible();
   const originalRecovery = await readBrowserRecoveryWitness(page);
 
   const replacementContext = await browser.newContext({ baseURL: "http://127.0.0.1:4175" });
@@ -112,6 +114,10 @@ test("an assigned invigilator transfers accepted work to a clean browser and the
       exam.assessmentVersionId,
     );
     await expect(replacement.getByTestId("current-item-id")).toHaveText("item-2");
+    await expect(replacement.getByRole("button", { name: "Flag", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
     const recovered = await readBrowserRecoveryWitness(replacement);
     expect(recovered.expiresAt).toEqual(originalRecovery.expiresAt);
     expect(recovered.policy).toEqual(originalRecovery.policy);

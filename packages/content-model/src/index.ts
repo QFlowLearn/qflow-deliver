@@ -147,7 +147,21 @@ export interface AssessmentRecord {
   createdAt: string;
 }
 
+export interface ExamTools {
+  flags: boolean;
+  eliminate: boolean;
+  highlight: boolean;
+  scratch: boolean;
+  calculator: "none" | "basic";
+  timer: "visible" | "optional";
+  reference: null | { title: string; version: string; text: string };
+}
+export interface Toolkit {
+  exam: ExamTools;
+  sections: { id: string; settings: Partial<ExamTools> }[];
+}
 export interface DeliveryPolicySnapshot {
+  toolkit?: Toolkit;
   launchMode: LaunchMode;
   navigationMode: NavigationMode;
   submissionMode?: QtiSubmissionMode;

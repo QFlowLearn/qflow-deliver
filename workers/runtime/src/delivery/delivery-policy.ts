@@ -1,3 +1,4 @@
+import { readToolkit } from "../delivery/toolkit";
 import type { DeliveryPolicySnapshot } from "@harbor/attempt-protocol";
 
 import { LaunchRequestError } from "../launch/create-preview-attempt";
@@ -16,6 +17,7 @@ export function parseStoredDeliveryPolicy(value: string): DeliveryPolicySnapshot
   const record = readRecord(parsed, INVALID_SNAPSHOT);
   const deliveryPolicy: DeliveryPolicySnapshot = {
     launchMode: readLaunchMode(record.launchMode),
+    ...(record.toolkit !== undefined ? { toolkit: readToolkit(record.toolkit) } : {}),
     navigationMode: readNavigationMode(record.navigationMode),
     maxAttempts: readPositiveInteger(record.maxAttempts, "deliveryPolicy.maxAttempts"),
     timeLimitSeconds: readNullableNonNegativeNumber(

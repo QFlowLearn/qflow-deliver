@@ -101,6 +101,7 @@ export async function activeExam(
   count = 12,
   timeLimitSeconds?: number,
   diagram = false,
+  configure?: (page: Page) => Promise<void>,
 ) {
   const published = await publishFixture(
     request,
@@ -141,6 +142,7 @@ export async function activeExam(
     await page.getByLabel("Time limit (minutes)").fill(durationEntry(timeLimitSeconds));
     await page.getByLabel("Grace period (minutes)").fill("0");
   }
+  await configure?.(page);
   await page.getByText("Targets", { exact: true }).click();
   await page.getByText("Paste learner IDs", { exact: true }).click();
   await page.getByTestId("assessment-learner-targets-input").fill(learnerId);

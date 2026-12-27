@@ -1,3 +1,4 @@
+import { toolSections, toolSummary } from "@harbor/attempt-protocol";
 import type {
   AssignmentPolicySnapshot,
   EffectiveAccommodationSnapshot,
@@ -55,6 +56,17 @@ export async function configuration(
 ) {
   const a = snapshot.accommodations;
   const supports: string[] = [];
+  if (!policy.toolkit) supports.push("Exam · " + toolSummary(toolSections()[0]!));
+  if (policy.toolkit)
+    for (const [i, t] of toolSections(policy.toolkit).entries())
+      supports.push(
+        (i ? "Section " + policy.toolkit.sections[i - 1]!.id : "Exam") + " · " + toolSummary(t),
+      );
+  supports.push(
+    policy.navigationMode === "linear"
+      ? "No return after moving on"
+      : "Navigation within unlocked questions",
+  );
   const display = a.rendererPnp;
   if (display.textAppearance?.colorStyle) supports.push("Color theme");
   if (display.glossaryOnScreen) supports.push("Glossary");
@@ -64,9 +76,13 @@ export async function configuration(
   if (tools.lineReader) supports.push("Line reader");
   if (tools.textToSpeech) supports.push("Text to speech");
   if (tools.answerMasking) supports.push("Answer masking");
-  if (tools.notepad) supports.push("Notepad");
+  if (tools.notepad) supports.push("Notepad · All sections");
   if (tools.calculator && tools.calculator !== "none")
-    supports.push(tools.calculator === "basic" ? "Basic calculator" : "Scientific calculator");
+    supports.push(
+      tools.calculator === "basic"
+        ? "Basic calculator · All sections"
+        : "Scientific calculator · Arrange an alternative",
+    );
   if (tools.captions) supports.push("Captions");
   if (tools.transcripts) supports.push("Transcripts");
   if (a.sessionControl.allow_comment) supports.push("Comments");
@@ -74,6 +90,12 @@ export async function configuration(
     supports.push("Testing time adjustment");
   const requirements: DeviceRequirements = {
     ...content,
+    ...(tools.calculator === "scientific"
+      ? {
+          toolBlocker:
+            "Scientific calculator unavailable. Ask exam staff to arrange an approved alternative.",
+        }
+      : {}),
     ...(proctor
       ? {
           proctor: {
@@ -92,6 +114,7 @@ export async function configuration(
     new TextEncoder().encode(
       JSON.stringify([
         1,
+        policy.toolkit,
         requirements,
         a,
         policy.safeExamBrowser,

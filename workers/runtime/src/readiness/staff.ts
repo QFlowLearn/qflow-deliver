@@ -90,6 +90,7 @@ export async function readinessRoster(
     group.push(learner);
     starts.set(at, group);
   }
+  const previews = new Map<string, string[]>();
   const digests = new Map<string, string>();
   for (const [at, group] of starts) {
     const profiles = await profilesForSitting(db, tenantId, group, at);
@@ -99,12 +100,13 @@ export async function readinessRoster(
         assignment.policySnapshot,
         override?.policyOverrides ?? {},
       );
-      const { digest } = await configuration(
+      const { digest, requirements } = await configuration(
         content,
         policy,
         profiles(learner, override),
         live?.seats[learner]?.proctor,
       );
+      previews.set(learner, requirements.supports);
       digests.set(learner, digest);
     }
   }
@@ -127,6 +129,7 @@ export async function readinessRoster(
     if (restricted && check.issue === "access") check.issue = "unsupported";
     return {
       ...check,
+      ...(!restricted ? { toolPreview: previews.get(key) } : {}),
       accessReview:
         !restricted && row?.access_requested_at
           ? row.access_retested_at

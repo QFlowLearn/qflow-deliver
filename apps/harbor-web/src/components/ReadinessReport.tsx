@@ -143,6 +143,16 @@ export function ReadinessReport({ id }: { id: string }) {
                             " · " + new Date(r.continuation.seen).toLocaleString()}
                         </small>
                       )}
+                      {r.toolPreview && (
+                        <details>
+                          <summary>Tools and supports</summary>
+                          <ul>
+                            {r.toolPreview.map((label, i) => (
+                              <li key={i}>{label}</li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
                       {r.accessReview && <p>{r.accessReview}</p>}
                       {r.help && <strong> · Help requested</strong>}
                     </td>

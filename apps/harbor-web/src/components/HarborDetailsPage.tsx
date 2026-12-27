@@ -1,3 +1,4 @@
+import { toolSummary, toolSections } from "@harbor/attempt-protocol";
 import { formatTimer, formatTimerDuration } from "./session/session-page-helpers";
 import { resolveRendererPnp, resolveRendererSessionControl } from "@/lib/runtime-session";
 import type { HarborPage } from "@/App";
@@ -90,6 +91,19 @@ export default function HarborDetailsPage(props: { navigateTo: (page: HarborPage
         </article>
         <article class="detail-card">
           <h2>Assessment rules</h2>
+          <details>
+            <summary>Exam tools</summary>
+            {toolSections(policy.toolkit).map((t, i) => (
+              <p key={i}>
+                {i ? "Section " + policy.toolkit?.sections[i - 1]?.id : "Exam"} · {toolSummary(t)}
+              </p>
+            ))}
+            <p>
+              Only listed tools and approved supports are available. Marks and notes are private to
+              each question in this tab. Reload here to recover them. They do not transfer to a
+              replacement device and clear on submission.
+            </p>
+          </details>
           <dl class="rule-list">
             <div>
               <dt>Attempts allowed</dt>

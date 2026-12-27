@@ -37,7 +37,6 @@ export function buildSessionRendererShellProps(input: {
   maskRevealStyle: Signal<JSX.CSSProperties>;
   maskRevealTop: Signal<number>;
   mediaAlternativesPanelOpen: Signal<boolean>;
-  notepadText: Signal<string>;
   pauseTextToSpeech: () => void;
   resumeTextToSpeech: () => void;
   revealAnswerMaskChoiceRegion: (region: RendererAnswerMaskChoiceRegion) => void;
@@ -136,10 +135,7 @@ export function buildSessionRendererShellProps(input: {
       right: input.calculatorRight,
       result: input.calculatorResult,
     },
-    notepad: {
-      visible: input.showNotepadTool,
-      text: input.notepadText,
-    },
+    notesAvailable: input.showNotepadTool,
     mediaSupport: {
       bindPanel: input.bindMediaSupportPanel,
       captionsOpen: input.captionsPanelOpen,

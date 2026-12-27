@@ -1,0 +1,114 @@
+.exam-tools,
+.tool-body,
+.tool-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+  min-width: 0;
+}
+.exam-tools {
+  margin-inline-start: auto;
+  max-width: 100%;
+  font-size: 0.9rem;
+}
+.tool-settings {
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+}
+.exam-actions {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.tool-body {
+  padding: 1rem;
+  border: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0.65rem;
+}
+.tool-body :is(input, select, textarea, button, .tool-panel) {
+  min-width: 0;
+  max-width: 100%;
+}
+.tool-body button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tool-body p {
+  margin: 0.3rem 0;
+  line-height: 1.5;
+}
+.tool-body textarea {
+  width: 100%;
+}
+.tool-sheet {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tool-notice:empty {
+  display: none;
+}
+.exam-actions [aria-pressed="true"],
+.item-step[data-flag] {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+.item-step[data-flag]::after {
+  content: "⚑";
+  font-size: 0.8em;
+}
+[data-crossed],
+[data-crossed] * {
+  text-decoration: line-through 2px;
+}
+::highlight(exam-mark) {
+  background-color: #ffe084;
+  color: #171815;
+}
+.exam-counts {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  margin-block: 0.6rem;
+}
+@media (forced-colors: active) {
+  ::highlight(exam-mark) {
+    background-color: Highlight;
+    color: HighlightText;
+    text-decoration: underline;
+  }
+  .tool-body {
+    border-color: CanvasText;
+  }
+}
+@media (max-width: 40rem) {
+  .tool-body .calculator-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.exam-tools:has(.tool-body) {
+  flex-basis: 100%;
+}
+.exam-tools > .exam-actions {
+  justify-content: flex-end;
+}
+.exam-tools > .exam-actions button {
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid var(--harbor-input-line);
+  border-radius: var(--harbor-radius-sm);
+  padding: 0.4rem 0.8rem;
+  min-height: 2.5rem;
+}
+.exam-tools > .exam-actions button:hover,
+.exam-tools > .exam-actions button[aria-expanded="true"] {
+  text-decoration: underline;
+}
+.exam-counts {
+  padding-inline: 1.5rem;
+}
+.exam-counts summary {
+  cursor: pointer;
+}

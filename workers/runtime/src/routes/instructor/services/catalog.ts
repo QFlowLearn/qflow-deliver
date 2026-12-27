@@ -82,6 +82,7 @@ export async function readInstructorPublishedAssessmentVersions(input: {
          assessments.title AS assessment_title,
          assessments.slug AS assessment_slug,
          assessment_versions.id AS assessment_version_id,
+         json_extract(assessment_versions.delivery_policy_snapshot,'$.qtiTiming.sections') AS sections,
          assessment_versions.version_number,
          assessment_versions.created_at
        FROM assessment_versions
@@ -92,13 +93,20 @@ export async function readInstructorPublishedAssessmentVersions(input: {
        ORDER BY assessment_versions.created_at DESC, assessment_versions.id DESC`,
     )
     .bind(input.tenantId)
-    .all<PublishedAssessmentVersionListRow>();
+    .all<PublishedAssessmentVersionListRow & { sections: string | null }>();
 
   const versions: InstructorPublishedAssessmentVersionListItem[] = rows.results.map((row) => ({
     assessmentId: row.assessment_id,
     assessmentTitle: row.assessment_title,
     assessmentSlug: row.assessment_slug,
     assessmentVersionId: row.assessment_version_id,
+    ...(row.sections
+      ? {
+          toolSections: (JSON.parse(row.sections) as { identifier: string }[]).map(
+            (s) => s.identifier,
+          ),
+        }
+      : {}),
     versionNumber: row.version_number,
     createdAt: row.created_at,
   }));

@@ -17,6 +17,7 @@ export const checkAdvice = {
 } as const;
 export type CheckIssue = keyof typeof checkAdvice;
 export interface DeviceRequirements {
+  toolBlocker?: string;
   proctor?: { support: string; alternative: string; notice: string; retention: string };
   secure: boolean;
   generated: boolean;
@@ -45,6 +46,7 @@ export interface StudentCheck extends CheckSummary {
   requirements: DeviceRequirements;
 }
 export interface CheckRow extends CheckSummary {
+  toolPreview?: string[];
   accessReview?: string;
   continuation?: { version: string; status: string; device: string | null; seen: string | null };
   id: string;

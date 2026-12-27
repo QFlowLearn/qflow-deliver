@@ -124,9 +124,39 @@ export async function studentReadiness(c: AppContext) {
   if (body.action !== "practice") throw new LaunchRequestError(400, "Unknown device check");
   if (!claims && body.configuration !== digest.slice(0, 12))
     throw new LaunchRequestError(409, "Setup changed. Check this device again.");
+  if (snapshot.shellTools.calculator === "scientific")
+    throw new LaunchRequestError(
+      409,
+      "Scientific calculator requires an approved alternative. Contact exam staff before practice.",
+    );
   let delivery: DeliveryPolicySnapshot = {
     launchMode: "institutional-sso",
-    navigationMode: "free",
+    navigationMode: policy.navigationMode,
+    ...(policy.toolkit
+      ? {
+          toolkit: {
+            exam: {
+              ...policy.toolkit.exam,
+              reference: policy.toolkit.exam.reference
+                ? { title: "Practice sheet", version: "1", text: "A square has four equal sides." }
+                : null,
+            },
+            sections: policy.toolkit.sections.map((s, i) => ({
+              id: "sample" + i,
+              settings: s.settings.reference
+                ? {
+                    ...s.settings,
+                    reference: {
+                      title: "Practice sheet",
+                      version: "1",
+                      text: "A square has four equal sides.",
+                    },
+                  }
+                : s.settings,
+            })),
+          },
+        }
+      : {}),
     timeLimitSeconds: null,
     maxAttempts: 1,
     secureBrowserRequired: policy.secureBrowserRequired,
@@ -158,7 +188,12 @@ export async function studentReadiness(c: AppContext) {
   const attempt = await createAttemptEntry({
     db,
     bucket: c.env.CONTENT_BUCKET,
-    assessmentVersionId: await practiceVersion(c.env, tenantId, requirements),
+    assessmentVersionId: await practiceVersion(
+      c.env,
+      tenantId,
+      requirements,
+      policy.toolkit?.sections.length,
+    ),
     launch: { mode: "institutional-sso", actor: buildStudentLaunchActor({ learner: auth }) },
     practicePolicy: delivery,
   });

@@ -239,6 +239,7 @@ function applyAssignmentPolicy(
   return {
     ...deliveryPolicy,
     launchMode,
+    ...(assignmentPolicy.toolkit ? { toolkit: assignmentPolicy.toolkit } : {}),
     navigationMode: assignmentPolicy.navigationMode,
     maxAttempts: assignmentPolicy.maxAttempts,
     timeLimitSeconds: assignmentPolicy.timeLimitSeconds,

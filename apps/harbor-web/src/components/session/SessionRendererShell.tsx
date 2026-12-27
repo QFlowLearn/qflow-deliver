@@ -56,11 +56,6 @@ export interface CalculatorPanelProps {
   result: Signal<number | "Undefined">;
 }
 
-export interface NotepadPanelProps {
-  visible: Signal<boolean>;
-  text: Signal<string>;
-}
-
 export interface MediaSupportPanelProps {
   bindPanel: (element: HTMLElement | null) => void;
   captionsOpen: Signal<boolean>;
@@ -94,7 +89,7 @@ export interface SessionRendererShellProps {
   lineReader: LineReaderControlsProps;
   answerMask: AnswerMaskControlsProps;
   calculator: CalculatorPanelProps;
-  notepad: NotepadPanelProps;
+  notesAvailable: Signal<boolean>;
   mediaSupport: MediaSupportPanelProps;
   frame: RendererFrameProps;
   catalogDialogs: SessionCatalogDialogProps;
@@ -120,8 +115,7 @@ export function SessionRendererShell(props: SessionRendererShellProps) {
 
           <LineReaderControls {...props.lineReader} />
           <AnswerMaskControls {...props.answerMask} />
-          <CalculatorPanel {...props.calculator} />
-          <NotepadPanel {...props.notepad} />
+
           <MediaSupportPanel {...props.mediaSupport} />
         </section>
       )}
@@ -307,11 +301,7 @@ function AnswerMaskControls(props: AnswerMaskControlsProps) {
   );
 }
 
-function CalculatorPanel(props: CalculatorPanelProps) {
-  if (!props.visible.value) {
-    return null;
-  }
-
+export function CalculatorPanel(props: CalculatorPanelProps) {
   return (
     <details class="tool-panel">
       <summary>Calculator</summary>
@@ -348,27 +338,6 @@ function CalculatorPanel(props: CalculatorPanelProps) {
         />
         <output aria-live="polite">{props.result.value}</output>
       </div>
-    </details>
-  );
-}
-
-function NotepadPanel(props: NotepadPanelProps) {
-  if (!props.visible.value) {
-    return null;
-  }
-
-  return (
-    <details class="tool-panel">
-      <summary>Notes</summary>
-      <textarea
-        value={props.text.value}
-        rows={4}
-        spellcheck
-        aria-label="Student notes"
-        onInput={(event) => {
-          props.text.value = event.currentTarget.value;
-        }}
-      />
     </details>
   );
 }
