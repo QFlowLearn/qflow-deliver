@@ -1,3 +1,5 @@
+import { readHarborLtiPublicOrigin } from "./tool";
+import { instructorLaunch, choices } from "../institution/campus-launch";
 import {
   createLtiResourceLinkContentItem,
   formatLtiServiceError,
@@ -50,6 +52,8 @@ export async function launchLtiDeepLinking(input: {
     throw new LaunchRequestError(403, "LTI deep linking requires instructor access");
   }
 
+  if (input.request.headers.get("accept")?.includes("text/html"))
+    return instructorLaunch(input.env, launch, true);
   const settings = launchMessage.deepLinkingSettings;
   return Response.json(
     {
@@ -71,7 +75,14 @@ export async function completeLtiDeepLinkingResponse(input: {
   readonly request: Request;
   readonly env: LtiEnv;
 }): Promise<Response> {
-  const body = await readJsonObject(input.request);
+  const form = input.request.headers
+    .get("content-type")
+    ?.startsWith("application/x-www-form-urlencoded")
+    ? await input.request.formData()
+    : null;
+  const body: Record<string, unknown> = form
+    ? { ltiSessionId: form.get("session") }
+    : await readJsonObject(input.request);
   const ltiSessionId = readRequiredString(body.ltiSessionId, "ltiSessionId is required");
   if (body.contentItems !== undefined) {
     throw new LaunchRequestError(400, "content_items must be used for LTI content items");
@@ -90,11 +101,30 @@ export async function completeLtiDeepLinkingResponse(input: {
     throw new LaunchRequestError(403, "LTI deep linking requires instructor access");
   }
 
-  const registration =
-    placements.length > 0
-      ? await readRegistrationForBoundSession(input.env.HARBOR_DB, ltiSessionId)
-      : null;
-  const requestOrigin = new URL(input.request.url).origin;
+  const bound = await readRegistrationForBoundSession(input.env.HARBOR_DB, ltiSessionId);
+  if (form) {
+    const course = (await choices(input.env, bound.id, ltiSession)).find(
+      (c) => c.exam === form.get("exam"),
+    );
+    if (!course) throw new LaunchRequestError(403, "Select a connected course assessment.");
+    placements.push({
+      assignmentId: course.exam,
+      sectionId: course.section,
+      title: course.title,
+      text: null,
+      lineItem: { label: course.title, scoreMaximum: course.maximum, tag: course.exam },
+    });
+  } else
+    for (const placement of placements) {
+      if (
+        await input.env.HARBOR_DB.prepare("SELECT 1 FROM campus_courses WHERE exam=?")
+          .bind(placement.assignmentId)
+          .first()
+      )
+        throw new LaunchRequestError(403, "Use the connected assessment picker.");
+    }
+  const registration = placements.length > 0 ? bound : null;
+  const requestOrigin = readHarborLtiPublicOrigin(input.env);
   const generatedContentItems = registration
     ? await createHarborDeepLinkPlacementItems({
         db: input.env.HARBOR_DB,

@@ -1,3 +1,4 @@
+import { readHarborLtiPublicOrigin } from "./tool";
 import {
   createLtiPostMessageStorageRedirect,
   parseLtiLoginInitiation,
@@ -18,7 +19,10 @@ export async function handleHarborLtiLogin(c: PublicLtiContext): Promise<Respons
     const loginRequest = await readLoginInitiation(c, url);
     const registration = await readRegistrationForLogin(c.env.HARBOR_DB, url, loginRequest);
     const { ltiTool } = await getHarborLtiCore(c.env, registration.tenant_id);
-    const launchUrl = new URL(url.pathname.replace(/\/login$/, "/launch"), url.origin);
+    const launchUrl = new URL(
+      url.pathname.replace(/\/login$/, "/launch"),
+      readHarborLtiPublicOrigin(c.env),
+    );
     const authRedirectUrl = await ltiTool.handleLogin({
       iss: loginRequest.iss,
       login_hint: loginRequest.login_hint,

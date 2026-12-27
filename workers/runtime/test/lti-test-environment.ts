@@ -7,6 +7,7 @@ export const ADMIN_HEADERS = {
 
 /** Tables cleared by resetDb and resetLtiProtocolTables (delete order is irrelevant). */
 export const LTI_TEST_RESET_TABLES = [
+  "campus_courses",
   "lti_outcome_deliveries",
   "lti_nrps_sync_schedules",
   "lti_nrps_sync_runs",

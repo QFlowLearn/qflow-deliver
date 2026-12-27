@@ -333,12 +333,14 @@ export function createInstructorAssignmentActions(input: {
       formatError,
       run: async () => {
         const assignmentId = state.selectedInstructorAssignmentId.value;
-        if (assignmentId) {
-          const capabilities = await loadInstructorAssignmentCapabilities(assignmentId);
-          if (!capabilities.canManageAccommodations) {
-            state.accommodationProfiles.value = [];
-            return;
-          }
+        if (!assignmentId) {
+          state.accommodationProfiles.value = [];
+          return;
+        }
+        const capabilities = await loadInstructorAssignmentCapabilities(assignmentId);
+        if (!capabilities.canManageAccommodations) {
+          state.accommodationProfiles.value = [];
+          return;
         }
         const payload = await loadAccommodationProfiles();
         state.accommodationProfiles.value = payload.profiles;

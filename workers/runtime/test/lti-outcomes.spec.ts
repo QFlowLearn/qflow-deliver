@@ -1,3 +1,5 @@
+import type { CampusGrade, CampusReview } from "@harbor/attempt-protocol";
+import { identity, request, grant, runtimeEnv } from "./assigned-fixture";
 import scoredQuestion from "../../../tests/fixtures/qti/presidents-sampler-demo/items/item-1.xml?raw";
 import { http } from "msw/http";
 import { network } from "./network";
@@ -784,3 +786,141 @@ describe("lti outcome delivery", () => {
     );
   });
 });
+
+it("returns 181 scoped results to one column, retries only rejected learners and retains the last acceptance during corrections", async () => {
+  const seed = await seedLtiResult();
+  const { HARBOR_DB: db } = getTestEnv();
+  const exam = "assign_lti_outcome",
+    tenant = "tenant_local_demo";
+  const now = new Date().toISOString();
+  const admin = await identity(tenant);
+  await grant(admin.learner.id, "tenant-administrator", null, tenant);
+  const send = (body: Record<string, unknown>) =>
+    request("/api/institution/integrations", {
+      method: "POST",
+      cookie: admin.cookie,
+      body: { exam, ...body },
+    });
+  const list = async () => (await send({ operation: "grades" })).json<CampusGrade[]>();
+  const deliver = async (learners: string[]) => {
+    const action = { operation: "send", learners };
+    const preview = await send(action);
+    expect(preview.status, await preview.clone().text()).toBe(200);
+    const { token } = await preview.json<CampusReview>();
+    expect((await send({ ...action, token })).status).toBe(200);
+  };
+  await db.batch([
+    db
+      .prepare(
+        "INSERT INTO campus_courses(exam,version,registration,context,section,subject,expires,maximum,owner,verified) VALUES(?,'vers_lti_outcome','ltireg_lti_outcome','context-1','section_lti_outcome','lecturer','2099-01-01',10,'owner',?)",
+      )
+      .bind(exam, now),
+    db
+      .prepare("INSERT INTO assignment_section_targets VALUES('t',?,'section_lti_outcome',?)")
+      .bind(exam, now),
+    db.prepare("UPDATE attempt_entries SET assignment_id=? WHERE id=?").bind(exam, seed.attemptId),
+    db
+      .prepare("UPDATE attempt_results SET assignment_id=? WHERE id=?")
+      .bind(exam, seed.attemptResultId),
+    db
+      .prepare(
+        "INSERT INTO section_memberships VALUES('seat','section_lti_outcome','learner_lti_outcome','learner','active',?,?)",
+      )
+      .bind(now, now),
+  ]);
+  // Each synthetic student has a distinct platform subject, receipt and service session.
+  const more = JSON.stringify(Array.from({ length: 180 }, (_, n) => String(n)));
+  const insert = (sql: string) => db.prepare(sql).bind(more);
+  await db.batch([
+    insert(
+      "INSERT INTO harbor_learners SELECT 'person'||value,'tenant_local_demo','Sam Lee',NULL,'2026','2026' FROM json_each(?)",
+    ),
+    insert(
+      "INSERT INTO section_memberships SELECT 'm'||value,'section_lti_outcome','person'||value,'learner','active','2026','2026' FROM json_each(?)",
+    ),
+    insert(
+      "INSERT INTO attempt_entries(id,assessment_version_id,launch_mode,actor_kind,actor_id,actor_display_name,delivery_policy_snapshot,manifest_object_key,current_item_id,current_item_href,created_at,assignment_id,launch_snapshot_json) SELECT 'a'||value,assessment_version_id,launch_mode,actor_kind,'person'||value,actor_display_name,delivery_policy_snapshot,manifest_object_key,current_item_id,current_item_href,created_at,assignment_id,launch_snapshot_json FROM attempt_entries,json_each(?) WHERE attempt_entries.id='attempt_lti_outcome'",
+    ),
+    insert(
+      "INSERT INTO result_finalizations(id,attempt_id,assessment_version_id,assignment_id,source_receipt_id,source_sequence_number,status,materialized_from,submitted_at,finalized_at,created_at,updated_at) SELECT 'f'||value,'a'||value,assessment_version_id,'assign_lti_outcome','receipt'||value,1,status,materialized_from,submitted_at,finalized_at,created_at,updated_at FROM result_finalizations,json_each(?) WHERE result_finalizations.id='rfinal_lti_outcome'",
+    ),
+    insert(
+      "INSERT INTO attempt_results(id,attempt_id,result_finalization_id,assessment_version_id,assignment_id,source_receipt_id,status,summary_source,total_score,max_score,test_outcome_variables_json,submitted_at,finalized_at,created_at,updated_at) SELECT 'r'||value,'a'||value,'f'||value,assessment_version_id,assignment_id,'receipt'||value,status,summary_source,8,10,'[]',submitted_at,finalized_at,created_at,updated_at FROM attempt_results,json_each(?) WHERE attempt_results.id='ares_lti_outcome'",
+    ),
+    insert(
+      "INSERT INTO lti_sessions SELECT 'session'||value,tenant_id,json_set(payload,'$.id','session'||value,'$.user.id','sub'||value,'$.jwtPayload.sub','sub'||value),expires_at FROM lti_sessions,json_each(?) WHERE lti_sessions.id='ltisess_outcome'",
+    ),
+    insert(
+      "INSERT INTO lti_session_bindings SELECT 'session'||value,registration_id,tenant_id,created_at,updated_at FROM lti_session_bindings,json_each(?) WHERE lti_session_id='ltisess_outcome'",
+    ),
+    insert(
+      "INSERT INTO lti_attempt_launches SELECT 'a'||value,registration_id,'session'||value,harbor_session_id,'person'||value,resource_link_id,context_id,ags_lineitem_url,ags_lineitems_url,ags_scopes_json,nrps_membership_url,nrps_versions_json,created_at,updated_at FROM lti_attempt_launches,json_each(?) WHERE attempt_id='attempt_lti_outcome'",
+    ),
+  ]);
+  const posts: string[] = [];
+  const accepted = new Map<string, number>();
+  let disconnected = true;
+  network.use(
+    http.post("https://platform.harbor.test/token", () =>
+      Response.json({ access_token: "fixture", token_type: "Bearer", expires_in: 300 }),
+    ),
+    http.post(
+      "https://platform.harbor.test/ags/lineitems/lineitem-1/scores",
+      async ({ request: r }) => {
+        const payload = (await r.json()) as { userId: string; scoreGiven: number };
+        posts.push(payload.userId);
+        if (disconnected && ["sub1", "sub2"].includes(payload.userId))
+          return new Response(null, { status: 503 });
+        accepted.set(payload.userId, payload.scoreGiven);
+        return new Response(null, { status: 201 });
+      },
+    ),
+  );
+  await publishLtiOutcomeForAttemptResult({ ...seed, db, env: runtimeEnv });
+  expect(posts).toEqual([]);
+  const ready = await list();
+  expect(ready).toHaveLength(181);
+  for (let i = 0; i < ready.length; i += 25)
+    await deliver(ready.slice(i, i + 25).map((r) => r.learner));
+  const attempted = await list();
+  expect(attempted.filter((r) => r.stage === "Returned")).toHaveLength(179);
+  const retry = attempted.filter((r) => r.stage === "Rejected").map((r) => r.learner);
+  expect(retry.sort()).toEqual(["person1", "person2"]);
+  disconnected = false;
+  await deliver(retry);
+  expect(accepted.size).toBe(181);
+  expect((await send({ operation: "send", learners: retry })).status).toBe(400);
+  await db
+    .prepare("UPDATE attempt_results SET total_score=0,status='rescored' WHERE id='r1'")
+    .run();
+  expect((await list()).find((r) => r.learner === "person1")).toMatchObject({
+    stage: "Correction",
+    previous: 8,
+    score: 0,
+  });
+  disconnected = true;
+  await deliver(["person1"]);
+  expect((await list()).find((r) => r.learner === "person1")).toMatchObject({
+    stage: "Rejected",
+    previous: 8,
+  });
+  disconnected = false;
+  await deliver(["person1"]);
+  expect(posts).toHaveLength(185);
+  expect(accepted.get("sub1")).toBe(0);
+  expect((await list()).every((r) => r.stage === "Returned")).toBe(true);
+  await db
+    .prepare("UPDATE section_memberships SET status='inactive' WHERE learner_id='person1'")
+    .run();
+  expect((await list()).find((r) => r.learner === "person1")).toMatchObject({
+    stage: "Held",
+    previous: 0,
+    attempt: "a1",
+    eligible: false,
+  });
+  expect(
+    await db
+      .prepare("SELECT source_receipt_id FROM attempt_results WHERE id='r1'")
+      .first("source_receipt_id"),
+  ).toBe("receipt1");
+}, 60000);

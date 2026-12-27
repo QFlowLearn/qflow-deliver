@@ -1,3 +1,4 @@
+import { instructorLaunch } from "../institution/campus-launch";
 import { makeupFor } from "../scheduling/store";
 import {
   resolveLtiServiceCapabilities,
@@ -55,17 +56,17 @@ export async function launchLtiResourceLink(input: {
     resourceLinkId,
     contextId,
   });
+  if (mappedLink?.context_id && mappedLink.context_id !== contextId)
+    throw new LaunchRequestError(
+      403,
+      "LTI context did not match the linked QFlowLearn Delivery assignment",
+    );
+  if (input.ltiSession.isInstructor || input.ltiSession.isAdmin)
+    return instructorLaunch(input.env, input, false, mappedLink?.assignment_id);
   if (!mappedLink) {
     throw new LaunchRequestError(
       403,
       "No QFlowLearn Delivery assignment is linked to this resource link",
-    );
-  }
-
-  if (mappedLink.context_id && mappedLink.context_id !== contextId) {
-    throw new LaunchRequestError(
-      403,
-      "LTI context did not match the linked QFlowLearn Delivery assignment",
     );
   }
 
@@ -76,6 +77,36 @@ export async function launchLtiResourceLink(input: {
     sectionId: mappedLink.section_id,
   });
 
+  const course = await input.env.HARBOR_DB.prepare(
+    "SELECT c.*,a.assessment_version_id currentVersion FROM campus_courses c JOIN assignments a ON a.id=c.exam WHERE exam=?",
+  )
+    .bind(mappedLink.assignment_id)
+    .first<
+      import("../institution/campus-access").Teaching & {
+        currentVersion: string;
+        synced: string | null;
+      }
+    >();
+  if (
+    course &&
+    (course.version !== course.currentVersion ||
+      course.registration !== registration.id ||
+      course.context !== contextId ||
+      course.section !== mappedLink.section_id)
+  )
+    throw new LaunchRequestError(403, "This link does not match the connected exam.");
+  if (course) {
+    const active =
+      input.ltiSession.isStudent &&
+      (await input.env.HARBOR_DB.prepare(`SELECT 1 FROM section_memberships m
+      JOIN learner_identities i ON i.learner_id=m.learner_id AND i.issuer=? AND i.provider_kind='lti' AND i.subject=?
+      JOIN assignment_section_targets t ON t.section_id=m.section_id AND t.assignment_id=?
+      WHERE m.section_id=? AND m.status='active' AND m.role='learner'`)
+        .bind(registration.issuer, subject, course.exam, course.section)
+        .first());
+    if (!active)
+      throw new LaunchRequestError(403, "Ask your instructor to review your course enrollment.");
+  }
   const learner = await ensureLearnerIdentity({
     db: input.env.HARBOR_DB,
     tenantId,
@@ -95,7 +126,7 @@ export async function launchLtiResourceLink(input: {
     subject,
   });
 
-  if (mappedLink.section_id) {
+  if (mappedLink.section_id && !course) {
     await ensureLaunchSectionMembership({
       db: input.env.HARBOR_DB,
       learnerId: learner.id,
@@ -133,6 +164,7 @@ export async function launchLtiResourceLink(input: {
     resourceLinkId,
     contextId,
   });
+
   const resolution = buildEntryLaunchResolution({
     attempt,
     source: "lti",
@@ -205,6 +237,8 @@ async function bindLtiResourceLinkFromDeepLinkPlacement(input: {
     throw new LaunchRequestError(403, "LTI deep link placement is not recognized");
   }
 
+  if (placement.context_id && placement.context_id !== input.contextId)
+    throw new LaunchRequestError(403, "Course context mismatch.");
   const customAssignmentId = readOptionalString(
     input.ltiSession.customParameters[HARBOR_LTI_ASSIGNMENT_ID],
   );

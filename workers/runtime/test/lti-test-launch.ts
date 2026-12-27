@@ -97,6 +97,7 @@ export async function performLtiLaunch(input: {
 }
 
 export async function submitLtiLaunch(input: {
+  roles?: string[];
   issuer: string;
   clientId: string;
   deploymentId: string;
@@ -122,6 +123,7 @@ export async function submitLtiLaunch(input: {
   );
   const authorizeParams = extractAuthorizeParams(loginResponse.headers.get("location"));
   const idToken = await issueSignedIdToken({
+    roles: input.roles,
     issuer: input.issuer,
     audience: input.clientId,
     subject: authorizeParams.login_hint,

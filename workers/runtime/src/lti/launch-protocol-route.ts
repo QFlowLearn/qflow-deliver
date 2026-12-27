@@ -2,6 +2,8 @@ import type { Handler } from "hono";
 
 import type { Env } from "../env";
 
+import { instructorLaunch } from "../institution/campus-launch";
+import { readLtiLaunchMessage } from "./session";
 import { launchLtiResourceLink } from "./launch-route";
 import {
   readLtiLaunchForm,
@@ -22,6 +24,8 @@ export async function launchLtiResourceLinkFromRequest(input: {
 }): Promise<Response> {
   const { idToken, state } = await readLtiLaunchForm(input.request);
   const launch = await verifyAndStoreLtiSession(input.env, idToken, state);
+  if (readLtiLaunchMessage(launch.ltiSession).kind === "deep-linking")
+    return instructorLaunch(input.env, launch, true);
   return launchLtiResourceLink({
     env: input.env,
     ltiSession: launch.ltiSession,

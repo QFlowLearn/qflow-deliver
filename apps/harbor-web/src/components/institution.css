@@ -159,3 +159,23 @@
     min-height: 44px;
   }
 }
+.connection-stack {
+  display: grid;
+  gap: 1rem;
+}
+.campus-grades {
+  max-height: 32rem;
+  overflow: auto;
+}
+.campus-grades th {
+  position: sticky;
+  top: 0;
+  background: var(--harbor-surface-soft);
+}
+.campus-grades td p {
+  margin-top: 0.35rem;
+  color: var(--harbor-copy);
+}
+.campus-grades summary {
+  font-size: 0.85rem;
+}

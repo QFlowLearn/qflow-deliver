@@ -4,6 +4,7 @@ import type { ResultRemediationWorkflowParams } from "./workflows/result-remedia
 
 export interface Env {
   CONSTRUCTOR_PROCTOR_JSON?: string;
+  QFLOW_AUTHOR_ORIGIN?: string;
   HARBOR_DB: D1Database;
   CONTENT_BUCKET: R2Bucket;
   BOOTSTRAP_SIGNING_SECRET: string;

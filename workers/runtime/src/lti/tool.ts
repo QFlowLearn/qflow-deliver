@@ -10,6 +10,8 @@ import { D1Storage } from "@longsightgroup/lti-tool/storage/d1";
 import { readHarborLtiStateSecret } from "./config";
 
 export interface HarborLtiToolEnv {
+  QFLOW_AUTHOR_ORIGIN?: string;
+  QFLOW_HANDOFF_SECRET?: string;
   HARBOR_DB: D1Database;
   BOOTSTRAP_SIGNING_SECRET: string;
   LTI_STATE_SECRET?: string;

@@ -87,7 +87,7 @@ export function readDeepLinkingLaunchMessage(
   return launchMessage;
 }
 
-function readLtiLaunchMessage(
+export function readLtiLaunchMessage(
   session: LTISession,
 ): ResolvedLtiResourceLinkLaunchMessage | ResolvedLtiDeepLinkingLaunchMessage {
   try {

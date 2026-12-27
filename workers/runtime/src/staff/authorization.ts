@@ -1,3 +1,4 @@
+import { campusGrants } from "../institution/campus-access";
 import { schedule, supervisorRooms } from "../scheduling/store";
 import { isLocalDemoUrl } from "../security/local-demo";
 import type { AssignmentActorSnapshot } from "@harbor/attempt-protocol";
@@ -52,12 +53,15 @@ export async function readStaffPrincipal(
     tenantId: context.learner.tenantId,
     learnerId: context.learner.id,
     displayName: context.learner.displayName,
-    grants: await readActiveStaffGrants(
-      env.HARBOR_DB,
-      context.learner.tenantId,
-      context.learner.id,
-      Date.now(),
-    ),
+    grants:
+      context.session.providerKind === "lti"
+        ? await campusGrants(env, context.session.id)
+        : await readActiveStaffGrants(
+            env.HARBOR_DB,
+            context.learner.tenantId,
+            context.learner.id,
+            Date.now(),
+          ),
     localDemo: false,
   };
 }

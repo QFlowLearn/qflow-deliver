@@ -1712,3 +1712,6 @@ export async function accreditationDownload(program: string, cycle: string, id: 
   if (!response.ok) throw await readRuntimeError(response);
   return response.blob();
 }
+
+export const integrationRequest = <T>(body: Record<string, unknown>) =>
+  postJson<T>("/api/institution/integrations", body);

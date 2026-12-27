@@ -470,6 +470,16 @@ async function upsertLearnerMembershipsFromNrps(input: {
   learnerMembershipsDeactivated: number;
   skippedMembers: number;
 }> {
+  if (
+    await input.db
+      .prepare("SELECT 1 FROM campus_courses WHERE section=?")
+      .bind(input.sectionId)
+      .first()
+  )
+    throw new LaunchRequestError(
+      409,
+      "Preview enrollment changes under Institution → Integrations.",
+    );
   let learnerMembershipsUpserted = 0;
   const syncedLearnerIds: string[] = [];
   const tenantId = await readSectionTenantId(input.db, input.sectionId);
@@ -560,7 +570,7 @@ async function deactivateMissingLearnerMemberships(input: {
   const now = new Date().toISOString();
   const learnerFilter =
     input.activeLearnerIds.length > 0
-      ? `AND learner_id NOT IN (${input.activeLearnerIds.map(() => "?").join(", ")})`
+      ? "AND learner_id NOT IN (SELECT value FROM json_each(?))"
       : "";
   const result = await input.db
     .prepare(
@@ -571,7 +581,14 @@ async function deactivateMissingLearnerMemberships(input: {
          AND status = ?
          ${learnerFilter}`,
     )
-    .bind("inactive", now, input.sectionId, "learner", "active", ...input.activeLearnerIds)
+    .bind(
+      "inactive",
+      now,
+      input.sectionId,
+      "learner",
+      "active",
+      ...(input.activeLearnerIds.length ? [JSON.stringify(input.activeLearnerIds)] : []),
+    )
     .run();
 
   return result.meta.changes ?? 0;

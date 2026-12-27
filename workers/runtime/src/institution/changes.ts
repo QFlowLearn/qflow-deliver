@@ -503,6 +503,16 @@ export async function plan(
         .filter((u) => u.period === scope && selection.includes(u.id))
         .sort((a, b) => Number(a.kind === "course") - Number(b.kind === "course"));
       if (!copy.length) reject("Select cohorts and courses to copy.");
+      const historic = await db
+        .prepare(
+          "SELECT a.title,c.context FROM campus_courses c JOIN institution_exams e ON e.assignment=c.exam JOIN assignments a ON a.id=c.exam JOIN institution_units u ON e.course=u.id WHERE u.tenant=? AND e.course IN (SELECT value FROM json_each(?))",
+        )
+        .bind(tenant, JSON.stringify(copy.map((u) => u.id)))
+        .all<{ title: string; context: string }>();
+      for (const item of historic.results)
+        warnings.push(
+          item.title + " · " + item.context + " · create a new course link and empty grade column.",
+        );
       const ids = new Map(copy.map((u) => [u.id, crypto.randomUUID()]));
       for (const u of copy) {
         const id = ids.get(u.id)!;

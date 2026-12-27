@@ -69,7 +69,7 @@ export async function handleQflowPublishRequest(c: AppContext): Promise<Response
   return qflowPublish({
     request: c.req.raw,
     env: c.env,
-    url: requestUrl(c),
+    url: c.env.HARBOR_PUBLIC_ORIGIN ? new URL(c.env.HARBOR_PUBLIC_ORIGIN) : requestUrl(c),
   });
 }
 

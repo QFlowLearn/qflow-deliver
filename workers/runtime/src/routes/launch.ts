@@ -179,6 +179,16 @@ export async function launchStudentAssignment(input: {
 
   const eligibility = input.eligibility ?? { kind: "harbor-targets" };
   if (eligibility.kind === "harbor-targets") {
+    if (
+      await input.db
+        .prepare("SELECT 1 FROM campus_courses WHERE exam=?")
+        .bind(assignment.id)
+        .first()
+    )
+      throw new LaunchRequestError(
+        403,
+        "Open this assessment from the linked course to keep your gradebook connected.",
+      );
     await requireAssignmentTargetEligibility({
       db: input.db,
       assignmentId: assignment.id,

@@ -37,3 +37,4 @@ export * from "./support";
 export * from "./accreditation";
 export * from "./integrity";
 export * from "./continuation";
+export * from "./campus";

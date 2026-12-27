@@ -35,7 +35,19 @@ export async function publishLtiOutcomeForAttemptResult(input: {
   attemptResultId: string;
   resultFinalizationId: string;
   scoredAt?: string;
+  approvedReturn?: boolean;
 }): Promise<void> {
+  // Managed courses release only the reviewed selection, including after rescoring.
+  if (
+    !input.approvedReturn &&
+    (await input.db
+      .prepare(
+        "SELECT 1 FROM attempt_entries a JOIN campus_courses c ON c.exam=a.assignment_id WHERE a.id=?",
+      )
+      .bind(input.attemptId)
+      .first())
+  )
+    return;
   // A replay of the same finalized submission must not post another grade.
   // Explicit rescoring uses the original finalization with a new scoredAt.
   if (

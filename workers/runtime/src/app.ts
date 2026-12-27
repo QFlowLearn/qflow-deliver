@@ -2,6 +2,7 @@ import { qualification } from "./readiness/qualification";
 import { accreditation } from "./accreditation/routes";
 import { prepared } from "./continuation/routes";
 import { desk, studentHelp } from "./support/routes";
+import { campus } from "./institution/campus";
 import { institution } from "./institution/routes";
 import { Hono } from "hono";
 import type { Env } from "./env";
@@ -34,6 +35,7 @@ export function createApp(input: {
   app.route("/api/lti", createPublicLtiRoutes());
   app.post("/api/accessibility", qualification);
   app.post("/api/accreditation", accreditation);
+  app.post("/api/institution/integrations", campus);
   app.get("/api/institution", institution);
   app.post("/api/institution", institution);
   app.post("/api/student/continuation", prepared);

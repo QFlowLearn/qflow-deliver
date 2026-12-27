@@ -1,3 +1,4 @@
+import { Integrations } from "./Integrations";
 import { Accessibility } from "./Accessibility";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type {
@@ -92,7 +93,16 @@ export function InstitutionPage() {
   const tabs = [
     ...(data
       ? data.admin
-        ? ["Structure", "Enrollment", "Access", "Policies", "Rollover", "Activity", "Accessibility"]
+        ? [
+            "Structure",
+            "Enrollment",
+            "Access",
+            "Policies",
+            "Integrations",
+            "Rollover",
+            "Activity",
+            "Accessibility",
+          ]
         : ["Enrollment", "Access", "Activity"]
       : []),
     ...(annual ? ["Annual review"] : []),
@@ -120,7 +130,9 @@ export function InstitutionPage() {
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {busy && <p role="status">Loading…</p>}
-      {page === "Accessibility" && data?.admin ? (
+      {page === "Integrations" && data?.admin ? (
+        <Integrations data={data} />
+      ) : page === "Accessibility" && data?.admin ? (
         <Accessibility />
       ) : page === "Accreditation" && register ? (
         <Accreditation />
