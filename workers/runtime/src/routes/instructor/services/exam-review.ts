@@ -140,6 +140,16 @@ export async function readExamReview(db: D1Database, assignmentId: string): Prom
     criteriaEvent?.type === "criteria"
       ? criteriaEvent.criteria
       : { maxCorrectPercent: 40, belowCorrelation: 0 };
+  const visual = new Set(
+    (
+      await db
+        .prepare(
+          "SELECT item_id FROM assessment_item_metadata WHERE assessment_version_id=? AND item_type IN ('qti-hotspot-interaction','qti-select-point-interaction','qti-graphic-gap-match-interaction')",
+        )
+        .bind(versionId)
+        .all<{ item_id: string }>()
+    ).results.map((r) => r.item_id),
+  );
   const items = analysis.map((row): ExamReviewItem => {
     const events = history.filter((e) => "itemId" in e.command && e.command.itemId === row.itemId);
     const reasons = statisticalReasons(row.original, criteria);
@@ -158,6 +168,7 @@ export async function readExamReview(db: D1Database, assignmentId: string): Prom
       last.amendmentId === (activeCorrection?.id ?? null) &&
       last.attemptCount === row.answeredCount + row.skippedCount;
     return {
+      ...(visual.has(row.itemId) ? { visual: true } : {}),
       analysis: row,
       history: events,
       reasons,

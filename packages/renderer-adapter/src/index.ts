@@ -1,3 +1,4 @@
+import { visualViewer } from "./visual-viewer";
 import type {
   HarborQti3ColorTheme,
   RendererPnpAccommodation,
@@ -156,7 +157,9 @@ export class QtiRendererHost extends HTMLElement implements RendererHostHandle {
     this.bindEvents();
   }
 
+  private closeViewer?: () => void;
   disconnectedCallback(): void {
+    this.closeViewer?.();
     render(null, this.canvasElement);
   }
 
@@ -174,6 +177,7 @@ export class QtiRendererHost extends HTMLElement implements RendererHostHandle {
       itemHref: configuration.itemHref,
       assets: configuration.assets,
     });
+    this.closeViewer?.();
     this.renderPlayer(
       configuration.adaptive ? renderReleasedAdaptiveFeedback(xml) : xml,
       buildLoadOptions(configuration, assetResolvers),
@@ -313,6 +317,13 @@ export class QtiRendererHost extends HTMLElement implements RendererHostHandle {
         onReady: () => {
           normalizeRenderedMediaObjects(this.canvasElement);
           hideGeneratedChoiceHeadings(this.canvasElement, xml);
+          this.closeViewer?.();
+          this.closeViewer = visualViewer(this.canvasElement, xml, this.playerHandle, () => {
+            this.dispatchEvent(
+              new CustomEvent("response-preview", { detail: this.playerHandle.serialize() }),
+            );
+            this.dispatchEvent(new CustomEvent("renderer-interaction-observed"));
+          });
           this.dispatchEvent(new CustomEvent("item-ready"));
         },
         onSuspend: (detail) => {

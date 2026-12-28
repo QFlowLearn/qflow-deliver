@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<qti-assessment-item xmlns="http://www.imsglobal.org/xsd/imsqtiasi_v3p0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqtiasi_v3p0     https://purl.imsglobal.org/spec/qti/v3p0/schema/xsd/imsqti_asiv3p0p1_v1p0.xsd" identifier="labels" title="Graphic Gap Match" time-dependent="false" xml:lang="en-US">
+  <qti-response-declaration identifier="RESPONSE" cardinality="multiple" base-type="directedPair">
+    <qti-correct-response>
+      <qti-value>A T1</qti-value>
+      <qti-value>B T2</qti-value>
+    </qti-correct-response>
+
+  <qti-mapping default-value="0" upper-bound="2">
+    <qti-map-entry map-key="A T1" mapped-value="1"/>
+    <qti-map-entry map-key="B T2" mapped-value="1"/>
+  </qti-mapping>
+  </qti-response-declaration>
+  <qti-outcome-declaration identifier="SCORE" cardinality="single" base-type="float"/>
+
+
+  <qti-outcome-declaration identifier="MAXSCORE" cardinality="single" base-type="float"><qti-default-value><qti-value>2</qti-value></qti-default-value></qti-outcome-declaration>
+  <qti-item-body>
+      <p class="qflow-figure-row-free-0-"><strong>After</strong></p>
+    <qti-graphic-gap-match-interaction response-identifier="RESPONSE" class="qti-choices-top" data-choices-container-width="300" max-associations="2">
+      <qti-prompt><p>Drag each label to the correct region.</p></qti-prompt>
+      <object data="after.png" alt="Background image" type="image/png" width="2400" height="1600"/>
+      <qti-gap-text identifier="A" match-max="1">Bolt</qti-gap-text>
+      <qti-gap-text identifier="B" match-max="1">Plate</qti-gap-text>
+      <qti-associable-hotspot identifier="T1" shape="rect" coords="50,50,150,120" match-max="1"/>
+      <qti-associable-hotspot identifier="T2" shape="rect" coords="200,50,300,120" match-max="1"/>
+    </qti-graphic-gap-match-interaction>
+  </qti-item-body>
+  <qti-response-processing template="https://purl.imsglobal.org/spec/qti/v3p0/rptemplates/map_response"/>
+
+</qti-assessment-item>

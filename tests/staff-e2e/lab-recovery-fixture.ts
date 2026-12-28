@@ -15,7 +15,7 @@ export async function seedRecoveryExam(
     timeLimitSeconds: 1800,
     gracePeriodSeconds: 0,
   },
-  team = false,
+  team: boolean | "visual" = false,
 ) {
   const username = `recovery-${crypto.randomUUID()}`;
   const account = await request.post(`${api}/internal/auth/password/accounts`, {
@@ -38,7 +38,10 @@ export async function seedRecoveryExam(
   )
     throw new Error("Invalid candidate fixture");
   const zip = new JSZip();
-  if (team) {
+  if (team === "visual") {
+    const dir = "tests/fixtures/qti/visual";
+    for (const name of readdirSync(dir)) zip.file(name, readFileSync(path.resolve(dir, name)));
+  } else if (team) {
     const dir = "tests/fixtures/qti/author-teams";
     for (const name of [
       "imsmanifest.xml",

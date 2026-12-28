@@ -1,3 +1,4 @@
+import { FigureReview } from "./FigureReview";
 import { useEffect, useState } from "preact/hooks";
 import {
   NEXT_USE_ACTIONS,
@@ -376,6 +377,9 @@ function ReviewDetail({
         <p>
           Active correction · {describeCorrection(activeCorrection)} · {activeCorrection.reason}
         </p>
+      )}
+      {item.visual && (
+        <FigureReview key={analysis.itemId} assignment={assignmentId} id={analysis.itemId} />
       )}
       <details open>
         <summary>Response distribution</summary>

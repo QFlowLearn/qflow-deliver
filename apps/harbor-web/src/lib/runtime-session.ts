@@ -1738,3 +1738,26 @@ export function teamActivity(id: string, body?: object) {
   type View = import("@harbor/attempt-protocol").TeamView | null;
   return body ? postJson<View>(path, body) : getJson<View>(path);
 }
+
+export async function loadFigure(assignment: string, item: string) {
+  const path =
+    "/api/instructor/assignments/" +
+    encodeURIComponent(assignment) +
+    "/exam-review?figure=" +
+    encodeURIComponent(item);
+  const data = await getJson<{
+    asset: string;
+    version: string;
+    href: string;
+    points: boolean;
+    choices: { id: string; label: string; shape?: string; coords?: string }[];
+    width: number;
+    height: number;
+    answers: string[][];
+  }>(path);
+  const response = await fetch(path + "&asset=" + encodeURIComponent(data.asset), {
+    headers: await createRuntimeContextHeaders(),
+  });
+  if (!response.ok) throw await readRuntimeError(response);
+  return { ...data, url: URL.createObjectURL(await response.blob()) };
+}

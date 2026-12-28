@@ -1,3 +1,6 @@
+import { getTestEnv } from "./lti-test-environment";
+import component from "../../../tests/fixtures/qti/visual/component.xml?raw";
+import labels from "../../../tests/fixtures/qti/visual-labels.xml?raw";
 import { describe, expect, it } from "vitest";
 import type { AttemptSubmissionMaterializationInput } from "@harbor/attempt-protocol";
 import {
@@ -8,6 +11,56 @@ import {
 import { scoreSubmissionWithAuthoritativeQti } from "../src/results/qti-server-scoring";
 
 describe("authoritative qti server scoring", () => {
+  it("scores Author figures against the archived region and pair mappings", async () => {
+    const bucket = getTestEnv().CONTENT_BUCKET;
+    for (const [itemId, xml, maximum, cases] of [
+      [
+        "component",
+        component,
+        1,
+        [
+          ["1200 800", 1],
+          ["1300 900", 1],
+          ["1301 900", 0],
+        ],
+      ],
+      [
+        "labels",
+        labels,
+        2,
+        [
+          [["A T1", "B T2"], 2],
+          [["B T2"], 1],
+          [["A T2", "B T1"], 0],
+          [["A T1", "A T1"], null],
+        ],
+      ],
+    ] as const) {
+      const objectKey = "figures/" + itemId + ".xml";
+      await bucket.put(objectKey, xml);
+      for (const [answer, score] of cases) {
+        const scoring = scoreSubmissionWithAuthoritativeQti({
+          bucket,
+          manifest: createManifest({ itemId, objectKey }),
+          materialization: createMaterialization(itemId, [
+            { identifier: "RESPONSE", value: typeof answer === "string" ? answer : [...answer] },
+          ]),
+          scoredAt: "2026-05-25T12:00:00.000Z",
+        });
+        if (score === null) {
+          await expect(scoring).rejects.toThrow(/matchMax/);
+          continue;
+        }
+        const result = await scoring;
+        expect(result.items[itemId].outcomeVariables).toEqual(
+          expect.arrayContaining([
+            { identifier: "SCORE", value: score },
+            { identifier: "MAXSCORE", value: maximum },
+          ]),
+        );
+      }
+    }
+  });
   it("materializes zero score for unprocessed media items that declare SCORE", async () => {
     const scored = await scoreSubmissionWithAuthoritativeQti({
       bucket: createTextBucket({

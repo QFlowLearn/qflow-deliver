@@ -1,3 +1,4 @@
+import { reviewFigure } from "./figure";
 import { shareReview } from "../../qflow/review-evidence";
 import { withAssignment, type InstructorContext } from "../context";
 import { readJsonObject } from "../../route-request-utils";
@@ -6,6 +7,8 @@ import { parseReviewCommand, readExamReview, recordExamReview } from "../service
 export function handleExamReview(c: InstructorContext) {
   c.header("Cache-Control", "private, no-store");
   return withAssignment(c, async (scope, assignmentId) => {
+    const figure = c.req.query("figure");
+    if (figure && c.req.method === "GET") return reviewFigure(c, assignmentId, figure);
     const command = c.req.method === "GET" ? null : await readJsonObject(c.req.raw);
     const review =
       command && command.type !== "share-author"

@@ -970,6 +970,7 @@ export interface ExamReviewEvent {
 
 export type ExamReviewReason = "difficulty" | "correlation" | "manual" | "adjustment";
 export interface ExamReviewItem {
+  visual?: boolean;
   analysis: InstructorAssignmentReportingItemRow;
   reasons: ExamReviewReason[];
   state: "open" | "reviewed" | "unflagged";

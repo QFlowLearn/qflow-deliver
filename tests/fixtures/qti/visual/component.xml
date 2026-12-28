@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<qti-assessment-item xmlns="http://www.imsglobal.org/xsd/imsqtiasi_v3p0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqtiasi_v3p0     https://purl.imsglobal.org/spec/qti/v3p0/schema/xsd/imsqti_asiv3p0p1_v1p0.xsd" identifier="component" title="Select Point" time-dependent="false" xml:lang="en-US">
+  <qti-response-declaration identifier="RESPONSE" cardinality="single" base-type="point">
+    <qti-correct-response>
+      <qti-value>1200 800</qti-value>
+    </qti-correct-response>
+    <qti-area-mapping default-value="0" upper-bound="1">
+      <qti-area-map-entry shape="rect" coords="1100,700,1300,900" mapped-value="1"/>
+    </qti-area-mapping>
+  </qti-response-declaration>
+  <qti-outcome-declaration identifier="SCORE" cardinality="single" base-type="float"/>
+
+
+  <qti-outcome-declaration identifier="MAXSCORE" cardinality="single" base-type="float"><qti-default-value><qti-value>1</qti-value></qti-default-value></qti-outcome-declaration>
+  <qti-item-body>
+    <p>Click the correct location on the image below.</p><p class="qflow-reference"><strong>Before</strong><img src="before.png" alt="Before load"/></p><p class="qflow-figure-row-linked-10-mm"><strong>After</strong></p>
+    <qti-select-point-interaction response-identifier="RESPONSE" max-choices="1">
+      <qti-prompt><p>Select the correct point on the image.</p></qti-prompt>
+      <object data="after.png" alt="After load" type="image/png" width="2400" height="1600"/>
+    </qti-select-point-interaction>
+  </qti-item-body>
+  <qti-response-processing template="https://purl.imsglobal.org/spec/qti/v3p0/rptemplates/map_response_point"/>
+
+</qti-assessment-item>
