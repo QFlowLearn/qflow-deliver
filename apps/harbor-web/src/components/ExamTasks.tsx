@@ -2,11 +2,14 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ReviewWorkspace } from "./ExamReview";
 import { ReportWorkspace } from "./PerformanceReport";
+import { TeamDesk } from "./TeamDesk";
+import { teamDashboard } from "@/lib/runtime-session";
 import { FollowUp } from "./FollowUp";
 
 const tasks = {
   "#exam-overview": "Overview",
   "#exam-review": "Review exam",
+  "#exam-teams": "Teams",
   "#exam-follow-up": "Follow-up",
   "#exam-report": "Performance report",
 };
@@ -21,6 +24,13 @@ export function ExamTasks({
   allowed: boolean | undefined;
   children: ComponentChildren;
 }) {
+  const [teams, setTeams] = useState(false);
+  useLayoutEffect(() => {
+    if (allowed && id)
+      void teamDashboard(id)
+        .then((v) => setTeams(!!v))
+        .catch(() => setTeams(false));
+  }, [allowed, id]);
   const [task, setTask] = useState(current);
   const [filters, setFilters] = useState({ reason: "", state: "", selected: "" });
   const nav = useRef<HTMLElement>(null);
@@ -43,11 +53,13 @@ export function ExamTasks({
     <>
       {(allowed ?? opened) && id && (
         <nav class="exam-tasks" ref={nav} aria-label="Exam results">
-          {Object.entries(tasks).map(([hash, label]) => (
-            <a key={hash} href={hash} aria-current={active === hash ? "page" : undefined}>
-              {label}
-            </a>
-          ))}
+          {Object.entries(tasks)
+            .filter(([hash]) => hash !== "#exam-teams" || teams)
+            .map(([hash, label]) => (
+              <a key={hash} href={hash} aria-current={active === hash ? "page" : undefined}>
+                {label}
+              </a>
+            ))}
         </nav>
       )}
       <div class="analytics-overview" hidden={active !== "#exam-overview"}>
@@ -64,6 +76,7 @@ export function ExamTasks({
         </section>
       )}
       {active === "#exam-report" && <ReportWorkspace assignmentId={id} />}
+      {active === "#exam-teams" && <TeamDesk id={id} />}
       {active === "#exam-follow-up" && <FollowUp assignmentId={id} />}
     </>
   );

@@ -1,3 +1,4 @@
+import { teamImpact as previewTeamImpact } from "./team-session";
 import { readPlan, proposed } from "./follow-up-plan";
 import { evaluate, firstDecision, recordDecision, readStandard, type Standard } from "./standard";
 import { explainDecision, type DecisionChange } from "@harbor/attempt-protocol";
@@ -311,7 +312,22 @@ async function planCorrection(input: CorrectionInput) {
   }
   if (!plans.length)
     throw new LaunchRequestError(409, "No attempt scores can be adjusted for this question.");
+  const teamImpact = await previewTeamImpact(
+    input.db,
+    input.assignmentId,
+    prospectiveAmendments.map((r) => ({
+      item: r.item_id,
+      action: r.action,
+      choice: r.response_match_text,
+    })),
+    plans.map(({ result, projection }) => ({
+      attempt: result.attempt_id,
+      total: projection.amendedTotalScore,
+      max: projection.amendedMaxScore,
+    })),
+  );
   return {
+    teamImpact,
     plans,
     assignment,
     request,
@@ -324,7 +340,7 @@ async function planCorrection(input: CorrectionInput) {
 export async function previewScoreAmendment(
   input: CorrectionInput,
 ): Promise<ScoreAmendmentPreviewResponse> {
-  const { plans, request, supersededAmendmentIds, totalScoredAttemptCount } =
+  const { plans, request, supersededAmendmentIds, totalScoredAttemptCount, teamImpact } =
     await planCorrection(input);
   const attempts = plans.map(({ result, projection }) => ({
     ...(projection.decision ? { decision: projection.decision } : {}),
@@ -350,6 +366,7 @@ export async function previewScoreAmendment(
     })),
   }));
   return {
+    ...(teamImpact ? { teamImpact } : {}),
     assignmentId: input.assignmentId,
     generatedAt: new Date().toISOString(),
     itemId: request.itemId,

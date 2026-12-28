@@ -182,23 +182,7 @@ export async function readDeliveryManifest(input: {
       stageStatus(context.manifest.questionGroups ?? [], fixedOrder?.lockedStages ?? [], id),
     ]),
   );
-  const assessmentInstructions = context.manifest.assessmentInstructions.map((block) => {
-    const content = parseSafeContentProjection(block.content, (reference) => {
-      const resolved = resolvePackageAssetReference(block.assetBaseHref, reference);
-      if (!resolved.ok)
-        throw new LaunchRequestError(409, "Pinned instructions have an invalid asset reference");
-      const asset = Object.values(context.manifest.assets).find(
-        (entry) => entry.href === resolved.href,
-      );
-      if (!asset)
-        throw new LaunchRequestError(409, "Pinned instructions reference an unavailable asset");
-      return buildAssetUrl({ attemptId, assetId: asset.id, deliveryContext }) + resolved.fragment;
-    });
-    if (!content.ok)
-      throw new LaunchRequestError(409, "Pinned instructions contain invalid content");
-    return { ...block, content: content.value };
-  });
-
+  const assessmentInstructions = projectInstructions(context, deliveryContext);
   return Response.json(
     {
       attemptId: context.attemptId,
@@ -440,4 +424,27 @@ async function currentPosition(env: ContentEnv, attemptId: string, manifest: Del
   )
     throw new LaunchRequestError(502, "Invalid current assessment position");
   return session.currentItemRef.itemId;
+}
+
+export function projectInstructions(
+  context: AttemptContentContext,
+  deliveryContext: Parameters<typeof buildAssetUrl>[0]["deliveryContext"],
+) {
+  const { attemptId } = context;
+  return context.manifest.assessmentInstructions.map((block) => {
+    const content = parseSafeContentProjection(block.content, (reference) => {
+      const resolved = resolvePackageAssetReference(block.assetBaseHref, reference);
+      if (!resolved.ok)
+        throw new LaunchRequestError(409, "Pinned instructions have an invalid asset reference");
+      const asset = Object.values(context.manifest.assets).find(
+        (entry) => entry.href === resolved.href,
+      );
+      if (!asset)
+        throw new LaunchRequestError(409, "Pinned instructions reference an unavailable asset");
+      return buildAssetUrl({ attemptId, assetId: asset.id, deliveryContext }) + resolved.fragment;
+    });
+    if (!content.ok)
+      throw new LaunchRequestError(409, "Pinned instructions contain invalid content");
+    return { ...block, content: content.value };
+  });
 }

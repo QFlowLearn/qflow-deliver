@@ -1,3 +1,4 @@
+import { releasedGrades, returnScore } from "../results/team-policy";
 import {
   formatLtiServiceError,
   isLtiAgsLineItemAvailable,
@@ -176,6 +177,20 @@ export async function ensurePendingLtiOutcomeDeliveryForAttemptResult(input: {
     return null;
   }
 
+  const entry = await input.db
+    .prepare(
+      "SELECT assignment_id assignment,actor_id learner,assessment_version_id version FROM attempt_entries WHERE id=?",
+    )
+    .bind(input.attemptId)
+    .first<{ assignment: string; learner: string; version: string }>();
+  if (entry?.assignment) {
+    const grades = await releasedGrades(input.db, entry.assignment, entry.version);
+    if (grades) {
+      const { score, maximum } = returnScore(grades.get(entry.learner));
+      if (score === null) return null;
+      Object.assign(result, { total_score: score, max_score: maximum });
+    }
+  }
   const deliveryId = createDeliveryId(input.resultFinalizationId);
   await upsertOutcomeDelivery({
     db: input.db,
@@ -209,7 +224,13 @@ export function buildPendingLtiOutcomeDeliveryIntentStatement(input: {
          (id, attempt_id, attempt_result_id, result_finalization_id, lti_session_id, status, score_given, score_maximum, submitted_at, delivered_at, error_message, created_at, updated_at)
        SELECT ?, ?, ?, ?, launches.lti_session_id, ?, ?, ?, ?, NULL, NULL, ?, ?
          FROM lti_attempt_launches launches
-        WHERE launches.attempt_id = ?`,
+        WHERE launches.attempt_id = ?
+        AND NOT EXISTS (
+          SELECT 1 FROM attempt_entries e JOIN assessment_item_metadata m
+            ON m.assessment_version_id=e.assessment_version_id
+          WHERE e.id=launches.attempt_id AND e.assignment_id IS NOT NULL
+            AND json_extract(m.metadata_json,'$.teamActivity') IS NOT NULL
+        )`,
     )
     .bind(
       createDeliveryId(input.resultFinalizationId),

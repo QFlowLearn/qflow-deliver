@@ -1,0 +1,62 @@
+.team-readiness {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  margin-block: 1.5rem;
+  text-align: left;
+}
+.team-readiness .team-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+.team-readiness fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.team-readiness fieldset label {
+  display: block;
+  padding: 0.65rem 0;
+}
+.team-readiness legend {
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.team-readiness img {
+  max-width: 100%;
+}
+.team-readiness .team-table {
+  overflow-x: auto;
+}
+.team-readiness table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.team-readiness th,
+.team-readiness td {
+  padding: 0.6rem 0.45rem;
+  border-bottom: 1px solid #8798a955;
+  text-align: left;
+}
+.team-readiness input:not([type="checkbox"], [type="radio"]),
+.team-readiness select {
+  padding: 0.5rem;
+  font: inherit;
+  border: 1px solid #8693a4;
+  border-radius: 0.4rem;
+  max-width: 100%;
+}
+.team-readiness summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.team-readiness h2,
+.team-readiness p {
+  margin: 0;
+}

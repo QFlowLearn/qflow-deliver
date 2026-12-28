@@ -1,3 +1,4 @@
+import { releasedChanges } from "../../results/team-policy";
 import type { AttemptPolicyReadResponse } from "@harbor/attempt-protocol";
 import type { AnswerFeedbackResponse } from "@harbor/content-model";
 import {
@@ -48,6 +49,18 @@ export async function handleAnswerFeedbackRequest(c: AppContext): Promise<Respon
       c.env.ALLOW_UNSAFE_SEB_USER_AGENT_FALLBACK,
     ),
   });
+  const owner = await c.env.HARBOR_DB.prepare(
+    "SELECT actor_id FROM attempt_entries e JOIN assessment_item_metadata m ON m.assessment_version_id=e.assessment_version_id WHERE e.id=? AND e.assignment_id IS NOT NULL AND json_extract(m.metadata_json,'$.teamActivity') IS NOT NULL",
+  )
+    .bind(context.attemptId)
+    .first<{ actor_id: string }>();
+  if (
+    owner &&
+    owner.actor_id !==
+      (await (await import("../auth/session")).readHarborSessionContext(c.req.raw, c.env))?.learner
+        .id
+  )
+    throw new LaunchRequestError(403, "Sign in to see your feedback.");
   const released = await readReleasedAnswerFeedback(c.env, context, deliveryContext, {
     includeReview: c.req.query("review") === "1",
   });
@@ -74,8 +87,18 @@ export async function readReleasedAnswerFeedback(
     items: [],
     assetIds: new Set<string>(),
   });
+  const gate =
+    await env.HARBOR_DB.prepare(`SELECT json_extract(m.metadata_json,'$.teamActivity.explain') explain,
+ e.assignment_id assignment, json_extract(m.metadata_json,'$.teamActivity.edition') edition
+ FROM attempt_entries e JOIN assessment_item_metadata m ON e.assessment_version_id=m.assessment_version_id WHERE e.id=? AND e.assignment_id IS NOT NULL AND json_extract(m.metadata_json,'$.teamActivity') IS NOT NULL`)
+      .bind(context.attemptId)
+      .first<{ explain: number; assignment: string; edition: string }>();
+  if (gate && !gate.explain) return none("withheld");
+  const changes = gate ? await releasedChanges(env.HARBOR_DB, gate.assignment, gate.edition) : [];
+  if (!changes) return none("withheld");
   const candidates = Object.values(context.manifest.items).filter(
     (item) =>
+      !changes.some((change) => change.item === item.id) &&
       (options.includeReview || item.itemSessionControl?.showFeedback === true) &&
       (options.requestedAssetId === undefined ||
         readFeedbackAssetIds(item.feedbackAssetIds).includes(options.requestedAssetId)),

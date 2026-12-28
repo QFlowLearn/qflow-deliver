@@ -1,3 +1,4 @@
+import { releasedChanges, readTeamPolicy } from "../../results/team-policy";
 import { readHarborSessionContext } from "../auth/session";
 import { learnerChecklist } from "../../advising/released";
 import { summarizeStagedAssessment, type AttemptVariableSnapshot } from "@harbor/attempt-protocol";
@@ -88,7 +89,14 @@ export async function readAttemptHistory(input: {
     .filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== null)
     .sort((left, right) => right.submittedAt.localeCompare(left.submittedAt));
 
+  const teams =
+    context.assignment_id &&
+    (await readTeamPolicy(input.env.HARBOR_DB, context.assessment_version_id));
+  if (teams && context.actor_id !== input.learnerId) return new Response(null, { status: 403 });
+  const held =
+    teams && !(await releasedChanges(input.env.HARBOR_DB, context.assignment_id!, teams.edition));
   const followUp =
+    !held &&
     context.assignment_id &&
     context.actor_kind === "student-learner" &&
     context.actor_id &&
@@ -111,7 +119,19 @@ export async function readAttemptHistory(input: {
       displayName: context.actor_display_name,
       learnerId: context.actor_kind === "student-learner" ? context.actor_id : null,
     },
-    attempts,
+    ...(teams ? { teamActivity: true } : {}),
+    attempts: held
+      ? attempts.map((a) => ({
+          ...a,
+          releases: [],
+          totalScore: null,
+          maxScore: null,
+          stagedAssessment: null,
+          latestScoreRevision: null,
+          scoredItemCount: 0,
+          items: [],
+        }))
+      : attempts,
   };
 
   return Response.json(payload, { status: 200, headers: { "Cache-Control": "private, no-store" } });

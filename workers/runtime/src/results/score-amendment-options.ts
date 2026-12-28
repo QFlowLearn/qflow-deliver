@@ -77,10 +77,45 @@ export async function readScoreAmendmentOptions(
   const parsed = parseQtiXml(await source.text());
   if (!parsed.ok || !parsed.document) return unsupported("Cannot verify the delivered question.");
   const item = parsed.document.item;
+  const { maximum, originalKey, choices } = verifiedChoice(item, spec.identifier);
+  let omitted = 0;
+  for (const row of rows.results) {
+    if (
+      row.assessment_version_id !== first.version ||
+      row.summary_source !== "authoritative-qti-snapshot" ||
+      row.possible !== maximum
+    )
+      return unsupported(
+        "All attempts must have authoritative scores with the verified maximum from this exam version.",
+      );
+    const selected = selectedChoice(row);
+    if (row.original !== (selected === originalKey ? maximum : 0))
+      return unsupported("Original scores disagree with the delivered key.");
+    if (selected === null) {
+      omitted++;
+      continue;
+    }
+    const choice = choices.find((c) => c.id === selected);
+    if (!choice) return unsupported("A recorded choice is missing from the delivered question.");
+    choice.count++;
+  }
+  const grades = await db
+    .prepare(
+      `SELECT d.status, COUNT(*) AS count FROM lti_outcome_deliveries d JOIN attempt_results r ON r.id=d.attempt_result_id WHERE r.assignment_id=? GROUP BY d.status`,
+    )
+    .bind(assignmentId)
+    .all<{ status: string; count: number }>();
+  return { versionId: first.version, originalKey, choices, omitted, gradeReturns: grades.results };
+}
+
+export function verifiedChoice(
+  item: import("@longsightgroup/qti3-core").QtiAssessmentItem,
+  identifier: string,
+) {
   const interaction = item.interactions[0];
   const declaration = item.responseDeclarations[0];
   if (
-    item.identifier !== spec.identifier ||
+    item.identifier !== identifier ||
     item.templateProcessing ||
     item.interactions.length !== 1 ||
     interaction.type !== "choice" ||
@@ -141,32 +176,5 @@ export async function readScoreAmendmentOptions(
     new Set(choices.map((c) => c.id)).size !== choices.length
   )
     return unsupported("Cannot verify the original answer key.");
-  let omitted = 0;
-  for (const row of rows.results) {
-    if (
-      row.assessment_version_id !== first.version ||
-      row.summary_source !== "authoritative-qti-snapshot" ||
-      row.possible !== maximum
-    )
-      return unsupported(
-        "All attempts must have authoritative scores with the verified maximum from this exam version.",
-      );
-    const selected = selectedChoice(row);
-    if (row.original !== (selected === originalKey ? maximum : 0))
-      return unsupported("Original scores disagree with the delivered key.");
-    if (selected === null) {
-      omitted++;
-      continue;
-    }
-    const choice = choices.find((c) => c.id === selected);
-    if (!choice) return unsupported("A recorded choice is missing from the delivered question.");
-    choice.count++;
-  }
-  const grades = await db
-    .prepare(
-      `SELECT d.status, COUNT(*) AS count FROM lti_outcome_deliveries d JOIN attempt_results r ON r.id=d.attempt_result_id WHERE r.assignment_id=? GROUP BY d.status`,
-    )
-    .bind(assignmentId)
-    .all<{ status: string; count: number }>();
-  return { versionId: first.version, originalKey, choices, omitted, gradeReturns: grades.results };
+  return { maximum, originalKey, choices };
 }

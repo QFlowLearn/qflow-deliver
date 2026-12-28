@@ -1727,3 +1727,14 @@ export const integrationRequest = <T>(body: Record<string, unknown>) =>
 
 export const dayRequest = <T>(body: Record<string, unknown>) =>
   postJson<T>("/api/institution/day", body);
+
+export function teamDashboard(id: string, body?: object) {
+  const path = "/api/instructor/assignments/" + encodeURIComponent(id) + "/teams";
+  type View = import("@harbor/attempt-protocol").TeamDashboard | null;
+  return body ? postJson<View>(path, body) : getJson<View>(path);
+}
+export function teamActivity(id: string, body?: object) {
+  const path = "/api/attempts/" + encodeURIComponent(id) + "/teams";
+  type View = import("@harbor/attempt-protocol").TeamView | null;
+  return body ? postJson<View>(path, body) : getJson<View>(path);
+}

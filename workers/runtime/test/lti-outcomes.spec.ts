@@ -12,7 +12,11 @@ import {
 import { createMockLTIPayload, testSession } from "@longsightgroup/lti-tool/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { syncLtiNrpsMembersForAttempt } from "../src/lti/nrps-sync";
-import { publishLtiOutcomeForAttemptResult } from "../src/lti/outcomes";
+import {
+  buildPendingLtiOutcomeDeliveryIntentStatement,
+  ensurePendingLtiOutcomeDeliveryForAttemptResult,
+  publishLtiOutcomeForAttemptResult,
+} from "../src/lti/outcomes";
 import {
   ADMIN_HEADERS,
   countRows,
@@ -307,6 +311,51 @@ beforeEach(async () => {
 });
 
 describe("lti outcome delivery", () => {
+  it("holds private scores out of both LTI queues and uses only the released team grade", async () => {
+    const ids = await seedLtiResult({ totalScore: 7, maxScore: 10 });
+    const db = getTestEnv().HARBOR_DB;
+    const now = new Date().toISOString();
+    await db
+      .prepare("UPDATE attempt_entries SET assignment_id='assign_lti_outcome' WHERE id=?")
+      .bind(ids.attemptId)
+      .run();
+    const learner = await db
+      .prepare("SELECT actor_id FROM attempt_entries WHERE id=?")
+      .bind(ids.attemptId)
+      .first<string>("actor_id");
+    await db
+      .prepare(
+        "INSERT INTO assessment_item_metadata(id,assessment_version_id,item_id,metadata_json,created_at) VALUES('team','vers_lti_outcome','one',?,?)",
+      )
+      .bind(JSON.stringify({ teamActivity: { edition: "class" } }), now)
+      .run();
+    await buildPendingLtiOutcomeDeliveryIntentStatement({
+      ...ids,
+      db,
+      totalScore: 7,
+      maxScore: 10,
+      finalizedAt: now,
+      now,
+    }).run();
+    const enqueue = () => ensurePendingLtiOutcomeDeliveryForAttemptResult({ ...ids, db });
+    expect(await enqueue()).toBeNull();
+    const queued = () =>
+      db
+        .prepare("SELECT score_given,score_maximum FROM lti_outcome_deliveries WHERE attempt_id=?")
+        .bind(ids.attemptId)
+        .first();
+    expect(await queued()).toBeNull();
+    for (const combined of [76, 66]) {
+      await db
+        .prepare(
+          "INSERT INTO team_activity_events(assignment_id,edition,kind,actor,payload,recorded_at) VALUES('assign_lti_outcome','class','release','lead',?,?)",
+        )
+        .bind(JSON.stringify({ report: { grades: [{ learner, status: "Ready", combined }] } }), now)
+        .run();
+      await enqueue();
+      expect(await queued()).toEqual({ score_given: combined, score_maximum: 100 });
+    }
+  });
   it("skips grade passback for a sequenced assessment before contacting the LMS", async () => {
     const ids = await seedLtiResult();
     const runtime = getTestEnv();

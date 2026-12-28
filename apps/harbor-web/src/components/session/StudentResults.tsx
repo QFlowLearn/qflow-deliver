@@ -162,6 +162,7 @@ export function Completion(props: Navigation) {
   );
 }
 
+import { TeamDiscussion } from "./TeamDiscussion";
 export default function StudentResults(props: Navigation) {
   const {
     assessmentHistory,
@@ -202,6 +203,9 @@ export default function StudentResults(props: Navigation) {
             <summary>Practice reference</summary>
             <code data-testid="practice-reference">{latest.attemptId}</code>
           </details>
+        )}
+        {latest && history?.teamActivity && (
+          <TeamDiscussion key={latest.attemptId} id={latest.attemptId} />
         )}
         {history?.followUp?.length ? (
           <StudentChecklist

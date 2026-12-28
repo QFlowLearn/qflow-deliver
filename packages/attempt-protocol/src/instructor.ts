@@ -614,6 +614,11 @@ export interface ScoreAmendmentPreviewAttempt {
 }
 
 export interface ScoreAmendmentPreviewResponse {
+  teamImpact?: {
+    combined: { name: string; before: number | null; after: number | null }[];
+    conflicts: string[];
+    teams: { team: string; before: number; after: number }[];
+  };
   assignmentId: string;
   generatedAt: string;
   itemId: string;

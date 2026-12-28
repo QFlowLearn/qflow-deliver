@@ -1,3 +1,4 @@
+import { studentTeams } from "../team-readiness";
 import { Hono } from "hono";
 import type { Env } from "../../env";
 import { handleAttemptEventRequest } from "../attempt-events";
@@ -10,6 +11,8 @@ import {
 export function createStudentAttemptRoutes(): Hono<{ Bindings: Env }> {
   const attempts = new Hono<{ Bindings: Env }>();
 
+  attempts.get("/attempts/:attemptId/teams", studentTeams);
+  attempts.post("/attempts/:attemptId/teams", studentTeams);
   attempts.post("/attempts/:attemptId/events", handleAttemptEventRequest);
   attempts.get("/attempts/:attemptId/policy", handleAttemptPolicyRequest);
   attempts.post(

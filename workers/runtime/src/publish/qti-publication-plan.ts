@@ -1,3 +1,4 @@
+import { teamPolicy } from "../results/team-policy";
 import { standardFromPackage } from "../results/standard";
 import {
   type AssessmentRecord,
@@ -251,6 +252,7 @@ export async function buildQtiPublicationPlan(
     ),
   ];
 
+  const teams = teamPolicy(input.preparedPackage.items, !!input.preparedPackage.testSequence);
   const policy = standardFromPackage(
     input.preparedPackage.items,
     !!input.preparedPackage.testSequence,
@@ -273,6 +275,7 @@ export async function buildQtiPublicationPlan(
         href: item.href,
         standardCount: item.standards.length,
         interactionNames: item.interactions.map((i) => i.qtiName),
+        ...(teams && index === 0 ? { teamActivity: teams } : {}),
         ...(policy && index === 0 ? { passingStandard: policy } : {}),
         timeDependent: item.timeDependent,
         durationExpressionTypes: item.durationExpressionTypes,

@@ -1,3 +1,6 @@
+import { releasedGrades, returnScore } from "../src/results/team-policy";
+import { teamPackage } from "./team-package";
+import type { TeamDashboard, TeamView } from "@harbor/attempt-protocol";
 import amendedXml from "../../../tests/fixtures/qti/author-standard/amended.xml?raw";
 import { scoreSubmissionWithAuthoritativeQti } from "../src/results/qti-server-scoring";
 import type { DeliveryManifest } from "@harbor/content-model";
@@ -2771,3 +2774,316 @@ it("shares only the authorized completed administration, suppresses small groups
   expect((await read(program)).status).toBe(404);
   expect((await read()).status).toBe(404);
 }, 60000);
+it("team readiness preserves 24 private records, six shared submissions and amended release history", async () => {
+  const db = getTestEnv().HARBOR_DB,
+    bucket = getTestEnv().CONTENT_BUCKET;
+  const res = await workerExports.default.fetch(
+    new Request("https://harbor.local/internal/publish?assessmentSlug=teams", {
+      method: "POST",
+      headers: {
+        "content-type": "application/zip",
+        "x-harbor-package-name": "teams.zip",
+        "x-harbor-tenant-id": SCORE_AMENDMENTS_TENANT_ID,
+      },
+      body: await teamPackage(),
+    }),
+  );
+  expect(res.status, await res.clone().text()).toBe(201);
+  const published = await res.json<{ assessmentId: string; assessmentVersionId: string }>();
+  const { assessmentVersionId } = published;
+  const learners: { id: string; displayName: string; cookie: string }[] = [];
+  for (let n = 0; n < 24; n++) {
+    const input = {
+      db,
+      tenantId: SCORE_AMENDMENTS_TENANT_ID,
+      providerKind: "institutional-sso" as const,
+      issuer: "https://institution.harbor.local",
+      subject: "team" + n,
+      displayName: "Student " + n,
+      email: "team" + n + "@example.edu",
+    };
+    const learner = await ensureLearnerIdentity(input);
+    const session = await createHarborSession({ ...input, learner });
+    learners.push({
+      ...learner,
+      cookie: await buildSessionCookieHeader(
+        session.id,
+        env.BOOTSTRAP_SIGNING_SECRET,
+        session.expiresAt,
+      ),
+    });
+  }
+  const { assignmentId } = await createExam(learners, 10, "assign_teams_exam", published);
+  const path = "/api/instructor/assignments/" + assignmentId;
+  async function staff(body?: object, status = 200) {
+    const r = body ? await postJson(path + "/teams", body) : await getJson(path + "/teams");
+    expect(r.status, await r.clone().text()).toBe(status);
+    return r.json<TeamDashboard>();
+  }
+  const members = learners.map((l, n) => ({
+    learner: l.id,
+    team: "Team " + (1 + Math.floor(n / 4)),
+    participation: "present",
+    reason: "",
+    recorder: n % 4 === 0,
+  }));
+  await staff({ action: "roster", members: [members[1], ...members.slice(1)] }, 409);
+  await staff({ action: "roster", members });
+  await staff({ action: "open" }, 409);
+  const manifestKey = await db
+    .prepare("SELECT manifest_object_key FROM assessment_versions WHERE id=?")
+    .bind(assessmentVersionId)
+    .first<string>("manifest_object_key");
+  const manifest = await (await bucket.get(manifestKey!))!.json<DeliveryManifest>();
+  const ids = manifest.itemOrder;
+  expect(ids).toHaveLength(10);
+  for (const resource of Object.values(manifest.items))
+    expect(await (await bucket.get(resource.deliveryObjectKey!))!.text()).not.toMatch(
+      /qflow-teams|qti-correct-response/,
+    );
+  const attempts: string[] = [];
+  const now = new Date().toISOString();
+  for (const [n, user] of learners.entries()) {
+    const { attemptId } = await createAssignedAttempt({
+      assignmentId,
+      assessmentVersionId,
+      learnerId: user.id,
+      displayName: user.displayName,
+    });
+    attempts.push(attemptId);
+    if (n === 23) {
+      await db
+        .prepare(
+          "INSERT INTO assignment_learner_overrides(id,assignment_id,learner_id,policy_overrides_json,created_by_role,created_by_id,updated_by_role,updated_by_id,created_at,updated_at) VALUES(?,?,?,?,'instructor','lead','instructor','lead',?,?)",
+        )
+        .bind(
+          crypto.randomUUID(),
+          assignmentId,
+          user.id,
+          JSON.stringify({ additionalTimeSeconds: 900 }),
+          now,
+          now,
+        )
+        .run();
+      expect((await staff()).members.find((m) => m.learner === user.id)).toMatchObject({
+        state: "In progress",
+        adjustments: "+15 min",
+      });
+      await staff({ action: "open" }, 409);
+    }
+    const scored = await scoreSubmissionWithAuthoritativeQti({
+      bucket,
+      manifest,
+      scoredAt: now,
+      materialization: {
+        itemOrder: ids,
+        testState: null,
+        partStates: {},
+        sectionStates: {},
+        items: Object.fromEntries(
+          ids.map((id, i) => [
+            id,
+            {
+              itemId: id,
+              itemIdentifier: id,
+              itemTitle: id,
+              capturedAt: now,
+              responseVariables: [{ identifier: "RESPONSE", value: i < (n ? 9 : 7) ? "a" : "b" }],
+              outcomeVariables: [],
+              validationMessages: [],
+            },
+          ]),
+        ),
+      },
+    });
+    const credit = (id: string) =>
+      Number(scored.items[id].outcomeVariables.find((v) => v.identifier === "SCORE")?.value);
+    const total = ids.reduce((sum, id) => sum + credit(id), 0);
+    expect(total).toBe(n ? 9 : 7);
+    const { resultId } = await seedScoredResult({
+      assignmentId,
+      assessmentVersionId,
+      attemptId,
+      responseSummary: "",
+      score: total,
+      maxScore: 10,
+    });
+    await db.batch([
+      db.prepare("DELETE FROM attempt_result_items WHERE attempt_result_id=?").bind(resultId),
+      ...ids.map((id, i) =>
+        db
+          .prepare(
+            "INSERT INTO attempt_result_items(id,attempt_result_id,item_position,item_id,item_identifier,item_title,answered,response_variables_json,score,max_score,outcome_variables_json,created_at) VALUES(?,?,?,?,?,'Question',1,?,?,1,'[]',?)",
+          )
+          .bind(
+            resultId + i,
+            resultId,
+            i,
+            id,
+            id,
+            JSON.stringify(scored.items[id].responseVariables),
+            credit(id),
+            now,
+          ),
+      ),
+    ]);
+  }
+  const request = (n: number, body?: object, route = "teams", as = n) =>
+    workerExports.default.fetch(
+      new Request("https://harbor.local/api/attempts/" + attempts[n] + "/" + route, {
+        headers: { cookie: learners[as].cookie, "content-type": "application/json" },
+        method: body ? "POST" : "GET",
+        body: body ? JSON.stringify({ ...body, confirmed: true }) : undefined,
+      }),
+    );
+  async function student(n: number, body?: object, status = 200) {
+    const r = await request(n, body);
+    expect(r.status, await r.clone().text()).toBe(status);
+    return r.json<TeamView>();
+  }
+  expect(await student(0)).toBeNull();
+  expect((await request(0, undefined, "teams", 1)).status).toBe(403);
+  expect(
+    (await (await request(0, undefined, "history")).json<AssignmentHistoryResponse>()).attempts[0],
+  ).toMatchObject({ totalScore: null, items: [] });
+  expect(await (await request(0, undefined, "feedback?review=1")).json()).toMatchObject({
+    status: "withheld",
+    items: [],
+  });
+  await staff({ action: "open" });
+  const answer = (n: number, i: number, choice: string, status = 200) =>
+    student(n, { action: "try", choice, item: ids[i] }, status);
+  await answer(1, 0, "a", 409);
+  const linkedScore = async () =>
+    returnScore((await releasedGrades(db, assignmentId, assessmentVersionId))?.get(learners[0].id));
+  expect((await linkedScore()).score).toBeNull();
+  await expect(
+    createAssignedAttempt({
+      assignmentId,
+      assessmentVersionId,
+      learnerId: learners[0].id,
+      displayName: learners[0].displayName,
+    }),
+  ).rejects.toThrow(/closed/);
+  const first = await answer(0, 0, "a");
+  expect(first.questions[0].closed).toBe(true);
+  expect(JSON.stringify(first)).not.toMatch(/"key"|"earned"|Student 1|privateScore|solution/);
+  expect((await student(1)).questions[0].tries).toEqual(["a"]);
+  expect((await student(4)).questions[0].tries).toEqual([]);
+  await staff({ action: "transfer", learner: learners[1].id, reason: "Recorder moved seats" });
+  await answer(0, 1, "a", 409);
+  await staff({ action: "release" }, 409);
+  for (const n of [1, 4, 8, 12, 16, 20]) {
+    for (let i = n === 1 ? 1 : 0; i < 8; i++) await answer(n, i, "a");
+    expect((await answer(n, 8, "b")).questions[8].next).toBe(2);
+    await answer(n, 8, "a");
+    if (n !== 20) {
+      await answer(n, 9, "b");
+      await answer(n, 9, "c");
+      await answer(n, 9, n === 16 ? "a" : "d");
+      await answer(n, 9, "a", 409);
+    }
+    await student(n, { action: "submit" });
+  }
+  const release = await staff({ action: "release" });
+  expect(release.report.teams.map((g) => g.points)).toEqual([34, 34, 34, 34, 35, 34]);
+  expect(release.report.grades).toHaveLength(24);
+  expect(release.report.questions[8]).toMatchObject({
+    first: 0,
+    solved: 6,
+    improved: 1,
+    disagreements: 6,
+  });
+  expect(await linkedScore()).toEqual({ score: 76, maximum: 100 });
+  expect((await student(0)).grade).toMatchObject({
+    privateScore: 7,
+    shared: 34,
+    sharedMax: 40,
+    combined: 76,
+  });
+  expect((await student(1)).grade?.combined).toBe(88);
+  const projected = await postJson(path + "/score-amendments/preview", {
+    ...replaceKey,
+    itemId: ids[0],
+    responseMatchText: "b",
+  });
+  expect(await projected.json()).toMatchObject({
+    teamImpact: { teams: expect.arrayContaining([{ team: "Team 1", before: 34, after: 30 }]) },
+  });
+  const amend = await postJson(path + "/score-amendments", {
+    ...replaceKey,
+    itemId: ids[0],
+    responseMatchText: "b",
+  });
+  expect(amend.status, await amend.clone().text()).toBe(201);
+  const preview = await staff();
+  expect((await linkedScore()).score).toBe(76);
+  const privateHistory = async () =>
+    (await (await request(0, undefined, "history")).json<AssignmentHistoryResponse>()).attempts[0];
+  expect(await privateHistory()).toMatchObject({ totalScore: null, items: [] });
+  expect(preview.report.conflicts).toHaveLength(6);
+  expect(preview.report.grades.find((r) => r.learner === learners[0].id)?.privateScore).toBe(6);
+  await staff({ action: "release", reason: "New key" }, 409);
+  const revised = await staff({
+    action: "release",
+    reason: "Faculty reviewed the stopped tries",
+    acceptReplay: true,
+  });
+  expect((await privateHistory()).totalScore).toBe(6);
+  expect(revised.releases[0]).toEqual(release.releases[0]);
+  expect(revised.releases[1].report.teams[0].tries).toEqual(release.report.teams[0].tries);
+  expect((await student(0)).grade?.combined).toBe(66);
+  expect((await linkedScore()).score).toBe(66);
+  expect((await request(0, undefined, "history", 1)).status).toBe(403);
+  expect((await request(0, undefined, "feedback?review=1", 1)).status).toBe(403);
+  const small = await createExam(learners.slice(0, 3), 10, "assign_team_absence", published);
+  const smallPath = "/api/instructor/assignments/" + small.assignmentId + "/teams";
+  const privateAttempt = await createAssignedAttempt({
+    assignmentId: small.assignmentId,
+    assessmentVersionId,
+    learnerId: learners[0].id,
+    displayName: learners[0].displayName,
+  });
+  const result = await seedScoredResult({
+    attemptId: privateAttempt.attemptId,
+    assignmentId: small.assignmentId,
+    assessmentVersionId,
+    responseSummary: "a",
+    score: 7,
+    maxScore: 10,
+  });
+  await db
+    .prepare("DELETE FROM attempt_result_items WHERE attempt_result_id=?")
+    .bind(result.resultId)
+    .run();
+  await db
+    .prepare(`INSERT INTO attempt_result_items(id,attempt_result_id,item_position,item_id,item_identifier,item_title,answered,response_variables_json,score,max_score,outcome_variables_json,created_at)
+ SELECT ?1||i.id,?1,i.item_position,i.item_id,i.item_identifier,i.item_title,i.answered,i.response_variables_json,coalesce(i.base_score,i.score),coalesce(i.base_max_score,i.max_score),i.outcome_variables_json,i.created_at
+ FROM attempt_result_items i JOIN attempt_results r ON r.id=i.attempt_result_id WHERE r.attempt_id=?2`)
+    .bind(result.resultId, attempts[0])
+    .run();
+  const smallRoster = members
+    .slice(0, 3)
+    .map((m, i) => (i ? { ...m, participation: "absent", reason: "Off campus" } : m));
+  expect((await postJson(smallPath, { action: "roster", members: smallRoster })).status).toBe(200);
+  const opened = await postJson(smallPath, { action: "open" });
+  expect(opened.status, await opened.clone().text()).toBe(200);
+  const pending = await opened.json<TeamDashboard>();
+  expect(
+    pending.report.grades.filter((g) => g.status === "Pending" && g.privateScore === null),
+  ).toHaveLength(2);
+  for (const [index, decision] of ["excused", "makeup"].entries()) {
+    const resolve = await postJson(smallPath, {
+      action: "eligibility",
+      decision,
+      learner: learners[index + 1].id,
+      reason: "Approved leave",
+    });
+    const resolved = await resolve.json<TeamDashboard>();
+    expect(resolved.report.grades.find((g) => g.learner === learners[index + 1].id)).toMatchObject({
+      status: index ? "Makeup" : "Excused",
+      combined: null,
+      shared: null,
+    });
+  }
+}, 90000);

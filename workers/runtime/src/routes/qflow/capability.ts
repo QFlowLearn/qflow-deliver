@@ -23,6 +23,7 @@ type QflowCapabilityResponse =
       followUp: 1;
       accessibleForm: 1;
       passingStandard: 1;
+      teamActivity: 1;
       questionGroups: 1;
       qflowTenantId: string;
       tenantId: string;
@@ -107,6 +108,7 @@ async function readQflowPublishCapability(input: {
     followUp: 1,
     accessibleForm: 1,
     passingStandard: 1,
+    teamActivity: 1,
     questionGroups: 1,
     qflowTenantId: input.qflowTenantId,
     tenantId: link.tenant_id,

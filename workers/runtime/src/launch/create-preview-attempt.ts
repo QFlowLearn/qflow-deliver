@@ -91,6 +91,14 @@ export async function createAttemptEntry(input: CreateAttemptEntryInput): Promis
     (input.practicePolicy && assignmentContext)
   )
     throw new LaunchRequestError(409, "Invalid practice fixture");
+  if (
+    assignmentContext &&
+    (await input.db
+      .prepare("SELECT 1 FROM team_activity_events WHERE assignment_id=? AND kind='open' LIMIT 1")
+      .bind(assignmentContext.id)
+      .first())
+  )
+    throw new LaunchRequestError(409, "Individual work is closed for team discussion.");
   const attemptId = createId(input.practicePolicy ? "practice" : "attempt");
   const createdAt = new Date().toISOString();
   const deliveryPolicy =

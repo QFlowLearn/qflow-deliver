@@ -1,3 +1,4 @@
+import { releasedGrades, returnScore } from "../results/team-policy";
 import type { CampusGrade, Connection, CampusStage } from "@harbor/attempt-protocol";
 import { publishLtiOutcomeForAttemptResult } from "../lti/outcomes";
 import type { Env } from "../env";
@@ -70,6 +71,8 @@ export async function grades(
  ORDER BY l.display_name,l.id`)
     .bind(c.exam, c.section, tenant, c.registration, c.context, c.version)
     .all<GradeRow>();
+  const grades = await releasedGrades(db, c.exam, c.version);
+  if (grades) for (const r of results) Object.assign(r, returnScore(grades.get(r.learner)));
   const columns = new Set(results.flatMap((r) => (r.correctLink && r.column ? [r.column] : [])));
   const column = columns.size === 1 ? [...columns][0] : null;
   return results.map((r) => {

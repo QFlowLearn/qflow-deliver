@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<qti-assessment-item
+  xmlns="http://www.imsglobal.org/xsd/imsqtiasi_v3p0"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.imsglobal.org/xsd/imsqtiasi_v3p0
+    https://purl.imsglobal.org/spec/qti/v3p0/schema/xsd/imsqti_asiv3p0p1_v1p0.xsd"
+  identifier="enrichment-0" title="Cell question 0" time-dependent="false" xml:lang="en-US">
+  <qti-response-declaration identifier="RESPONSE" cardinality="single" base-type="identifier">
+    <qti-correct-response>
+      <qti-value>a</qti-value>
+    </qti-correct-response>
+  </qti-response-declaration>
+  <qti-outcome-declaration identifier="SCORE" cardinality="single" base-type="float" normal-maximum="1"/>
+  <qti-outcome-declaration identifier="MAXSCORE" cardinality="single" base-type="float">
+    <qti-default-value><qti-value>1</qti-value></qti-default-value>
+  </qti-outcome-declaration>
+
+  <qti-item-body>
+    <p>Provide the question context.</p>
+    <qti-choice-interaction response-identifier="RESPONSE" shuffle="false" min-choices="1" max-choices="1">
+      <qti-prompt><p>Which structure contains DNA?</p><p>Case 88472eb2-fcd2-463e-af90-5dbcc70a9767-0.</p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p><p>Consider the cell. </p></qti-prompt>
+      <qti-simple-choice identifier="a">Nucleus</qti-simple-choice>
+      <qti-simple-choice identifier="b">Membrane</qti-simple-choice>
+      <qti-simple-choice identifier="c">Vacuole</qti-simple-choice>
+      <qti-simple-choice identifier="d">Cell wall</qti-simple-choice>
+    </qti-choice-interaction>
+  </qti-item-body>
+  <qti-response-processing>
+    <qti-response-condition>
+      <qti-response-if>
+        <qti-match>
+          <qti-variable identifier="RESPONSE"/>
+          <qti-correct identifier="RESPONSE"/>
+        </qti-match>
+        <qti-set-outcome-value identifier="SCORE">
+          <qti-base-value base-type="float">1</qti-base-value>
+        </qti-set-outcome-value>
+      </qti-response-if>
+      <qti-response-else>
+        <qti-set-outcome-value identifier="SCORE">
+          <qti-base-value base-type="float">0</qti-base-value>
+        </qti-set-outcome-value>
+      </qti-response-else>
+    </qti-response-condition>
+  </qti-response-processing>
+
+<!--qflow-teams:eyJlZGl0aW9uIjoiMDIxZjAyYTAtODExYy00ZmRhLWI0NGMtZTViZDE3NDk1ZDc4IiwiY3JlZGl0IjpbNCwyLDFdLCJleHBsYWluIjpmYWxzZSwiZmVlZGJhY2siOnRydWUsImluZGl2aWR1YWwiOjYwLCJocmVmcyI6WyJpdGVtcy9pdGVtLTZjNGI2ZmYxLWQ5ZjktNDRiYi04Njk1LWVhMTQxNzBhNWVjOC1yMS54bWwiLCJpdGVtcy9pdGVtLTRjNjc2OGNmLWExZTYtNDkyOC04YzRiLWFlODg3NTk4ZDMwNy1yMS54bWwiLCJpdGVtcy9pdGVtLTg1NGYwMjZhLWYyODMtNDFhZS04NWQzLTYzYTI5YTMzZDYxZC1yMS54bWwiLCJpdGVtcy9pdGVtLTdmNmZmNDE2LTkyMmMtNDM3Yy1hMGZmLWFjZGExOGM5MGFmZC1yMS54bWwiLCJpdGVtcy9pdGVtLTk5ODEzMTBlLTZmNGMtNGU5My1hM2FhLWM5MDk2MTQ0NTcxMC1yMS54bWwiLCJpdGVtcy9pdGVtLTRiZDEyMTJjLTQ2ZjEtNDFhYi1hMzc0LTE3Njc0ZWZkODBhMS1yMS54bWwiLCJpdGVtcy9pdGVtLTdmZmNhMDAzLWI3ZWMtNGE1OS1hZjU1LWExN2ZhNDAzOTNjZS1yMS54bWwiLCJpdGVtcy9pdGVtLTBmYWE0ZjkxLTAxMWUtNDViOS04NWFiLTNlYTYyMWI4YzIxOC1yMS54bWwiLCJpdGVtcy9pdGVtLTc2YzMxMjQ0LTc5ZmMtNDg4Zi04NjMxLTE0MDQyNjBlNDFlNi1yMS54bWwiLCJpdGVtcy9pdGVtLWM1OGQwMmZkLTAwZmYtNGZhOC1iNTJjLWE0ZDY3MzIzYjMzOC1yMS54bWwiXX0=--></qti-assessment-item>

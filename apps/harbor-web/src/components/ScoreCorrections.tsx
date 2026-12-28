@@ -352,6 +352,32 @@ function Impact({ preview }: { preview: ScoreAmendmentPreviewResponse }) {
       {rows.some((a) => a.decision) && (
         <p>{decisionImpact(rows.flatMap((a) => (a.decision ? [a.decision] : [])))}</p>
       )}
+      {preview.teamImpact && (
+        <details open>
+          <summary>Team grades</summary>
+          {preview.teamImpact.teams.map((g) => (
+            <p key={g.team}>
+              {g.team} · {g.before} → {g.after}
+            </p>
+          ))}
+          {!!preview.teamImpact.combined.length && (
+            <details>
+              <summary>Combined grades</summary>
+              {preview.teamImpact.combined.map((row, index) => (
+                <p key={index}>
+                  {row.name} · {row.before ?? "—"} → {row.after ?? "—"}
+                </p>
+              ))}
+            </details>
+          )}
+          {!!preview.teamImpact.conflicts.length && (
+            <p role="alert">
+              Earlier feedback affected retries for {preview.teamImpact.conflicts.join(", ")}.
+              Review the replay before releasing grades.
+            </p>
+          )}
+        </details>
+      )}
       {down > 0 && (
         <strong role="alert">
           This will lower {down} {down === 1 ? "score" : "scores"}.

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest xmlns="http://www.imsglobal.org/xsd/qti/qtiv3p0/imscp_v1p1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.imsglobal.org/xsd/qti/qtiv3p0/imscp_v1p1 https://purl.imsglobal.org/spec/qti/v3p0/schema/xsd/imsqtiv3p0_imscpv1p2_v1p0.xsd"
+  identifier="pkg-d59f26e4-b7be-4838-908a-cf6148776c65">
+  <metadata>
+    <schema>QTI Package</schema>
+    <schemaversion>3.0.0</schemaversion>
+
+  </metadata>
+  <organizations/>
+  <resources>
+    <resource identifier="test-1" type="imsqti_test_xmlv3p0" href="assessment.xml">
+      <file href="assessment.xml"/>
+      <dependency identifierref="item-6c4b6ff1-d9f9-44bb-8695-ea14170a5ec8-r1"/>
+      <dependency identifierref="item-4c6768cf-a1e6-4928-8c4b-ae887598d307-r1"/>
+      <dependency identifierref="item-854f026a-f283-41ae-85d3-63a29a33d61d-r1"/>
+      <dependency identifierref="item-7f6ff416-922c-437c-a0ff-acda18c90afd-r1"/>
+      <dependency identifierref="item-9981310e-6f4c-4e93-a3aa-c90961445710-r1"/>
+      <dependency identifierref="item-4bd1212c-46f1-41ab-a374-17674efd80a1-r1"/>
+      <dependency identifierref="item-7ffca003-b7ec-4a59-af55-a17fa40393ce-r1"/>
+      <dependency identifierref="item-0faa4f91-011e-45b9-85ab-3ea621b8c218-r1"/>
+      <dependency identifierref="item-76c31244-79fc-488f-8631-1404260e41e6-r1"/>
+      <dependency identifierref="item-c58d02fd-00ff-4fa8-b52c-a4d67323b338-r1"/>
+    </resource>
+    <resource identifier="item-6c4b6ff1-d9f9-44bb-8695-ea14170a5ec8-r1" type="imsqti_item_xmlv3p0" href="items/item-6c4b6ff1-d9f9-44bb-8695-ea14170a5ec8-r1.xml">
+      <file href="items/item-6c4b6ff1-d9f9-44bb-8695-ea14170a5ec8-r1.xml"/>
+    </resource>
+    <resource identifier="item-4c6768cf-a1e6-4928-8c4b-ae887598d307-r1" type="imsqti_item_xmlv3p0" href="items/item-4c6768cf-a1e6-4928-8c4b-ae887598d307-r1.xml">
+      <file href="items/item-4c6768cf-a1e6-4928-8c4b-ae887598d307-r1.xml"/>
+    </resource>
+    <resource identifier="item-854f026a-f283-41ae-85d3-63a29a33d61d-r1" type="imsqti_item_xmlv3p0" href="items/item-854f026a-f283-41ae-85d3-63a29a33d61d-r1.xml">
+      <file href="items/item-854f026a-f283-41ae-85d3-63a29a33d61d-r1.xml"/>
+    </resource>
+    <resource identifier="item-7f6ff416-922c-437c-a0ff-acda18c90afd-r1" type="imsqti_item_xmlv3p0" href="items/item-7f6ff416-922c-437c-a0ff-acda18c90afd-r1.xml">
+      <file href="items/item-7f6ff416-922c-437c-a0ff-acda18c90afd-r1.xml"/>
+    </resource>
+    <resource identifier="item-9981310e-6f4c-4e93-a3aa-c90961445710-r1" type="imsqti_item_xmlv3p0" href="items/item-9981310e-6f4c-4e93-a3aa-c90961445710-r1.xml">
+      <file href="items/item-9981310e-6f4c-4e93-a3aa-c90961445710-r1.xml"/>
+    </resource>
+    <resource identifier="item-4bd1212c-46f1-41ab-a374-17674efd80a1-r1" type="imsqti_item_xmlv3p0" href="items/item-4bd1212c-46f1-41ab-a374-17674efd80a1-r1.xml">
+      <file href="items/item-4bd1212c-46f1-41ab-a374-17674efd80a1-r1.xml"/>
+    </resource>
+    <resource identifier="item-7ffca003-b7ec-4a59-af55-a17fa40393ce-r1" type="imsqti_item_xmlv3p0" href="items/item-7ffca003-b7ec-4a59-af55-a17fa40393ce-r1.xml">
+      <file href="items/item-7ffca003-b7ec-4a59-af55-a17fa40393ce-r1.xml"/>
+    </resource>
+    <resource identifier="item-0faa4f91-011e-45b9-85ab-3ea621b8c218-r1" type="imsqti_item_xmlv3p0" href="items/item-0faa4f91-011e-45b9-85ab-3ea621b8c218-r1.xml">
+      <file href="items/item-0faa4f91-011e-45b9-85ab-3ea621b8c218-r1.xml"/>
+    </resource>
+    <resource identifier="item-76c31244-79fc-488f-8631-1404260e41e6-r1" type="imsqti_item_xmlv3p0" href="items/item-76c31244-79fc-488f-8631-1404260e41e6-r1.xml">
+      <file href="items/item-76c31244-79fc-488f-8631-1404260e41e6-r1.xml"/>
+    </resource>
+    <resource identifier="item-c58d02fd-00ff-4fa8-b52c-a4d67323b338-r1" type="imsqti_item_xmlv3p0" href="items/item-c58d02fd-00ff-4fa8-b52c-a4d67323b338-r1.xml">
+      <file href="items/item-c58d02fd-00ff-4fa8-b52c-a4d67323b338-r1.xml"/>
+    </resource>
+
+  </resources>
+</manifest>

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
@@ -15,6 +15,7 @@ export async function seedRecoveryExam(
     timeLimitSeconds: 1800,
     gracePeriodSeconds: 0,
   },
+  team = false,
 ) {
   const username = `recovery-${crypto.randomUUID()}`;
   const account = await request.post(`${api}/internal/auth/password/accounts`, {
@@ -37,8 +38,17 @@ export async function seedRecoveryExam(
   )
     throw new Error("Invalid candidate fixture");
   const zip = new JSZip();
-  for (const name of ["imsmanifest.xml", "items/item-1.xml", "items/item-2.xml"])
-    zip.file(name, readFileSync(path.resolve("tests/fixtures/qti/lab-recovery", name)));
+  if (team) {
+    const dir = "tests/fixtures/qti/author-teams";
+    for (const name of [
+      "imsmanifest.xml",
+      "assessment.xml",
+      ...readdirSync(dir + "/items").map((n) => "items/" + n),
+    ])
+      zip.file(name, readFileSync(path.resolve(dir, name)));
+  } else
+    for (const name of ["imsmanifest.xml", "items/item-1.xml", "items/item-2.xml"])
+      zip.file(name, readFileSync(path.resolve("tests/fixtures/qti/lab-recovery", name)));
   const published = await request.post(`${api}/internal/publish?assessmentSlug=${username}`, {
     headers: {
       ...adminHeaders,

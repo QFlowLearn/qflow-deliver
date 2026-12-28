@@ -198,6 +198,7 @@ export interface AssignmentHistoryAttemptSummary {
 }
 
 export interface AssignmentHistoryResponse {
+  teamActivity?: boolean;
   followUp?: import("./follow-up").Checklist[];
   attemptId: string;
   assignmentId: string | null;
