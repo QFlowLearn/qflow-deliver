@@ -1,3 +1,6 @@
+import { signHmacSha256Hex } from "../src/security/hmac-signed-value";
+import { env } from "cloudflare:workers";
+import type { BootstrapPayload } from "@harbor/attempt-protocol";
 import JSZip from "jszip";
 import feedbackItemXml from "../../../tests/fixtures/qti/answer-feedback/item-1.xml?raw";
 import { exports as workerExports } from "cloudflare:workers";
@@ -9,6 +12,7 @@ import {
   getTestEnv,
   resetBindings,
   getJson,
+  postJson,
   publishFixture,
   issueAccessCode,
   launchAccessCodeAttempt,
@@ -17,6 +21,86 @@ import {
   buildSubmissionSummary,
 } from "./history-fixture";
 beforeEach(resetBindings);
+async function preview(assessmentVersionId: string) {
+  const launch = await postJson("/api/launch/preview", {
+    mode: "preview",
+    assessmentVersionId,
+    actor: { kind: "preview-operator", id: "learner_feedback", displayName: "Instructor Preview" },
+  });
+  expect(launch.status, await launch.clone().text()).toBe(201);
+  const { bootstrapToken } = await launch.json<{ bootstrapToken: string }>();
+  const response = await postJson("/api/bootstrap", {
+    bootstrapToken,
+    clientSessionId: "client_learner_feedback",
+  });
+  return response.json<BootstrapPayload>();
+}
+async function checkPractice(
+  attempt: string,
+  assessmentId: string,
+  version: string,
+  isPreview: boolean,
+) {
+  const db = getTestEnv().HARBOR_DB,
+    tenant = crypto.randomUUID();
+  await db
+    .prepare(
+      "INSERT INTO qflow_tenant_links VALUES(?,?,'tenant_feedback','active','2020',NULL,'now','now')",
+    )
+    .bind(tenant, tenant)
+    .run();
+  await db
+    .prepare(
+      `INSERT INTO qflow_publish_requests(id,tenant_id,qflow_tenant_id,qflow_assessment_id,assessment_slug,package_url,package_name,export_format,request_sha256,package_sha256,package_size_bytes,assessment_id,assessment_version_id,status,payload_json,fetched_at,created_at,updated_at) VALUES(?,'tenant_feedback',?,'biology','slug','local','test','qti','request','digest',1,?,?,'published','{}','now','now','now')`,
+    )
+    .bind(tenant, tenant, assessmentId, version)
+    .run();
+  const read = async (extra: object = {}) => {
+    const body = JSON.stringify({
+      scope: "migration-practice-v1",
+      qflowTenantId: tenant,
+      attempt,
+      version,
+      digest: "digest",
+      assessment: "biology",
+      ...extra,
+    });
+    return workerExports.default.fetch(
+      new Request("https://harbor.local/internal/qflow/state", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-harbor-qflow-signature": await signHmacSha256Hex(
+            (env as unknown as { QFLOW_HANDOFF_SECRET: string }).QFLOW_HANDOFF_SECRET,
+            body,
+          ),
+        },
+        body,
+      }),
+    );
+  };
+  const response = await read();
+  expect(response.status, await response.clone().text()).toBe(isPreview ? 200 : 404);
+  if (!isPreview) return;
+  const result = await response.json();
+  expect(result).toMatchObject({
+    schema: "qflow.migration.v1",
+    items: [
+      {
+        position: 1,
+        answered: true,
+        score: 0,
+        explanation: expect.stringMatching(/^[a-f0-9]{64}$/),
+      },
+      { position: 2, explanation: null },
+    ],
+  });
+  expect(JSON.stringify(result)).not.toMatch(/secret|learner_feedback|RESPONSE|999/);
+  for (const field of ["digest", "version", "qflowTenantId", "assessment"])
+    expect((await read({ [field]: "wrong" })).status).toBe(404);
+  await db.prepare("UPDATE qflow_tenant_links SET status='inactive' WHERE id=?").bind(tenant).run();
+  expect((await read()).status).toBe(404);
+}
 
 async function feedbackPackage(
   policy: "true" | "false" | "unset",
@@ -46,20 +130,24 @@ async function feedbackPackage(
   return zip.generateAsync({ type: "uint8array" });
 }
 
-it.each(["A", "B"])(
+it.each(["A", "B", "preview"])(
   "releases only matching authored explanations and media after authoritative submit (%s)",
-  async (answer) => {
+  async (scenario) => {
+    const answer = scenario === "preview" ? "A" : scenario;
     const published = await publishFixture({
       tenantId: "tenant_feedback",
       assessmentSlug: "feedback",
       packageBytes: await feedbackPackage("true", answer === "A" ? 'show-solution="true"' : ""),
     });
     const accessCode = await issueAccessCode(published.assessmentVersionId);
-    const attempt = await launchAccessCodeAttempt({
-      accessCode,
-      actorId: "learner_feedback",
-      actorDisplayName: "Feedback learner",
-    });
+    const attempt =
+      scenario === "preview"
+        ? await preview(published.assessmentVersionId)
+        : await launchAccessCodeAttempt({
+            accessCode,
+            actorId: "learner_feedback",
+            actorDisplayName: "Feedback learner",
+          });
     const endpoint = `/api/attempts/${attempt.attemptId}/feedback`;
     await expect((await getJson(endpoint + "?review=1")).json()).resolves.toEqual({
       status: "withheld",
@@ -127,6 +215,12 @@ it.each(["A", "B"])(
     });
     expect(await (await getJson(endpoint)).json()).toEqual({ status: "pending", items: [] });
     await finalizeQueuedSubmit(submitted.queuedEnvelope!);
+    await checkPractice(
+      attempt.attemptId,
+      published.assessmentId,
+      published.assessmentVersionId,
+      scenario === "preview",
+    );
     const reviewed = await getJson(endpoint + "?review=1");
     expect(await reviewed.json()).toMatchObject({
       review: expect.arrayContaining([

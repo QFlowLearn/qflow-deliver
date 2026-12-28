@@ -197,6 +197,12 @@ export default function StudentResults(props: Navigation) {
           {latest && <Score attempt={latest} latest />}
         </div>
         <HistoryError />
+        {latest && entryMode.value === "preview" && (
+          <details class="result-meta">
+            <summary>Practice reference</summary>
+            <code data-testid="practice-reference">{latest.attemptId}</code>
+          </details>
+        )}
         {history?.followUp?.length ? (
           <StudentChecklist
             tasks={history.followUp}

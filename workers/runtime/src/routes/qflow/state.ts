@@ -12,6 +12,8 @@ import type { AppContext } from "../hono-utils";
 import { requestUrl } from "../hono-utils";
 
 interface QflowStateEnv {
+  CONTENT_BUCKET?: R2Bucket;
+  ATTEMPT_COORDINATOR?: DurableObjectNamespace;
   HARBOR_DB: D1Database;
   QFLOW_HANDOFF_SECRET?: string;
 }
@@ -64,6 +66,15 @@ export async function qflowState(input: {
     throw new LaunchRequestError(400, "Request body must be valid JSON");
   }
   if (body && typeof body === "object" && !Array.isArray(body) && "scope" in body) {
+    if (body.scope === "migration-practice-v1") {
+      const { CONTENT_BUCKET, ATTEMPT_COORDINATOR } = env;
+      if (!CONTENT_BUCKET || !ATTEMPT_COORDINATOR)
+        throw new LaunchRequestError(503, "Practice evidence unavailable.");
+      return (await import("./migration-evidence")).migrationEvidence(
+        { ...env, CONTENT_BUCKET, ATTEMPT_COORDINATOR },
+        body as Record<string, unknown>,
+      );
+    }
     if (body.scope === "review-evidence-v1" || body.scope === "program-evidence-v1")
       return reviewEvidence(env.HARBOR_DB, body as Record<string, unknown>);
     if (body.scope !== "assessment-version")
